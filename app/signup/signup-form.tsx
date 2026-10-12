@@ -5,12 +5,15 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { registerUser } from '@/app/actions/auth'
 import { signIn } from 'next-auth/react'
 import Link from 'next/link'
+import { Loader2 } from 'lucide-react'
+
+type SignupState = 'idle' | 'submitting' | 'redirecting' | 'completed'
 
 export function SignupForm() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const [error, setError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [state, setState] = useState<SignupState>('idle')
   const [sameAsSponsor, setSameAsSponsor] = useState(false)
 
   // Validate callback url to prevent open redirects (including protocol-relative and backslash bypasses)
@@ -21,10 +24,13 @@ export function SignupForm() {
     !rawCallback.startsWith('/\\')
   
   const callbackUrl = isValidCallback ? rawCallback : '/dashboard'
+  const isPending = state !== 'idle'
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
-    setLoading(true)
+    if (isPending) return
+
+    setState('submitting')
     setError(null)
 
     const formData = new FormData(e.currentTarget)
@@ -44,20 +50,33 @@ export function SignupForm() {
 
       if (!result.success) {
         setError(result.error || "Failed to create account")
-        setLoading(false)
+        setState('idle')
         return
       }
 
-      // Redirect to OTP verification page
+      // Redirect to OTP verification page and keep in redirecting state
+      setState('redirecting')
       router.push(`/verify-email?email=${encodeURIComponent(email)}&callbackUrl=${encodeURIComponent(callbackUrl)}`)
     } catch (err) {
       setError("An unexpected error occurred.")
-      setLoading(false)
+      setState('idle')
+    }
+  }
+
+  const getButtonText = () => {
+    switch (state) {
+      case 'submitting':
+        return 'Creating Account...'
+      case 'redirecting':
+      case 'completed':
+        return 'Redirecting to verification...'
+      default:
+        return 'Submit Registration'
     }
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-6 w-full">
+    <form onSubmit={handleSubmit} className="flex flex-col gap-6 w-full" aria-busy={isPending}>
       {error && (
         <div className="rounded-md bg-red-500/10 p-3 text-sm text-red-600 border border-red-500/20">
           {error}
@@ -270,10 +289,11 @@ export function SignupForm() {
 
       <button
         type="submit"
-        disabled={loading}
-        className="mt-6 w-full rounded-full bg-primary px-7 py-3.5 text-base font-medium text-primary-foreground shadow-md transition-transform hover:-translate-y-0.5 disabled:opacity-70 disabled:hover:translate-y-0"
+        disabled={isPending}
+        className="mt-6 w-full rounded-full bg-primary px-7 py-3.5 text-base font-medium text-primary-foreground shadow-md transition-transform hover:-translate-y-0.5 disabled:opacity-70 disabled:hover:translate-y-0 flex items-center justify-center gap-2"
       >
-        {loading ? 'Creating Account...' : 'Submit Registration'}
+        {isPending && <Loader2 className="h-4 w-4 animate-spin shrink-0" />}
+        <span>{getButtonText()}</span>
       </button>
 
       <div className="mt-2 text-center text-sm text-foreground/70">

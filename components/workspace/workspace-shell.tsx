@@ -29,20 +29,22 @@ export function WorkspaceShell({ portalName, userDisplay, sidebarNav, children }
     : 'Overview'
 
   return (
-    <div className="flex h-screen bg-[#FAF9F5] font-sans text-[#172033] overflow-hidden">
+    <div className="flex h-screen h-[100dvh] min-h-[100dvh] w-full bg-[#FAF9F5] font-sans text-[#172033] overflow-hidden">
       {/* Mobile overlay */}
       {sidebarOpen && (
         <div
-          className="fixed inset-0 z-40 bg-[#091329]/60 backdrop-blur-sm lg:hidden transition-opacity"
+          className="fixed inset-0 z-40 bg-[#091329]/60 backdrop-blur-xs lg:hidden transition-opacity"
           onClick={() => setSidebarOpen(false)}
+          aria-hidden="true"
         />
       )}
 
       {/* Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-64 bg-[#091329] text-white transform transition-transform duration-200 ease-in-out lg:translate-x-0 lg:static flex flex-col border-r border-[#162850] shadow-xl lg:shadow-none ${
+        className={`fixed inset-y-0 left-0 z-50 w-64 h-full bg-[#091329] text-white transform transition-transform duration-200 ease-in-out lg:translate-x-0 lg:static flex flex-col border-r border-[#162850] shadow-xl lg:shadow-none flex-shrink-0 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
+        aria-label={`${portalName} navigation`}
       >
         <div className="flex h-16 flex-shrink-0 items-center px-6 border-b border-[#162850]">
           <div className="flex items-center gap-3 text-[#B08A4A] font-serif font-bold text-lg">
@@ -52,8 +54,9 @@ export function WorkspaceShell({ portalName, userDisplay, sidebarNav, children }
              Sunshine Care
           </div>
           <button
-            className="ml-auto lg:hidden text-slate-400 hover:text-white"
+            className="ml-auto lg:hidden text-slate-400 hover:text-white p-1 rounded-md"
             onClick={() => setSidebarOpen(false)}
+            aria-label="Close sidebar"
           >
             <X className="h-5 w-5" />
           </button>
@@ -68,7 +71,7 @@ export function WorkspaceShell({ portalName, userDisplay, sidebarNav, children }
           {sidebarNav}
         </nav>
 
-        <div className="p-4 border-t border-[#162850] bg-[#0a152e]">
+        <div className="p-4 border-t border-[#162850] bg-[#0a152e] flex-shrink-0">
           <button
             onClick={() => signOut({ callbackUrl: '/login' })}
             className="flex w-full items-center gap-3 px-3 py-2 text-sm font-medium text-slate-400 rounded-md hover:bg-[#162850] hover:text-white transition-colors"
@@ -80,26 +83,28 @@ export function WorkspaceShell({ portalName, userDisplay, sidebarNav, children }
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
         {/* Workspace Header */}
-        <header className="h-16 flex-shrink-0 flex items-center gap-4 border-b border-[#E2E8F0] bg-white px-4 sm:px-6 lg:px-8 shadow-sm z-10">
+        <header className="h-16 flex-shrink-0 flex items-center gap-4 border-b border-[#E2E8F0] bg-white px-4 sm:px-6 lg:px-8 shadow-xs z-20">
           <button
-            className="lg:hidden text-slate-500 hover:text-[#162850]"
+            className="lg:hidden text-slate-500 hover:text-[#162850] p-1.5 rounded-md hover:bg-slate-100 transition-colors"
             onClick={() => setSidebarOpen(true)}
+            aria-label="Open sidebar navigation"
+            aria-expanded={sidebarOpen}
           >
             <Menu className="h-5 w-5" />
           </button>
 
           <div className="flex items-center text-sm font-medium text-[#64748B]">
             <span className="hidden sm:inline-block">{portalName}</span>
-            <ChevronRight className="h-4 w-4 mx-2 hidden sm:inline-block text-[#E2E8F0]" />
+            <ChevronRight className="h-4 w-4 mx-2 hidden sm:inline-block text-[#CBD5E1]" />
             <span className="text-[#162850] font-semibold">{pageTitle}</span>
           </div>
         </header>
 
         {/* Scrollable Content Area */}
-        <main className="flex-1 overflow-auto bg-[#FAF9F5] p-4 sm:p-6 lg:p-8">
-          <div className="mx-auto max-w-6xl">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden bg-[#FAF9F5] p-4 sm:p-6 lg:p-8">
+          <div className="mx-auto max-w-6xl w-full">
             {children}
           </div>
         </main>

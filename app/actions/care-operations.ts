@@ -55,15 +55,36 @@ export async function getCareOperations() {
 
   return db.careVisit.findMany({
     orderBy: { scheduledStart: "desc" },
-    include: {
+    select: {
+      id: true,
+      status: true,
+      scheduledStart: true,
+      scheduledEnd: true,
+      operationalNotes: true,
       careCase: {
-        include: {
-          elder: { include: { user: true } }
-        }
+        select: {
+          id: true,
+          elder: {
+            select: {
+              firstName: true,
+              lastName: true,
+            },
+          },
+        },
       },
       assignments: {
-        include: { employee: true }
-      }
-    }
+        select: {
+          id: true,
+          employee: {
+            select: {
+              id: true,
+              employeeId: true,
+              firstName: true,
+              lastName: true,
+            },
+          },
+        },
+      },
+    },
   });
 }

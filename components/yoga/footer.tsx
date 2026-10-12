@@ -1,7 +1,10 @@
+'use client'
+
 import { Mail, Phone, MapPin } from 'lucide-react'
 import { Lotus, Mandala } from './ornaments'
 import { businessData } from '@/lib/config/business-data'
 import Link from 'next/link'
+import { usePathname } from 'next/navigation'
 
 const columns = [
   {
@@ -31,6 +34,12 @@ const columns = [
 ]
 
 export function Footer({ settings }: { settings?: Record<string, string> }) {
+  const pathname = usePathname()
+
+  // Do not render public marketing footer inside authenticated portals
+  const isPortal = pathname?.startsWith('/admin') || pathname?.startsWith('/dashboard') || pathname?.startsWith('/employee')
+  if (isPortal) return null
+
   const address = settings?.['public_address'] || businessData.address;
   const email = settings?.['public_email'] || businessData.email;
   const phone = settings?.['public_phone'] || businessData.phone;

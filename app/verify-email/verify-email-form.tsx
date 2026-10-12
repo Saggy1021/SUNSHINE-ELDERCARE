@@ -4,6 +4,9 @@ import { useState, useEffect } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { verifyEmail, resendVerificationEmail } from '@/app/actions/auth'
 import Link from 'next/link'
+import { Loader2 } from 'lucide-react'
+
+type VerifyState = 'idle' | 'verifying' | 'redirecting' | 'completed'
 
 export function VerifyEmailForm() {
   const router = useRouter()
@@ -14,8 +17,10 @@ export function VerifyEmailForm() {
   const [otp, setOtp] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [state, setState] = useState<VerifyState>('idle')
   const [cooldown, setCooldown] = useState(0)
+
+  const isPending = state !== 'idle'
 
   useEffect(() => {
     if (cooldown > 0) {
@@ -26,11 +31,12 @@ export function VerifyEmailForm() {
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
-    if (!email) {
-      setError("Email address is missing. Please sign up again.")
+    if (isPending || !email) {
+      if (!email) setError("Email address is missing. Please sign up again.")
       return
     }
-    setLoading(true)
+
+    setState('verifying')
     setError(null)
     setSuccess(null)
 
@@ -38,17 +44,18 @@ export function VerifyEmailForm() {
       const result = await verifyEmail(email, otp)
 
       if (result.success) {
+        setState('redirecting')
         setSuccess("Email verified successfully! Redirecting...")
         setTimeout(() => {
           router.push(`/login?callbackUrl=${encodeURIComponent(callbackUrl)}`)
-        }, 1500)
+        }, 1200)
       } else {
         setError(result.error || "Invalid or expired OTP.")
+        setState('idle')
       }
     } catch (err) {
       setError("An unexpected error occurred.")
-    } finally {
-      setLoading(false)
+      setState('idle')
     }
   }
 
@@ -110,10 +117,17 @@ export function VerifyEmailForm() {
 
         <button
           type="submit"
-          disabled={loading || otp.length !== 6 || !email}
-          className="mt-2 w-full rounded-full bg-primary px-7 py-3.5 text-base font-medium text-primary-foreground shadow-md transition-transform hover:-translate-y-0.5 disabled:opacity-70 disabled:hover:translate-y-0"
+          disabled={isPending || otp.length !== 6 || !email}
+          className="mt-2 w-full rounded-full bg-primary px-7 py-3.5 text-base font-medium text-primary-foreground shadow-md transition-transform hover:-translate-y-0.5 disabled:opacity-70 disabled:hover:translate-y-0 flex items-center justify-center gap-2"
         >
-          {loading ? 'Verifying...' : 'Verify Email'}
+          {isPending && <Loader2 className="h-4 w-4 animate-spin shrink-0" />}
+          <span>
+            {state === 'verifying'
+              ? 'Verifying code...'
+              : state === 'redirecting'
+              ? 'Redirecting to login...'
+              : 'Verify Email'}
+          </span>
         </button>
       </form>
 

@@ -4,12 +4,15 @@ import { useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { signIn } from 'next-auth/react'
 import Link from 'next/link'
+import { Loader2 } from 'lucide-react'
+
+type AuthState = 'idle' | 'submitting' | 'authenticating' | 'redirecting' | 'completed'
 
 export function LoginForm() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const [error, setError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [state, setState] = useState<AuthState>('idle')
 
   // Validate callback url to prevent open redirects (including protocol-relative and backslash bypasses)
   const rawCallback = searchParams.get('callbackUrl')
@@ -19,10 +22,13 @@ export function LoginForm() {
     !rawCallback.startsWith('/\\')
   
   const callbackUrl = isValidCallback ? rawCallback : '/dashboard'
+  const isPending = state !== 'idle'
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
-    setLoading(true)
+    if (isPending) return // Prevent duplicate submission
+
+    setState('submitting')
     setError(null)
 
     const formData = new FormData(e.currentTarget)
@@ -30,6 +36,7 @@ export function LoginForm() {
     const password = formData.get('password') as string
 
     try {
+      setState('authenticating')
       const result = await signIn('credentials', {
         redirect: false,
         email,
@@ -42,9 +49,12 @@ export function LoginForm() {
         } else {
           setError("Invalid email or password.")
         }
+        setState('idle')
       } else {
+        setState('redirecting')
         router.push(callbackUrl)
         router.refresh()
+        // Intentionally keep in redirecting state to prevent button reset during page navigation
       }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : ''
@@ -53,15 +63,32 @@ export function LoginForm() {
       } else {
         setError("Invalid email or password.")
       }
-    } finally {
-      setLoading(false)
+      setState('idle')
+    }
+  }
+
+  const getButtonText = () => {
+    switch (state) {
+      case 'submitting':
+        return 'Submitting...'
+      case 'authenticating':
+        return 'Verifying credentials...'
+      case 'redirecting':
+      case 'completed':
+        return 'Redirecting to portal...'
+      default:
+        return 'Sign In'
     }
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+    <form onSubmit={handleSubmit} className="flex flex-col gap-5" aria-busy={isPending}>
       {error && (
-        <div className="rounded-md bg-red-500/10 p-3 text-sm text-red-600 border border-red-500/20">
+        <div
+          role="alert"
+          aria-live="polite"
+          className="rounded-md bg-red-500/10 p-3 text-sm text-red-600 border border-red-500/20"
+        >
           {error}
         </div>
       )}
@@ -78,8 +105,9 @@ export function LoginForm() {
           name="email"
           type="email"
           required
+          disabled={isPending}
           placeholder="you@example.com"
-          className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20"
+          className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-60"
         />
       </div>
 
@@ -95,16 +123,18 @@ export function LoginForm() {
           name="password"
           type="password"
           required
-          className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20"
+          disabled={isPending}
+          className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-60"
         />
       </div>
 
       <button
         type="submit"
-        disabled={loading}
-        className="mt-2 w-full rounded-full bg-primary px-7 py-3.5 text-base font-medium text-primary-foreground shadow-md transition-transform hover:-translate-y-0.5 disabled:opacity-70 disabled:hover:translate-y-0"
+        disabled={isPending}
+        className="mt-2 w-full rounded-full bg-primary px-7 py-3.5 text-base font-medium text-primary-foreground shadow-md transition-transform hover:-translate-y-0.5 disabled:opacity-70 disabled:hover:translate-y-0 flex items-center justify-center gap-2"
       >
-        {loading ? 'Signing in...' : 'Sign In'}
+        {isPending && <Loader2 className="h-4 w-4 animate-spin shrink-0" />}
+        <span>{getButtonText()}</span>
       </button>
 
       <div className="mt-2 text-center text-sm text-foreground/70">

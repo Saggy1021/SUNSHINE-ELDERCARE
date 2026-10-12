@@ -19,7 +19,10 @@ export default async function MembershipDetailsPage() {
     )
   }
 
-  const variant = subscription.carePlan?.variants[0]
+  // Select variant matching subscription.variantType; do not silently fallback to another variant
+  const variant = subscription.variantType
+    ? subscription.carePlan?.variants.find(v => v.variantType === subscription.variantType)
+    : subscription.carePlan?.variants[0]
 
   return (
     <div className="space-y-6">
@@ -38,29 +41,35 @@ export default async function MembershipDetailsPage() {
       <div className="bg-card rounded-xl border border-border/60 shadow-xs overflow-hidden">
         <div className="p-6 border-b border-border/40 bg-muted/10">
           <h2 className="text-lg font-semibold text-[#091329] dark:text-white">{subscription.carePlan?.name}</h2>
-          <p className="text-xs text-muted-foreground mt-0.5">{subscription.variantType} • {subscription.durationMonths} Months</p>
+          <p className="text-xs text-muted-foreground mt-0.5">{subscription.variantType || "Standard"} • {subscription.durationMonths || 1} Months</p>
         </div>
 
-        {variant && variant.services.length > 0 ? (
-          <div className="p-6">
-            <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-4">Included Services</h3>
-            <ul className="grid sm:grid-cols-2 gap-y-4 gap-x-8">
-              {variant.services.map(service => (
-                <li key={service.id} className="flex gap-3 text-sm p-3 rounded-lg bg-muted/20 border border-border/40">
-                  <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                  <div>
-                    <span className="font-medium text-foreground block">{service.serviceName}</span>
-                    {service.serviceNote && (
-                      <span className="text-muted-foreground text-xs mt-0.5 block">{service.serviceNote}</span>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </div>
+        {variant ? (
+          variant.services.length > 0 ? (
+            <div className="p-6">
+              <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-4">Included Services</h3>
+              <ul className="grid sm:grid-cols-2 gap-y-4 gap-x-8">
+                {variant.services.map(service => (
+                  <li key={service.id} className="flex gap-3 text-sm p-3 rounded-lg bg-muted/20 border border-border/40">
+                    <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-medium text-foreground block">{service.serviceName}</span>
+                      {service.serviceNote && (
+                        <span className="text-muted-foreground text-xs mt-0.5 block">{service.serviceNote}</span>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <div className="p-8 flex items-center justify-center text-muted-foreground text-sm">
+              No specific services listed for this plan.
+            </div>
+          )
         ) : (
           <div className="p-8 flex items-center justify-center text-muted-foreground text-sm">
-            No specific services listed for this plan.
+            Inclusions for this variant ({subscription.variantType || "Custom"}) are not currently available.
           </div>
         )}
       </div>

@@ -5,17 +5,36 @@ import Link from "next/link"
 import { Shield, Clock, CalendarDays, CheckCircle2, Receipt, AlertCircle, Fingerprint } from "lucide-react"
 import { initiateRenewalCheckout } from "@/app/actions/checkout"
 
+function formatDateIST(date: Date | string | null | undefined): string {
+  if (!date) return "—"
+  try {
+    const d = typeof date === "string" ? new Date(date) : date
+    if (isNaN(d.getTime())) return "—"
+    return new Intl.DateTimeFormat("en-IN", {
+      timeZone: "Asia/Kolkata",
+      day: "2-digit",
+      month: "long",
+      year: "numeric",
+    }).format(d)
+  } catch {
+    return "—"
+  }
+}
+
 export default async function DashboardPage() {
   const session = await auth()
-  const subscription = await getUserSubscription()
-  const renewalState = await getUserRenewalState()
-  
-  let memberProfile = null;
-  if (session?.user?.id) {
-    memberProfile = await db.memberProfile.findUnique({
-      where: { userId: session.user.id }
-    })
-  }
+  const userId = session?.user?.id
+
+  const [subscription, renewalState, memberProfile] = await Promise.all([
+    getUserSubscription(),
+    getUserRenewalState(),
+    userId
+      ? db.memberProfile.findUnique({
+          where: { userId },
+          select: { memberId: true, firstName: true, lastName: true },
+        })
+      : null,
+  ])
 
   return (
     <div className="space-y-6">
@@ -93,7 +112,7 @@ export default async function DashboardPage() {
                     <CalendarDays className="h-4 w-4" /> Start Date
                   </p>
                   <p className="text-slate-900 font-semibold">
-                    {subscription.startDate.toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' })}
+                    {formatDateIST(subscription.startDate)}
                   </p>
                 </div>
               )}
@@ -104,7 +123,7 @@ export default async function DashboardPage() {
                     <Clock className="h-4 w-4" /> End Date
                   </p>
                   <p className="text-slate-900 font-semibold">
-                    {subscription.endDate.toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' })}
+                    {formatDateIST(subscription.endDate)}
                   </p>
                 </div>
               )}

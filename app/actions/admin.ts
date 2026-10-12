@@ -33,6 +33,79 @@ async function logAudit(actorId: string, action: string, entityType: string, ent
 }
 
 // --- Dashboard & Metrics ---
+export async function getAdminDashboardData() {
+  await requirePermission("MEMBER_VIEW")
+
+  const [
+    totalMembers,
+    activeMembers,
+    pendingRenewals,
+    scheduledMemberships,
+    expiringMemberships,
+    expiredMemberships,
+    newInquiries,
+    unresolvedFeedback,
+    pendingPayments,
+    pendingRenewalsQueue,
+    newInquiriesQueue,
+    unresolvedFeedbackQueue,
+    pendingPaymentsQueue
+  ] = await Promise.all([
+    db.user.count(),
+    db.subscription.count({ where: { status: "ACTIVE" } }),
+    db.renewalRequest.count({ where: { status: "SUBMITTED" } }),
+    db.subscription.count({ where: { status: "SCHEDULED" } }),
+    db.subscription.count({ where: { status: "EXPIRING" } }),
+    db.subscription.count({ where: { status: "EXPIRED" } }),
+    db.inquiry.count({ where: { status: "NEW" } }),
+    db.feedback.count({ where: { status: { in: ["SUBMITTED", "UNDER_REVIEW"] } } }),
+    db.payment.count({ where: { status: "VERIFICATION_PENDING" } }),
+    db.renewalRequest.findMany({
+      where: { status: "SUBMITTED" },
+      include: { user: { select: { name: true, email: true } } },
+      orderBy: { createdAt: 'asc' },
+      take: 5
+    }),
+    db.inquiry.findMany({
+      where: { status: "NEW" },
+      orderBy: { createdAt: 'desc' },
+      take: 5
+    }),
+    db.feedback.findMany({
+      where: { status: { in: ["SUBMITTED", "UNDER_REVIEW"] } },
+      include: { user: { select: { name: true, email: true } } },
+      orderBy: { createdAt: 'desc' },
+      take: 5
+    }),
+    db.payment.findMany({
+      where: { status: "VERIFICATION_PENDING" },
+      include: { user: { select: { name: true, email: true } }, invoice: true },
+      orderBy: { createdAt: 'desc' },
+      take: 5
+    })
+  ])
+
+  return {
+    metrics: {
+      totalMembers,
+      activeMembers,
+      pendingRenewals,
+      scheduledMemberships,
+      expiringMemberships,
+      expiredMemberships,
+      newInquiries,
+      unresolvedFeedback,
+      pendingPayments
+    },
+    queue: {
+      pendingRenewals: pendingRenewalsQueue,
+      newInquiries: newInquiriesQueue,
+      unresolvedFeedback: unresolvedFeedbackQueue,
+      pendingPayments: pendingPaymentsQueue
+    }
+  }
+}
+
 export async function getAdminDashboardMetrics() {
   await requirePermission("MEMBER_VIEW") // Any basic admin view permission
 
@@ -117,8 +190,18 @@ export async function getMembers(query?: string, page: number = 1, limit: number
   const [members, total] = await Promise.all([
     db.user.findMany({
       where,
-      include: {
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        status: true,
+        createdAt: true,
         subscriptions: {
+          select: {
+            id: true,
+            status: true,
+          },
           orderBy: { createdAt: 'desc' },
           take: 1
         }

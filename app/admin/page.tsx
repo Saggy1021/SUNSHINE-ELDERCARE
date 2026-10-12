@@ -1,12 +1,9 @@
-import { getAdminDashboardMetrics, getNeedsAttentionQueue } from "@/app/actions/admin"
+import { getAdminDashboardData } from "@/app/actions/admin"
 import Link from "next/link"
 import { Users, Activity, AlertCircle, RefreshCw, ClipboardList, MessageSquare, ArrowRight, Clock, ShieldCheck } from "lucide-react"
 
 export default async function AdminDashboardPage() {
-  const [metrics, queue] = await Promise.all([
-    getAdminDashboardMetrics(),
-    getNeedsAttentionQueue()
-  ]);
+  const { metrics, queue } = await getAdminDashboardData();
 
   const statCards = [
     { name: "Total Members", value: metrics.totalMembers, icon: Users, iconColor: "text-[#091329]", iconBg: "bg-slate-100" },

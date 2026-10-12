@@ -20,17 +20,18 @@ export async function getUserSubscription() {
         include: {
           variants: {
             include: {
-              services: true,
-              durations: true
-            }
-          }
-        }
+              services: {
+                orderBy: { sortOrder: 'asc' },
+              },
+            },
+          },
+        },
       },
       addOns: {
-        include: { addOn: true }
-      }
+        include: { addOn: true },
+      },
     },
-    orderBy: { createdAt: 'desc' }
+    orderBy: { createdAt: 'desc' },
   })
   
   return sub
