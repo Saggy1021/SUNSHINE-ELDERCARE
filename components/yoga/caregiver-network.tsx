@@ -137,26 +137,6 @@ const caregiverCards: CaregiverCardData[] = [
 export function CaregiverNetwork() {
   const [activeCardId, setActiveCardId] = useState<string>(caregiverCards[0].id)
   const [flippedCards, setFlippedCards] = useState<Record<string, boolean>>({})
-  const [isHoveredSection, setIsHoveredSection] = useState(false)
-  const [autoPlay, setAutoPlay] = useState(true)
-  const timerRef = useRef<NodeJS.Timeout | null>(null)
-
-  // Auto-cycle through flashcards one after another unless user paused or actively hovering
-  useEffect(() => {
-    if (!autoPlay || isHoveredSection) return
-
-    timerRef.current = setInterval(() => {
-      setActiveCardId((prev) => {
-        const currentIndex = caregiverCards.findIndex((c) => c.id === prev)
-        const nextIndex = (currentIndex + 1) % caregiverCards.length
-        return caregiverCards[nextIndex].id
-      })
-    }, 4000)
-
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current)
-    }
-  }, [autoPlay, isHoveredSection])
 
   const toggleFlip = (cardId: string) => {
     setFlippedCards((prev) => ({
@@ -165,23 +145,29 @@ export function CaregiverNetwork() {
     }))
   }
 
+  const handleKeyDown = (e: React.KeyboardEvent, index: number) => {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+      e.preventDefault()
+      const nextIndex = (index + 1) % caregiverCards.length
+      setActiveCardId(caregiverCards[nextIndex].id)
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      const prevIndex = (index - 1 + caregiverCards.length) % caregiverCards.length
+      setActiveCardId(caregiverCards[prevIndex].id)
+    }
+  }
+
   return (
     <section
       id="caregiver-network"
-      className="relative overflow-hidden bg-secondary/30 py-24 sm:py-32"
-      onMouseEnter={() => setIsHoveredSection(true)}
-      onMouseLeave={() => setIsHoveredSection(false)}
+      className="relative overflow-hidden bg-background py-24 sm:py-32"
     >
-      {/* Background Decorative Mandala */}
-      <Mandala className="pointer-events-none absolute -right-36 -top-24 h-[30rem] w-[30rem] opacity-[0.04]" />
-      <Mandala className="pointer-events-none absolute -left-36 -bottom-24 h-[30rem] w-[30rem] opacity-[0.03]" />
-
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
         {/* Section Header */}
         <div className="text-center">
           <Reveal>
             <Eyebrow>Qualified · Verified · Compassionate</Eyebrow>
-            <h2 className="mx-auto mt-4 max-w-3xl text-balance font-display text-3xl font-bold leading-tight sm:text-5xl">
+            <h2 className="mx-auto mt-4 max-w-3xl text-balance font-display text-3xl font-bold leading-tight sm:text-5xl text-primary">
               Our Caregiver Marketplace
             </h2>
             <p className="mx-auto mt-5 max-w-2xl font-serif text-lg leading-relaxed text-foreground/80">
@@ -192,56 +178,64 @@ export function CaregiverNetwork() {
 
           {/* Trust Guarantees Strip */}
           <Reveal delay={120} className="mt-8">
-            <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-6 text-xs sm:text-sm font-medium text-primary">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-gold/30 bg-card px-3.5 py-1.5 shadow-sm">
-                <ShieldCheck className="size-4 text-gold" />
+            <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4 text-xs font-semibold text-primary">
+              <span className="inline-flex items-center gap-1.5 rounded-sm border border-border/80 bg-card px-3.5 py-2 shadow-xs">
+                <ShieldCheck className="size-4 text-gold shrink-0" />
                 100% Police Verified
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-gold/30 bg-card px-3.5 py-1.5 shadow-sm">
-                <Award className="size-4 text-gold" />
+              <span className="inline-flex items-center gap-1.5 rounded-sm border border-border/80 bg-card px-3.5 py-2 shadow-xs">
+                <Award className="size-4 text-gold shrink-0" />
                 12+ Years Experienced Staff
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-gold/30 bg-card px-3.5 py-1.5 shadow-sm">
-                <CheckCircle2 className="size-4 text-gold" />
+              <span className="inline-flex items-center gap-1.5 rounded-sm border border-border/80 bg-card px-3.5 py-2 shadow-xs">
+                <CheckCircle2 className="size-4 text-gold shrink-0" />
                 Clinical Skill Qualification
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-gold/30 bg-card px-3.5 py-1.5 shadow-sm">
-                <Sparkles className="size-4 text-gold" />
+              <span className="inline-flex items-center gap-1.5 rounded-sm border border-border/80 bg-card px-3.5 py-2 shadow-xs">
+                <Sparkles className="size-4 text-gold shrink-0" />
                 Army Veteran Supervision
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-gold/30 bg-card px-3.5 py-1.5 shadow-sm">
-                <Clock className="size-4 text-gold" />
+              <span className="inline-flex items-center gap-1.5 rounded-sm border border-border/80 bg-card px-3.5 py-2 shadow-xs">
+                <Clock className="size-4 text-gold shrink-0" />
                 24/7 Family Hotline
               </span>
             </div>
           </Reveal>
         </div>
 
-        {/* Interactive Flashcard Quick-Nav Bar */}
+        {/* Interactive Flashcard Accessible Tab Bar */}
         <Reveal delay={200} className="mt-12">
-          <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-center gap-2 rounded-2xl border border-gold/25 bg-card/80 p-2 backdrop-blur-sm shadow-sm">
+          <div
+            role="tablist"
+            aria-label="Caregiver category selection"
+            className="mx-auto flex max-w-4xl flex-wrap items-center justify-center gap-2 rounded-sm border-2 border-primary/20 bg-card p-2 shadow-xs"
+          >
             {caregiverCards.map((card, idx) => {
               const isActive = activeCardId === card.id
               const Icon = card.icon
               return (
                 <button
                   key={card.id}
+                  role="tab"
+                  id={`tab-${card.id}`}
+                  aria-selected={isActive}
+                  aria-controls={`panel-${card.id}`}
+                  tabIndex={isActive ? 0 : -1}
+                  onKeyDown={(e) => handleKeyDown(e, idx)}
                   onClick={() => setActiveCardId(card.id)}
-                  onMouseEnter={() => setActiveCardId(card.id)}
-                  className={`group relative flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-medium transition-all duration-300 ${
+                  className={`group relative flex min-h-[44px] items-center gap-2 rounded-sm px-4 py-2 text-xs sm:text-sm font-semibold transition-all duration-200 ${
                     isActive
-                      ? 'bg-primary text-white shadow-md'
-                      : 'text-foreground/80 hover:bg-gold/10 hover:text-primary'
+                      ? 'bg-primary text-primary-foreground shadow-[2px_2px_0_#B08A4A]'
+                      : 'text-foreground/80 hover:bg-muted/70 hover:text-primary'
                   }`}
-                  aria-label={`View ${card.title} flashcard`}
                 >
-                  <Icon className={`size-4 transition-transform group-hover:scale-110 ${isActive ? 'text-gold' : 'text-primary/70'}`} />
+                  <Icon className={`size-4 transition-transform group-hover:scale-110 ${isActive ? 'text-gold' : 'text-primary'}`} />
                   <span>
                     <span className="opacity-60 mr-1.5 font-mono text-[11px]">0{idx + 1}.</span>
                     {card.title}
                   </span>
                   {isActive && (
-                    <span className="inline-block size-1.5 rounded-full bg-gold animate-pulse" />
+                    <span className="inline-block size-1.5 rounded-full bg-gold" />
                   )}
                 </button>
               )
@@ -257,50 +251,53 @@ export function CaregiverNetwork() {
             const Icon = card.icon
 
             return (
-              <Reveal key={card.id} delay={index * 140} className="h-full">
+              <Reveal key={card.id} delay={index * 120} className="h-full">
                 <div
+                  id={`panel-${card.id}`}
+                  role="tabpanel"
+                  aria-labelledby={`tab-${card.id}`}
                   onMouseEnter={() => setActiveCardId(card.id)}
-                  className={`group relative flex h-full flex-col rounded-[1.75rem] border bg-card transition-all duration-500 hover:-translate-y-2 hover:shadow-2xl ${
+                  className={`group relative flex h-full flex-col rounded-sm border-2 bg-card transition-all duration-300 ${
                     isActive
-                      ? 'border-gold shadow-[0_12px_36px_-10px_rgba(176,138,74,0.35)] ring-2 ring-gold/40'
-                      : 'border-gold/30 shadow-md hover:border-gold/60'
+                      ? 'border-primary shadow-[5px_5px_0_#162850] -translate-x-0.5 -translate-y-1'
+                      : 'border-border/80 shadow-xs hover:border-primary/60'
                   }`}
                 >
-                  {/* Active Indicator Top Notch */}
+                  {/* Active Indicator Top Tag */}
                   {isActive && (
-                    <div className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-gold px-3 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow-sm z-20">
-                      Active Spotlight
+                    <div className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-xs bg-gold px-3 py-0.5 text-[10px] font-mono font-bold uppercase tracking-wider text-primary shadow-xs z-20">
+                      Spotlight
                     </div>
                   )}
 
                   {!isFlipped ? (
                     /* FRONT OF FLASHCARD */
-                    <div className="flex h-full flex-col p-4 sm:p-5">
+                    <div className="flex h-full flex-col p-5">
                       {/* Photo Container */}
-                      <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-gold/20 shadow-inner">
+                      <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xs border border-border/60 bg-muted">
                         <img
                           src={card.image}
                           alt={card.motto}
                           className="h-full w-full object-cover object-center transition-transform duration-700 group-hover:scale-105"
                           loading="lazy"
                         />
-                        <div className="absolute inset-0 bg-gradient-to-t from-primary/80 via-primary/20 to-transparent" />
+                        <div className="absolute inset-0 bg-gradient-to-t from-primary/85 via-primary/20 to-transparent" />
 
                         {/* Top Category Badge */}
                         <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1 rounded-full bg-primary/85 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-md shadow-sm border border-gold/30">
+                          <span className="inline-flex items-center gap-1 rounded-xs bg-primary/90 px-2 py-1 text-[11px] font-semibold text-white shadow-xs border border-gold/30">
                             <Icon className="size-3 text-gold" />
                             {card.category}
                           </span>
-                          <span className="inline-flex items-center gap-1 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-bold text-primary shadow-sm">
+                          <span className="inline-flex items-center gap-1 rounded-xs bg-white px-2 py-0.5 text-[10px] font-bold text-primary shadow-xs">
                             <Star className="size-3 fill-gold text-gold" />
                             {card.rating}
                           </span>
                         </div>
 
-                        {/* Bottom Tagline from Photo */}
+                        {/* Bottom Tagline */}
                         <div className="absolute bottom-2.5 left-2.5 right-2.5 text-white">
-                          <p className="font-serif text-xs italic tracking-wide text-sandstone/95 line-clamp-1">
+                          <p className="font-serif text-xs italic tracking-wide text-ivory/95 line-clamp-1">
                             &ldquo;{card.motto}&rdquo;
                           </p>
                         </div>
@@ -314,7 +311,7 @@ export function CaregiverNetwork() {
                               {card.title}
                             </h3>
                           </div>
-                          <p className="mt-1 text-xs font-medium text-gold">
+                          <p className="mt-1 text-xs font-semibold text-gold">
                             {card.subtitle}
                           </p>
 
@@ -330,14 +327,14 @@ export function CaregiverNetwork() {
                         </div>
 
                         {/* Card Footer Actions */}
-                        <div className="mt-5 pt-4 border-t border-gold/20 flex items-center justify-between">
+                        <div className="mt-5 pt-4 border-t border-border/60 flex items-center justify-between">
                           <span className="text-[11px] font-mono text-muted-foreground">
                             {card.reviews}
                           </span>
                           <button
                             type="button"
                             onClick={() => toggleFlip(card.id)}
-                            className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:text-gold transition-colors py-1 px-2 rounded-lg hover:bg-gold/10"
+                            className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-bold text-primary hover:text-gold transition-colors py-1 px-2.5 rounded-sm border border-border hover:bg-gold/10"
                             title="Flip to check verification credentials"
                           >
                             <span>Credentials</span>
@@ -348,19 +345,19 @@ export function CaregiverNetwork() {
                     </div>
                   ) : (
                     /* BACK OF FLASHCARD: VERIFICATION & CREDENTIAL SHEET */
-                    <div className="flex h-full flex-col justify-between p-5 bg-gradient-to-b from-card to-secondary/40 rounded-[1.75rem]">
+                    <div className="flex h-full flex-col justify-between p-5 bg-card rounded-sm">
                       <div>
                         {/* Back Header */}
-                        <div className="flex items-center justify-between border-b border-gold/20 pb-3">
+                        <div className="flex items-center justify-between border-b border-border/60 pb-3">
                           <div className="flex items-center gap-2">
-                            <div className="flex size-7 items-center justify-center rounded-full bg-gold/15 text-gold">
+                            <div className="flex size-7 items-center justify-center rounded-sm bg-primary text-gold">
                               <ShieldCheck className="size-4" />
                             </div>
                             <div>
                               <h4 className="font-display text-sm font-bold text-primary leading-tight">
                                 {card.title}
                               </h4>
-                              <p className="text-[10px] uppercase tracking-wider text-gold font-semibold">
+                              <p className="text-[10px] uppercase font-mono tracking-wider text-gold font-bold">
                                 Verified Profile
                               </p>
                             </div>
@@ -368,7 +365,7 @@ export function CaregiverNetwork() {
                           <button
                             type="button"
                             onClick={() => toggleFlip(card.id)}
-                            className="rounded-full p-1.5 text-foreground/70 hover:bg-gold/15 hover:text-primary transition-colors"
+                            className="rounded-sm p-1.5 text-foreground/70 hover:bg-muted transition-colors"
                             title="Flip back to front"
                           >
                             <RotateCw className="size-3.5" />
@@ -376,29 +373,29 @@ export function CaregiverNetwork() {
                         </div>
 
                         {/* Credential Checks */}
-                        <div className="mt-4 space-y-3 text-xs">
-                          <div className="rounded-xl border border-gold/20 bg-background/60 p-2.5">
+                        <div className="mt-4 space-y-2.5 text-xs">
+                          <div className="rounded-sm border border-border/70 bg-muted/30 p-2.5">
                             <p className="font-semibold text-primary text-[11px]">Qualification</p>
                             <p className="mt-0.5 text-foreground/80 font-serif leading-snug">
                               {card.credentials.qualification}
                             </p>
                           </div>
 
-                          <div className="rounded-xl border border-gold/20 bg-background/60 p-2.5">
+                          <div className="rounded-sm border border-border/70 bg-muted/30 p-2.5">
                             <p className="font-semibold text-primary text-[11px]">Verification</p>
                             <p className="mt-0.5 text-foreground/80 font-serif leading-snug">
                               {card.credentials.verification}
                             </p>
                           </div>
 
-                          <div className="rounded-xl border border-gold/20 bg-background/60 p-2.5">
+                          <div className="rounded-sm border border-border/70 bg-muted/30 p-2.5">
                             <p className="font-semibold text-primary text-[11px]">Supervision Protocol</p>
                             <p className="mt-0.5 text-foreground/80 font-serif leading-snug">
                               {card.credentials.supervision}
                             </p>
                           </div>
 
-                          <div className="rounded-xl border border-gold/20 bg-background/60 p-2.5">
+                          <div className="rounded-sm border border-border/70 bg-muted/30 p-2.5">
                             <p className="font-semibold text-primary text-[11px]">Availability</p>
                             <p className="mt-0.5 text-foreground/80 font-serif leading-snug">
                               {card.credentials.availability}
@@ -408,10 +405,10 @@ export function CaregiverNetwork() {
                       </div>
 
                       {/* Request CTA Button */}
-                      <div className="mt-5 pt-3 border-t border-gold/20 flex flex-col gap-2">
+                      <div className="mt-5 pt-3 border-t border-border/60 flex flex-col gap-2">
                         <a
                           href="#contact"
-                          className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-primary py-2 text-xs font-semibold text-white shadow-sm transition-all hover:bg-terracotta active:scale-98"
+                          className="flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-sm bg-primary py-2 text-xs font-semibold text-white shadow-xs transition-all hover:bg-primary/90 active:scale-98"
                         >
                           <span>Request Specialist</span>
                           <ArrowRight className="size-3.5 text-gold" />
@@ -419,9 +416,9 @@ export function CaregiverNetwork() {
                         <button
                           type="button"
                           onClick={() => toggleFlip(card.id)}
-                          className="text-center text-[11px] text-muted-foreground hover:text-primary transition-colors py-0.5"
+                          className="text-center text-[11px] text-muted-foreground hover:text-primary transition-colors py-1"
                         >
-                          ← Flip back to overview
+                          ← Back to overview
                         </button>
                       </div>
                     </div>
@@ -434,7 +431,7 @@ export function CaregiverNetwork() {
 
         {/* Bottom Marketplace Summary & CTA */}
         <Reveal delay={450} className="mt-16 text-center">
-          <div className="mx-auto max-w-2xl rounded-2xl border border-gold/30 bg-card/60 p-6 sm:p-8 backdrop-blur-sm shadow-sm">
+          <div className="mx-auto max-w-2xl rounded-sm border-2 border-primary/20 bg-card p-6 sm:p-8 shadow-[4px_4px_0_#162850]">
             <h3 className="font-display text-xl font-bold text-primary">
               Looking for a custom care arrangement?
             </h3>
@@ -445,14 +442,14 @@ export function CaregiverNetwork() {
             <div className="mt-5 flex flex-wrap items-center justify-center gap-4">
               <a
                 href="#contact"
-                className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-2.5 text-sm font-semibold text-white shadow-md transition-all hover:bg-terracotta hover:shadow-lg active:scale-95"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-sm bg-primary px-6 py-2.5 text-sm font-semibold text-white shadow-xs transition-all hover:bg-primary/95 hover:translate-x-[1px] hover:translate-y-[1px]"
               >
                 <span>Schedule a Care Consultation</span>
                 <ArrowRight className="size-4 text-gold" />
               </a>
               <a
                 href="tel:03340585515"
-                className="inline-flex items-center gap-2 rounded-full border border-gold/40 bg-secondary/50 px-5 py-2.5 text-sm font-medium text-primary transition-all hover:bg-gold/10"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-sm border-2 border-primary bg-card px-5 py-2.5 text-sm font-semibold text-primary transition-all hover:bg-primary/5 font-mono"
               >
                 <PhoneCall className="size-4 text-gold" />
                 <span>Call Care Desk: 033-40585515</span>

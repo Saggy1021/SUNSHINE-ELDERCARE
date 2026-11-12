@@ -32,13 +32,11 @@ const approachSteps = [
 
 export function Essence() {
   return (
-    <section id="approach" className="relative overflow-hidden bg-secondary/10 py-24 sm:py-32">
-      <Mandala className="animate-spin-slower pointer-events-none absolute -right-40 top-10 h-96 w-96 opacity-[0.05]" />
-
+    <section id="approach" className="relative overflow-hidden bg-mist/20 py-24 sm:py-32 border-b border-border/40">
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
         <Reveal className="text-center">
           <Eyebrow>How We Care</Eyebrow>
-          <h2 className="mx-auto mt-5 max-w-3xl text-balance font-display text-3xl font-bold leading-tight sm:text-5xl">
+          <h2 className="mx-auto mt-4 max-w-3xl text-balance font-display text-3xl font-bold leading-tight sm:text-5xl text-primary">
             Our Approach
           </h2>
           <p className="mx-auto mt-5 max-w-2xl text-pretty font-serif text-lg text-foreground/80">
@@ -47,25 +45,30 @@ export function Essence() {
         </Reveal>
 
         <div className="mx-auto mt-16 max-w-4xl">
-          <div className="relative border-l-2 border-gold/30 pl-8 space-y-12 ml-4 md:ml-0 md:pl-0 md:border-l-0 md:space-y-0 md:grid md:grid-cols-1 md:gap-8">
+          <div className="relative border-l-2 border-gold/40 pl-6 sm:pl-10 space-y-8 ml-2 sm:ml-4">
             {approachSteps.map((item, index) => (
-              <Reveal key={item.step} delay={index * 100} className="relative md:flex md:items-start md:gap-8 md:bg-card md:p-6 md:rounded-2xl md:border md:border-gold/20 md:shadow-sm">
-                {/* Mobile line indicator */}
-                <div className="absolute -left-[41px] top-1 flex h-6 w-6 items-center justify-center rounded-full bg-gold text-brown md:hidden">
-                  <span className="text-[10px] font-bold">{item.step}</span>
-                </div>
-                
-                {/* Desktop indicator */}
-                <div className="hidden md:flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary font-display text-lg font-bold">
+              <Reveal
+                key={item.step}
+                delay={index * 90}
+                className="group relative rounded-sm border-2 border-border/70 bg-card p-6 shadow-xs transition-all duration-300 hover:border-primary hover:shadow-[4px_4px_0_#162850] hover:-translate-x-0.5 hover:-translate-y-0.5"
+              >
+                {/* Step badge pinned to timeline */}
+                <div className="absolute -left-[35px] sm:-left-[51px] top-6 flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-sm bg-primary text-gold font-mono font-bold text-xs sm:text-sm border border-gold/50 shadow-sm">
                   {item.step}
                 </div>
 
-                <div>
-                  <h3 className="font-display text-xl font-bold text-primary">{item.title}</h3>
-                  <p className="mt-2 font-serif text-base text-foreground/80 leading-relaxed">
-                    {item.desc}
-                  </p>
+                <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 border-b border-border/40 pb-3">
+                  <h3 className="font-display text-xl font-bold text-primary group-hover:text-primary transition-colors">
+                    {item.title}
+                  </h3>
+                  <span className="font-mono text-xs uppercase tracking-wider text-sage-text font-bold">
+                    Phase {item.step}
+                  </span>
                 </div>
+
+                <p className="mt-3 font-serif text-base text-foreground/80 leading-relaxed">
+                  {item.desc}
+                </p>
               </Reveal>
             ))}
           </div>

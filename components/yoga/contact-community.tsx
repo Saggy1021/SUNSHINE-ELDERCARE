@@ -78,15 +78,15 @@ export function ContactCommunity() {
   return (
     <section
       id="contact"
-      className="relative overflow-hidden bg-secondary/50 py-24 paper-texture sm:py-32"
+      className="relative overflow-hidden bg-background py-24 sm:py-32 border-t border-border/40"
     >
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
         <Reveal className="text-center">
           <Eyebrow>We're Here for You</Eyebrow>
-          <h2 className="mx-auto mt-5 max-w-3xl text-balance font-display text-3xl font-bold leading-tight sm:text-5xl">
+          <h2 className="mx-auto mt-4 max-w-3xl text-balance font-display text-3xl font-bold leading-tight sm:text-5xl text-primary">
             Reach Out to Us
           </h2>
-          <p className="mx-auto mt-5 max-w-2xl text-pretty font-serif text-lg text-foreground/75">
+          <p className="mx-auto mt-5 max-w-2xl text-pretty font-serif text-lg text-foreground/80">
             Whether you need immediate care, have questions about our plans, or simply want to speak with a counselor — we are here to help.
           </p>
         </Reveal>
@@ -96,9 +96,9 @@ export function ContactCommunity() {
           <Reveal className="lg:col-span-3">
             <form
               onSubmit={onSubmit}
-              className="h-full rounded-[1.75rem] border border-gold/40 bg-card p-7 shadow-lg sm:p-9"
+              className="h-full rounded-sm border-2 border-primary/20 bg-card p-7 sm:p-9 shadow-[6px_6px_0_#162850]"
             >
-              <h3 className="font-display text-2xl font-bold">Send a message</h3>
+              <h3 className="font-display text-2xl font-bold text-primary">Send a message</h3>
               <div className="mt-6 grid gap-5 sm:grid-cols-2">
                 <Field label="Your name" id="name" placeholder="Maya Sharma" />
                 <Field
@@ -111,7 +111,7 @@ export function ContactCommunity() {
               <div className="mt-5">
                 <label
                   htmlFor="message"
-                  className="mb-2 block text-sm font-medium text-foreground/80"
+                  className="mb-2 block text-sm font-semibold text-foreground/85"
                 >
                   How can we guide you?
                 </label>
@@ -120,24 +120,24 @@ export function ContactCommunity() {
                   name="message"
                   rows={4}
                   required
-                  placeholder="I would love to learn more about the TrueCare plan for my parents..."
-                  className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-300 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:shadow-md"
+                  placeholder="I would love to learn more about the eldercare plans for my parents..."
+                  className="w-full rounded-sm border-2 border-border/80 bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-200 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-gold/40 focus:shadow-xs"
                 />
               </div>
               <button
                 type="submit"
-                className="mt-6 inline-flex items-center gap-2 rounded-full bg-primary px-7 py-3 text-base font-medium text-primary-foreground transition-all duration-300 hover:-translate-y-0.5 hover:shadow-md active:scale-[0.98] disabled:opacity-70 disabled:hover:translate-y-0 disabled:hover:scale-100"
+                className="mt-6 inline-flex min-h-[48px] items-center gap-2 rounded-sm bg-primary px-8 py-3 text-base font-semibold text-primary-foreground shadow-[3px_3px_0_#B08A4A] transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-none active:scale-[0.98] disabled:opacity-70 disabled:hover:translate-x-0 disabled:hover:translate-y-0"
                 disabled={sent || loading}
               >
                 {sent ? (
                   <>
-                    <Check className="size-4" /> Message received
+                    <Check className="size-4 text-gold" /> Message received
                   </>
                 ) : loading ? (
                   <>Sending...</>
                 ) : (
                   <>
-                    <Send className="size-4" /> Send Message
+                    <Send className="size-4 text-gold" /> Send Message
                   </>
                 )}
               </button>
@@ -145,26 +145,26 @@ export function ContactCommunity() {
           </Reveal>
 
           {/* Side column */}
-          <div className="flex flex-col gap-8 lg:col-span-2">
+          <div className="flex flex-col gap-6 lg:col-span-2">
             {/* Newsletter */}
             <Reveal delay={100}>
-              <div className="rounded-[1.75rem] bg-brown p-7 text-ivory shadow-lg">
+              <div className="rounded-sm border-2 border-primary bg-primary p-7 text-ivory shadow-[4px_4px_0_#B08A4A]">
                 <h3 className="font-display text-xl font-bold text-ivory">
                   Subscribe to Updates
                 </h3>
-                <p className="mt-2 font-serif text-base text-ivory/75">
-                  Receive eldercare tips, health advice, and community news.
+                <p className="mt-2 font-serif text-sm text-ivory/80 leading-relaxed">
+                  Receive eldercare tips, health advice, and community news directly in your inbox.
                 </p>
                 <form onSubmit={onSubscribe} className="mt-5 flex gap-2">
                   <input
                     type="email"
                     required
                     placeholder="Your email"
-                    className="w-full rounded-full border border-ivory/25 bg-ivory/10 px-4 py-2.5 text-sm text-ivory placeholder:text-ivory/50 outline-none transition-all duration-300 hover:border-ivory/40 focus:border-gold focus:ring-1 focus:ring-gold/50"
+                    className="w-full rounded-sm border border-ivory/25 bg-ivory/10 px-4 py-2.5 text-sm text-ivory placeholder:text-ivory/50 outline-none transition-all focus:border-gold focus:ring-1 focus:ring-gold/50"
                   />
                   <button
                     type="submit"
-                    className="shrink-0 rounded-full bg-gold px-5 py-2.5 text-sm font-medium text-brown transition-all duration-300 hover:bg-ivory hover:-translate-y-0.5 hover:shadow-md active:scale-[0.98]"
+                    className="shrink-0 rounded-sm bg-gold px-5 py-2.5 text-sm font-bold text-primary transition-all hover:bg-ivory active:scale-[0.98]"
                   >
                     {subscribed ? <Check className="size-4" /> : 'Join'}
                   </button>
@@ -175,7 +175,7 @@ export function ContactCommunity() {
                       key={label}
                       href="#"
                       aria-label={label}
-                      className="flex size-10 items-center justify-center rounded-full border border-ivory/25 text-ivory transition-all duration-300 hover:border-gold hover:text-gold hover:-translate-y-1 hover:shadow-lg active:scale-[0.98]"
+                      className="flex size-10 items-center justify-center rounded-sm border border-ivory/25 text-ivory transition-all hover:border-gold hover:text-gold hover:-translate-y-0.5 active:scale-[0.98]"
                     >
                       <Icon className="size-5" />
                     </a>
@@ -186,26 +186,26 @@ export function ContactCommunity() {
 
             {/* Contact Details */}
             <Reveal delay={180}>
-              <div className="rounded-[1.75rem] border border-gold/40 bg-card p-7 shadow-lg">
-                <h3 className="font-display text-xl font-bold mb-4">
+              <div className="rounded-sm border-2 border-border/80 bg-card p-7 shadow-xs">
+                <h3 className="font-display text-xl font-bold text-primary mb-4 border-b border-border/50 pb-2">
                   Head Office
                 </h3>
                 <div className="space-y-4">
                   <div>
-                    <p className="font-serif text-sm font-semibold text-primary">Address</p>
-                    <p className="text-sm text-muted-foreground mt-1 leading-relaxed">
+                    <p className="font-mono text-xs uppercase tracking-wider font-bold text-gold">Address</p>
+                    <p className="text-sm text-foreground/80 font-serif mt-1 leading-relaxed">
                       {contactInfo.address}
                     </p>
                   </div>
                   <div>
-                    <p className="font-serif text-sm font-semibold text-primary">Email</p>
-                    <a href={`mailto:${contactInfo.email.toLowerCase()}`} className="text-sm text-gold hover:underline mt-1 block">
+                    <p className="font-mono text-xs uppercase tracking-wider font-bold text-gold">Email</p>
+                    <a href={`mailto:${contactInfo.email.toLowerCase()}`} className="text-sm font-semibold text-primary hover:text-gold hover:underline mt-1 block">
                       {contactInfo.email}
                     </a>
                   </div>
                   <div>
-                    <p className="font-serif text-sm font-semibold text-primary">Phone / Care Desk</p>
-                    <a href={`tel:${contactInfo.phone.replace(/[^0-9+]/g, '')}`} className="text-sm text-gold hover:underline mt-1 block font-mono">
+                    <p className="font-mono text-xs uppercase tracking-wider font-bold text-gold">Phone / Care Desk</p>
+                    <a href={`tel:${contactInfo.phone.replace(/[^0-9+]/g, '')}`} className="text-base font-mono font-bold text-primary hover:text-gold hover:underline mt-1 block">
                       {contactInfo.phone}
                     </a>
                   </div>
@@ -234,7 +234,7 @@ function Field({
     <div>
       <label
         htmlFor={id}
-        className="mb-2 block text-sm font-medium text-foreground/80"
+        className="mb-2 block text-sm font-semibold text-foreground/85"
       >
         {label}
       </label>
@@ -244,7 +244,7 @@ function Field({
         type={type}
         required
         placeholder={placeholder}
-        className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-300 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:shadow-md"
+        className="w-full rounded-sm border-2 border-border/80 bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-200 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-gold/40 focus:shadow-xs"
       />
     </div>
   )

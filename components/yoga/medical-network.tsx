@@ -13,37 +13,52 @@ const medicalServices = [
 
 export function MedicalNetwork() {
   return (
-    <section id="medical-network" className="relative overflow-hidden py-24 sm:py-32">
-      <div className="mx-auto max-w-7xl px-5 sm:px-8 text-center">
-        <Reveal>
-          <Eyebrow>Coordinated Healthcare</Eyebrow>
-          <h2 className="mx-auto mt-5 max-w-3xl text-balance font-display text-3xl font-bold leading-tight sm:text-5xl">
-            Health & Medical Support Network
-          </h2>
-          <p className="mx-auto mt-6 max-w-2xl font-serif text-lg leading-relaxed text-foreground/80">
-            Beyond our direct eldercare services, Sunshine coordinates a comprehensive ecosystem of health and medical support partners to ensure complete care for your loved ones.
+    <section id="medical-network" className="relative overflow-hidden py-20 sm:py-28 bg-mist/25 border-y border-border/40">
+      <div className="mx-auto max-w-7xl px-5 sm:px-8">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-10 border-b border-border/60">
+          <div>
+            <Eyebrow>Coordinated Healthcare</Eyebrow>
+            <h2 className="mt-4 text-balance font-display text-3xl font-bold leading-tight sm:text-5xl text-primary">
+              Health & Medical Support Network
+            </h2>
+          </div>
+          <p className="max-w-xl font-serif text-base text-foreground/85 leading-relaxed">
+            Beyond direct eldercare services, Sunshine coordinates a trusted network of certified healthcare specialists across Kolkata for holistic care continuity.
           </p>
-        </Reveal>
+        </div>
 
-        <div className="mt-16 grid grid-cols-2 gap-4 sm:gap-8 md:grid-cols-3 lg:grid-cols-6">
+        {/* Compact Scannable Directory Index */}
+        <div className="mt-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {medicalServices.map((service, index) => {
             const Icon = service.icon
             return (
-              <Reveal key={service.name} delay={index * 100}>
-                <div className="group flex h-full flex-col items-center justify-center rounded-2xl border border-gold/20 bg-card p-6 text-center transition-all duration-300 hover:border-gold/50 hover:bg-secondary/20 hover:-translate-y-1 hover:shadow-md active:scale-[0.98]">
-                  <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-primary/5 text-primary group-hover:bg-primary group-hover:text-primary-foreground transition-colors">
-                    <Icon className="h-6 w-6" />
+              <Reveal key={service.name} delay={index * 60}>
+                <div className="flex items-center gap-4 rounded-sm border-2 border-border/80 bg-card p-5 shadow-xs transition-all duration-200 hover:border-primary hover:shadow-[3px_3px_0_#162850] hover:-translate-x-0.5 hover:-translate-y-0.5">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-sm bg-primary/10 text-primary border border-primary/20">
+                    <Icon className="h-5 w-5" />
                   </div>
-                  <h3 className="font-display text-sm font-bold sm:text-base leading-tight">{service.name}</h3>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between">
+                      <h3 className="font-display text-base font-bold text-primary truncate">
+                        {service.name}
+                      </h3>
+                      <span className="font-mono text-[11px] text-gold font-bold">
+                        0{index + 1}
+                      </span>
+                    </div>
+                    <p className="font-mono text-xs uppercase tracking-wider text-muted-foreground mt-0.5">
+                      Coordinated Network
+                    </p>
+                  </div>
                 </div>
               </Reveal>
             )
           })}
         </div>
         
-        <Reveal delay={200} className="mt-12">
-          <p className="text-sm font-serif text-muted-foreground italic">
-            * These services are coordinated through our trusted network of healthcare partners and service providers.
+        <Reveal delay={200} className="mt-8 text-center sm:text-left">
+          <p className="text-xs font-mono text-muted-foreground tracking-wide">
+            * These services are coordinated through our vetted network of registered healthcare partners and service providers.
           </p>
         </Reveal>
       </div>

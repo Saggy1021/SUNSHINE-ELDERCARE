@@ -33,38 +33,46 @@ export function Testimonials({ testimonials }: { testimonials?: any[] }) {
     : notes;
 
   return (
-    <section className="relative overflow-hidden py-24 sm:py-32">
+    <section className="relative overflow-hidden py-24 sm:py-32 bg-mist/20 border-t border-border/40">
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
         <Reveal className="text-center">
-          <Eyebrow>From the Journal</Eyebrow>
-          <h2 className="mx-auto mt-5 max-w-3xl text-balance font-display text-3xl font-bold leading-tight sm:text-5xl">
-            Pages from fellow travellers
+          <Eyebrow>From Families We Support</Eyebrow>
+          <h2 className="mx-auto mt-4 max-w-3xl text-balance font-display text-3xl font-bold leading-tight sm:text-5xl text-primary">
+            Moments of Trust & Care
           </h2>
+          <p className="mx-auto mt-4 max-w-2xl font-serif text-lg text-foreground/80">
+            Real feedback from families who rely on Sunshine for continuous eldercare and emergency response.
+          </p>
         </Reveal>
 
         <div className="mt-16 grid gap-8 md:grid-cols-3">
           {displayNotes.map((n, i) => (
             <Reveal key={n.name + i} delay={i * 110}>
               <figure
-                className={`relative rounded-sm bg-sandstone p-8 shadow-lg shadow-brown/15 paper-texture transition-all duration-500 ${n.rotate} hover:rotate-0 hover:-translate-y-2 hover:shadow-xl`}
+                className="relative flex h-full flex-col justify-between rounded-sm border-2 border-border/70 bg-card p-8 shadow-xs transition-all duration-300 hover:border-primary hover:shadow-[4px_4px_0_#162850] hover:-translate-y-1"
               >
-                {/* tape */}
-                <span className="absolute -top-3 left-1/2 h-6 w-24 -translate-x-1/2 rotate-1 bg-gold/30 backdrop-blur-sm" />
-                <blockquote className="font-serif text-xl italic leading-relaxed text-brown">
-                  “{n.text}”
-                </blockquote>
-                <figcaption className="mt-6 border-t border-brown/15 pt-4">
-                  <p className="font-display text-lg font-bold text-brown">
-                    {n.name}
-                  </p>
-                  <p className="text-sm text-brown/60">{n.place}</p>
+                <div className="space-y-4">
+                  <span className="font-display text-4xl text-gold/70 leading-none select-none">
+                    “
+                  </span>
+                  <blockquote className="font-serif text-lg italic leading-relaxed text-foreground/90">
+                    {n.text}
+                  </blockquote>
+                </div>
+                <figcaption className="mt-6 border-t-2 border-border/40 pt-4 flex items-center justify-between">
+                  <div>
+                    <p className="font-display text-base font-bold text-primary">
+                      {n.name}
+                    </p>
+                    {n.place && <p className="text-xs font-mono text-muted-foreground">{n.place}</p>}
+                  </div>
+                  <span className="inline-block size-2 rounded-full bg-sage" />
                 </figcaption>
               </figure>
             </Reveal>
           ))}
         </div>
       </div>
-      <LotusDivider />
     </section>
   )
 }
