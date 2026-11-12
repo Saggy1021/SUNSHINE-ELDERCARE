@@ -1,8 +1,23 @@
 import { getAdminDashboardData } from "@/app/actions/admin"
 import Link from "next/link"
 import { Users, Activity, AlertCircle, RefreshCw, ClipboardList, MessageSquare, ArrowRight, Clock, ShieldCheck } from "lucide-react"
+import { auth } from "@/auth"
+import { redirect } from "next/navigation"
+import { AuthorizationService } from "@/lib/services/authorization"
+import { PERMISSIONS } from "@/lib/auth/permissions"
 
 export default async function AdminDashboardPage() {
+  const session = await auth()
+  if (session?.user?.id) {
+    const canViewMembers = await AuthorizationService.can(session.user.id, "MEMBER_VIEW")
+    if (!canViewMembers) {
+      const canViewPayroll = await AuthorizationService.can(session.user.id, PERMISSIONS.PAYROLL_VIEW)
+      if (canViewPayroll) {
+        redirect("/admin/payroll/salaries")
+      }
+    }
+  }
+
   const { metrics, queue } = await getAdminDashboardData();
 
   const statCards = [

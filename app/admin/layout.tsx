@@ -1,7 +1,7 @@
 import { ReactNode } from "react"
 import { auth } from "@/auth"
 import { redirect } from "next/navigation"
-import { Shield, Users, RefreshCw, MessageSquare, ClipboardList, Package, Activity, Receipt, Calendar } from "lucide-react"
+import { Shield, Users, RefreshCw, MessageSquare, ClipboardList, Package, Activity, Receipt, Calendar, CreditCard } from "lucide-react"
 import { AuthorizationService } from "@/lib/services/authorization"
 import { PERMISSIONS } from "@/lib/auth/permissions"
 import { WorkspaceShell } from "@/components/workspace/workspace-shell"
@@ -68,6 +68,11 @@ export default async function AdminLayout({ children }: { children: ReactNode })
   const hasRoleManage = await AuthorizationService.can(session.user.id, 'ROLE_MANAGE');
   if (hasRoleManage) {
     navItems.push({ name: "Roles", href: "/admin/roles", icon: <Shield className="h-4 w-4" /> });
+  }
+
+  const hasPayrollView = await AuthorizationService.can(session.user.id, PERMISSIONS.PAYROLL_VIEW);
+  if (hasPayrollView) {
+    navItems.push({ name: "Payroll", href: "/admin/payroll/salaries", icon: <CreditCard className="h-4 w-4" /> });
   }
 
   return (

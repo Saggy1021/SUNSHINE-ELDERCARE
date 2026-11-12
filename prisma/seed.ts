@@ -259,14 +259,33 @@ async function main() {
     })
   }
 
-  // Ensure Super Admin does not have prohibited permissions (for existing databases)
-    await prisma.rolePermission.deleteMany({
-      where: { roleId: adminRole.id, permission: { code: { in: ['ROLE_MANAGE', 'AUDIT_VIEW'] } } }
-    })
+  // Ensure Super Admin does not have prohibited or restricted permissions (ROLE_MANAGE, AUDIT_VIEW, PAYROLL_*)
+  await prisma.rolePermission.deleteMany({
+    where: {
+      roleId: adminRole.id,
+      permission: {
+        code: {
+          in: [
+            'ROLE_MANAGE',
+            'AUDIT_VIEW',
+            'PAYROLL_VIEW',
+            'PAYROLL_SALARY_VIEW',
+            'PAYROLL_SALARY_MANAGE',
+            'PAYROLL_ATTENDANCE_MANAGE',
+            'PAYROLL_PREPARE',
+            'PAYROLL_APPROVE',
+            'PAYROLL_PAY',
+            'PAYROLL_EXPORT',
+          ],
+        },
+      },
+    },
+  })
 
-    // Super Admin gets all permissions EXCEPT ROLE_MANAGE and AUDIT_VIEW
+  // Super Admin gets operational permissions EXCEPT ROLE_MANAGE, AUDIT_VIEW, and PAYROLL_*
+  // Payroll administration requires explicit role assignment to Finance/Owner
   for (const perm of allPermissions) {
-    if (perm.code === 'ROLE_MANAGE' || perm.code === 'AUDIT_VIEW') continue;
+    if (perm.code === 'ROLE_MANAGE' || perm.code === 'AUDIT_VIEW' || perm.code.startsWith('PAYROLL_')) continue;
     await prisma.rolePermission.upsert({
       where: { roleId_permissionId: { roleId: adminRole.id, permissionId: perm.id } },
       update: {},

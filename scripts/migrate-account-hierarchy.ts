@@ -27,17 +27,17 @@ async function main() {
       if (user.email === 'info.sunshineeldercare@gmail.com') {
         ownerCount++;
         ownerFound = true;
-        
+
         if (ownerCount > 1) {
           throw new Error(`CRITICAL SECURITY FAULT: Duplicate canonical Owner identity found! Duplicate ID: ${user.id}`);
         }
 
         console.log(`[OWNER] Found canonical owner: ${user.email} (Current Role: ${user.role})`);
-        
+
         // Owner strictly retains OWNER base role to remain a unique, protected identity.
         // They are NEVER coerced to EMPLOYEE and NEVER given a fabricated Employee record.
         if (!DRY_RUN && user.role !== 'OWNER') {
-          await prisma.user.update({ where: { id: user.id }, data: { role: 'OWNER' }});
+          await prisma.user.update({ where: { id: user.id }, data: { role: 'OWNER' } });
           console.log(` -> Reclassified to canonical OWNER`);
         } else if (DRY_RUN && user.role !== 'OWNER') {
           console.log(`[DRY RUN] Would reclassify to canonical OWNER`);
@@ -48,16 +48,16 @@ async function main() {
       if (user.role === 'USER' || user.role === 'MEMBER') {
         memberCount++;
         if (!DRY_RUN && user.role !== 'MEMBER') {
-          await prisma.user.update({ where: { id: user.id }, data: { role: 'MEMBER' }});
+          await prisma.user.update({ where: { id: user.id }, data: { role: 'MEMBER' } });
         }
       } else if (['ADMIN', 'STAFF', 'CAREGIVER', 'COORDINATOR', 'SUPER_ADMIN', 'EMPLOYEE'].includes(user.role)) {
         employeeCount++;
-        
+
         // Convert to EMPLOYEE
         if (!DRY_RUN && user.role !== 'EMPLOYEE') {
-          await prisma.user.update({ where: { id: user.id }, data: { role: 'EMPLOYEE' }});
+          await prisma.user.update({ where: { id: user.id }, data: { role: 'EMPLOYEE' } });
         }
-          
+
         // Generate an Employee record if they don't have one
         if (!DRY_RUN && !user.employee) {
           console.log(`Generating stub Employee record for ${user.email} (Legacy role: ${user.role})`);
@@ -66,10 +66,10 @@ async function main() {
             update: { current: { increment: 1 } },
             create: { current: 100 }
           });
-          
+
           const [firstName, ...lastNameParts] = (user.name || 'Staff User').split(' ');
           const lastName = lastNameParts.join(' ') || 'Unknown';
-          
+
           await prisma.employee.create({
             data: {
               employeeId: `SEC/MIG/${empSeq.current}`,
