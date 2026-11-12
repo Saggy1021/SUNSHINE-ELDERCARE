@@ -80,26 +80,26 @@ export function VerifyEmailForm() {
   return (
     <div className="flex flex-col gap-5">
       {error && (
-        <div className="rounded-md bg-red-500/10 p-3 text-sm text-red-600 border border-red-500/20">
+        <div className="rounded-md bg-red-50 p-3.5 text-sm font-semibold text-red-800 border-2 border-red-500/40">
           {error}
         </div>
       )}
       {success && (
-        <div className="rounded-md bg-green-500/10 p-3 text-sm text-green-700 border border-green-500/20">
+        <div className="rounded-md bg-sage/15 p-3.5 text-sm font-semibold text-primary border-2 border-sage">
           {success}
         </div>
       )}
 
       {email && (
-        <div className="text-center text-sm text-foreground/80 font-medium bg-secondary/30 p-2 rounded-lg">
-          Verifying: {email}
+        <div className="text-center text-xs font-mono font-bold text-primary bg-primary/5 p-2.5 rounded-md border border-primary/10">
+          VERIFYING: {email}
         </div>
       )}
       
       <form onSubmit={handleSubmit} className="flex flex-col gap-5">
         <div>
-          <label htmlFor="otp" className="mb-1.5 block text-sm font-medium text-foreground/80">
-            6-Digit Verification Code
+          <label htmlFor="otp" className="mb-2 block text-xs uppercase tracking-wider font-bold text-primary text-center">
+            Enter 6-Digit Code
           </label>
           <input
             id="otp"
@@ -111,14 +111,14 @@ export function VerifyEmailForm() {
             value={otp}
             onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
             placeholder="000000"
-            className="w-full text-center tracking-widest text-2xl rounded-xl border border-input bg-background px-4 py-3 font-serif outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20"
+            className="w-full text-center tracking-[0.5em] text-3xl font-mono font-bold rounded-md border-2 border-primary/25 bg-background px-4 py-3 text-primary outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold"
           />
         </div>
 
         <button
           type="submit"
           disabled={isPending || otp.length !== 6 || !email}
-          className="mt-2 w-full rounded-full bg-primary px-7 py-3.5 text-base font-medium text-primary-foreground shadow-md transition-transform hover:-translate-y-0.5 disabled:opacity-70 disabled:hover:translate-y-0 flex items-center justify-center gap-2"
+          className="mt-2 w-full rounded-md bg-gold px-7 py-3.5 text-sm font-bold text-primary shadow-[3px_3px_0_#162850] hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[2px_2px_0_#162850] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all duration-150 disabled:opacity-60 disabled:hover:translate-x-0 disabled:hover:translate-y-0 flex items-center justify-center gap-2"
         >
           {isPending && <Loader2 className="h-4 w-4 animate-spin shrink-0" />}
           <span>
@@ -126,24 +126,24 @@ export function VerifyEmailForm() {
               ? 'Verifying code...'
               : state === 'redirecting'
               ? 'Redirecting to login...'
-              : 'Verify Email'}
+              : 'Confirm & Verify'}
           </span>
         </button>
       </form>
 
-      <div className="mt-2 text-center text-sm text-foreground/70">
+      <div className="mt-2 text-center text-xs text-foreground/70">
         Didn't receive the code?{' '}
         <button 
           onClick={handleResend}
           disabled={cooldown > 0 || !email}
-          className="font-medium text-primary hover:underline disabled:opacity-50 disabled:no-underline"
+          className="font-bold text-primary hover:text-gold transition-colors underline disabled:opacity-50 disabled:no-underline"
         >
           {cooldown > 0 ? `Resend OTP in ${cooldown}s` : 'Resend OTP'}
         </button>
       </div>
 
-      <div className="text-center text-sm text-foreground/70">
-        <Link href="/signup" className="hover:underline">
+      <div className="text-center text-xs text-foreground/70">
+        <Link href="/signup" className="font-semibold text-primary hover:text-gold transition-colors underline underline-offset-4">
           Return to Sign Up
         </Link>
       </div>

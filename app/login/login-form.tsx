@@ -87,7 +87,7 @@ export function LoginForm() {
         <div
           role="alert"
           aria-live="polite"
-          className="rounded-md bg-red-500/10 p-3 text-sm text-red-600 border border-red-500/20"
+          className="rounded-md bg-red-50 p-3.5 text-sm font-semibold text-red-800 border-2 border-red-500/40"
         >
           {error}
         </div>
@@ -96,7 +96,7 @@ export function LoginForm() {
       <div>
         <label
           htmlFor="email"
-          className="mb-1.5 block text-sm font-medium text-foreground/80"
+          className="mb-1.5 block text-xs uppercase tracking-wider font-bold text-primary"
         >
           Email Address
         </label>
@@ -107,14 +107,14 @@ export function LoginForm() {
           required
           disabled={isPending}
           placeholder="you@example.com"
-          className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-60"
+          className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-sm text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold disabled:opacity-60"
         />
       </div>
 
       <div>
         <label
           htmlFor="password"
-          className="mb-1.5 block text-sm font-medium text-foreground/80"
+          className="mb-1.5 block text-xs uppercase tracking-wider font-bold text-primary"
         >
           Password
         </label>
@@ -124,14 +124,14 @@ export function LoginForm() {
           type="password"
           required
           disabled={isPending}
-          className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-60"
+          className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-sm text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold disabled:opacity-60"
         />
       </div>
 
       <button
         type="submit"
         disabled={isPending}
-        className="mt-2 w-full rounded-full bg-primary px-7 py-3.5 text-base font-medium text-primary-foreground shadow-md transition-transform hover:-translate-y-0.5 disabled:opacity-70 disabled:hover:translate-y-0 flex items-center justify-center gap-2"
+        className="mt-2 w-full rounded-md bg-gold px-7 py-3.5 text-sm font-bold text-primary shadow-[3px_3px_0_#162850] hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[2px_2px_0_#162850] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all duration-150 disabled:opacity-70 disabled:hover:translate-x-0 disabled:hover:translate-y-0 flex items-center justify-center gap-2"
       >
         {isPending && <Loader2 className="h-4 w-4 animate-spin shrink-0" />}
         <span>{getButtonText()}</span>
@@ -139,7 +139,7 @@ export function LoginForm() {
 
       <div className="mt-2 text-center text-sm text-foreground/70">
         Don't have an account?{' '}
-        <Link href="/signup" className="font-medium text-primary hover:underline">
+        <Link href="/signup" className="font-bold text-primary hover:text-gold transition-colors underline underline-offset-4">
           Sign up
         </Link>
       </div>
