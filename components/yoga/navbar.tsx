@@ -61,34 +61,42 @@ export function Navbar({ isAuthenticated = false }: { isAuthenticated?: boolean 
           </div>
         </Link>
 
-        <div className="hidden items-center gap-8 lg:flex">
-          {links.map((l) => (
-            <Link
-              key={l.href}
-              href={l.href}
-              className="text-sm font-medium tracking-wide text-gold/90 transition-all hover:text-gold hover:underline hover:underline-offset-4"
-            >
-              {l.label}
-            </Link>
-          ))}
+        <div className="hidden items-center gap-7 lg:flex">
+          {links.map((l) => {
+            const isActive = pathname === l.href
+            return (
+              <Link
+                key={l.href}
+                href={l.href}
+                className={cn(
+                  'relative py-1 text-sm font-semibold tracking-wide transition-all',
+                  isActive
+                    ? 'text-gold underline underline-offset-8 decoration-2'
+                    : 'text-foreground/80 hover:text-gold'
+                )}
+              >
+                {l.label}
+              </Link>
+            )
+          })}
           {isAuthenticated ? (
             <Link
               href="/dashboard"
-              className="rounded-full bg-primary px-5 py-2 text-sm font-medium text-primary-foreground shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md active:scale-[0.98]"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-sm bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-[3px_3px_0_#B08A4A] transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-none active:scale-[0.98]"
             >
               My Portal
             </Link>
           ) : (
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-3">
               <Link
                 href="/login"
-                className="text-sm font-medium tracking-wide text-gold/90 transition-all hover:text-gold hover:underline hover:underline-offset-4"
+                className="inline-flex min-h-[44px] items-center justify-center px-4 py-2 text-sm font-semibold text-foreground/80 transition-colors hover:text-gold"
               >
                 Sign In
               </Link>
               <Link
                 href="/signup"
-                className="rounded-full bg-primary px-5 py-2 text-sm font-medium text-primary-foreground shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md active:scale-[0.98]"
+                className="inline-flex min-h-[44px] items-center justify-center rounded-sm bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-[3px_3px_0_#B08A4A] transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-none active:scale-[0.98]"
               >
                 Sign Up
               </Link>
@@ -99,51 +107,57 @@ export function Navbar({ isAuthenticated = false }: { isAuthenticated?: boolean 
         <button
           onClick={() => setOpen((o) => !o)}
           className={cn(
-            'lg:hidden transition-colors',
-            scrolled ? 'text-gold' : 'text-gold/90',
+            'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-sm border border-gold/40 p-2 lg:hidden transition-colors',
+            scrolled ? 'text-foreground bg-card/60' : 'text-foreground bg-background/60 backdrop-blur-xs'
           )}
           aria-label={open ? 'Close menu' : 'Open menu'}
           aria-expanded={open}
           aria-controls="mobile-menu"
         >
-          {open ? <X className="size-6" /> : <Menu className="size-6" />}
+          {open ? <X className="size-6 text-gold" /> : <Menu className="size-6 text-gold" />}
         </button>
       </nav>
 
       {open && (
-        <div id="mobile-menu" className="absolute top-full left-0 w-full border-t border-gold/20 bg-background/95 px-6 py-6 backdrop-blur-md lg:hidden shadow-lg shadow-black/5 animate-in slide-in-from-top-2 fade-in duration-200">
-          <div className="flex flex-col gap-4">
-            {links.map((l) => (
-              <Link
-                key={l.href}
-                href={l.href}
-                onClick={() => setOpen(false)}
-                className="font-serif text-lg font-medium text-gold/90 transition-colors hover:text-gold"
-              >
-                {l.label}
-              </Link>
-            ))}
+        <div id="mobile-menu" className="absolute top-full left-0 w-full border-t border-b-2 border-primary/20 bg-background/95 px-6 py-6 backdrop-blur-md lg:hidden shadow-xl animate-in slide-in-from-top-2 fade-in duration-200">
+          <div className="flex flex-col gap-3">
+            {links.map((l) => {
+              const isActive = pathname === l.href
+              return (
+                <Link
+                  key={l.href}
+                  href={l.href}
+                  onClick={() => setOpen(false)}
+                  className={cn(
+                    'flex min-h-[44px] items-center rounded-sm px-3 font-serif text-lg font-medium transition-colors',
+                    isActive ? 'bg-primary/10 text-primary font-bold' : 'text-foreground/85 hover:text-gold hover:bg-gold/5'
+                  )}
+                >
+                  {l.label}
+                </Link>
+              )
+            })}
             {isAuthenticated ? (
               <Link
                 href="/dashboard"
                 onClick={() => setOpen(false)}
-                className="mt-2 rounded-full bg-primary px-5 py-2.5 text-center text-sm font-medium text-primary-foreground"
+                className="mt-3 flex min-h-[48px] items-center justify-center rounded-sm bg-primary px-5 py-3 text-center text-sm font-semibold text-primary-foreground shadow-[3px_3px_0_#B08A4A]"
               >
                 My Portal
               </Link>
             ) : (
-              <div className="flex flex-col gap-3 mt-2">
+              <div className="flex flex-col gap-3 mt-3 pt-3 border-t border-border/60">
                 <Link
                   href="/login"
                   onClick={() => setOpen(false)}
-                  className="rounded-full border border-gold/50 px-5 py-2.5 text-center text-sm font-medium text-gold transition-all hover:bg-gold/10 active:scale-[0.98]"
+                  className="flex min-h-[44px] items-center justify-center rounded-sm border-2 border-primary bg-card px-5 py-2.5 text-center text-sm font-semibold text-primary transition-all hover:bg-primary/5 active:scale-[0.98]"
                 >
                   Sign In
                 </Link>
                 <Link
                   href="/signup"
                   onClick={() => setOpen(false)}
-                  className="rounded-full bg-primary px-5 py-2.5 text-center text-sm font-medium text-primary-foreground transition-all hover:bg-primary/90 active:scale-[0.98]"
+                  className="flex min-h-[48px] items-center justify-center rounded-sm bg-primary px-5 py-2.5 text-center text-sm font-semibold text-primary-foreground shadow-[3px_3px_0_#B08A4A] transition-all hover:bg-primary/95 active:scale-[0.98]"
                 >
                   Sign Up
                 </Link>

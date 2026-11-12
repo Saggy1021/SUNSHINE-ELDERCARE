@@ -46,31 +46,42 @@ export function Footer({ settings }: { settings?: Record<string, string> }) {
   const footerText = settings?.['footer_text'] || 'Compassionate Care. Exceptional Companionship.';
   const name = settings?.['public_name'] || businessData.name;
   return (
-    <footer className="relative overflow-hidden bg-brown text-ivory paper-texture">
+    <footer className="relative overflow-hidden border-t-2 border-gold bg-primary text-primary-foreground">
       <div className="relative mx-auto max-w-7xl px-5 py-16 sm:px-8">
         <div className="grid gap-12 lg:grid-cols-5">
           {/* Brand */}
-          <div className="lg:col-span-2">
+          <div className="lg:col-span-2 space-y-4">
             <div className="flex items-center gap-3">
-              <img src="/images/emblem-transparent.png" alt="Sunshine Eldercare Logo" className="h-14 w-14 rounded-full object-cover shadow-sm bg-white" />
+              <img
+                src="/images/emblem-transparent.png"
+                alt="Sunshine Eldercare Logo"
+                className="h-14 w-14 rounded-sm object-cover shadow-sm bg-white p-1 border border-gold/40"
+              />
               <span className="font-display text-2xl font-bold tracking-[0.18em] text-ivory">
                 {name.toUpperCase()}
               </span>
             </div>
-            <p className="mt-5 max-w-sm font-serif text-lg leading-relaxed text-ivory/70">
+            <p className="max-w-sm font-serif text-lg leading-relaxed text-ivory/80">
               Providing comprehensive, compassionate care and companionship for seniors.
             </p>
-            <ul className="mt-6 space-y-2 text-sm text-ivory/70">
-              <li className="flex items-center gap-3">
-                <MapPin className="size-4 text-gold" /> {address}
+            <ul className="space-y-3 pt-2 text-sm text-ivory/80">
+              <li className="flex items-start gap-3">
+                <MapPin className="size-4 text-gold shrink-0 mt-0.5" />
+                <span className="font-serif leading-snug">{address}</span>
               </li>
               <li className="flex items-center gap-3">
-                <Mail className="size-4 text-gold" /> {email}
+                <Mail className="size-4 text-gold shrink-0" />
+                <a href={`mailto:${email.toLowerCase()}`} className="transition-colors hover:text-gold hover:underline">
+                  {email}
+                </a>
               </li>
               {phone && (
                 <li className="flex items-center gap-3">
                   <Phone className="size-4 text-gold shrink-0" />
-                  <a href={`tel:${phone.replace(/[^0-9+]/g, '')}`} className="transition-colors hover:text-gold">
+                  <a
+                    href={`tel:${phone.replace(/[^0-9+]/g, '')}`}
+                    className="font-mono text-base font-semibold text-gold transition-colors hover:underline"
+                  >
                     {phone}
                   </a>
                 </li>
@@ -80,15 +91,15 @@ export function Footer({ settings }: { settings?: Record<string, string> }) {
 
           {columns.map((col) => (
             <div key={col.title}>
-              <h3 className="font-display text-sm font-bold uppercase tracking-[0.2em] text-gold">
+              <h3 className="font-display text-xs font-bold uppercase tracking-[0.25em] text-gold border-b border-gold/30 pb-2 mb-4 inline-block">
                 {col.title}
               </h3>
-              <ul className="mt-4 space-y-3">
+              <ul className="space-y-2">
                 {col.links.map((link) => (
                   <li key={link.label}>
                     <Link
                       href={link.href}
-                      className="inline-block font-serif text-base text-ivory/70 transition-all duration-300 hover:text-gold hover:translate-x-1"
+                      className="inline-flex min-h-[36px] items-center font-serif text-base text-ivory/75 transition-all duration-200 hover:text-gold hover:translate-x-1"
                     >
                       {link.label}
                     </Link>
@@ -99,11 +110,11 @@ export function Footer({ settings }: { settings?: Record<string, string> }) {
           ))}
         </div>
 
-        <div className="mt-14 flex flex-col items-center gap-4 border-t border-ivory/15 pt-8">
+        <div className="mt-14 flex flex-col items-center gap-3 border-t border-ivory/15 pt-8">
           <p className="text-center font-serif text-xl italic text-gold">
             {footerText}
           </p>
-          <p className="text-center text-sm text-ivory/50">
+          <p className="text-center text-xs tracking-wider text-ivory/60 font-mono">
             © {new Date().getFullYear()} {name}. All Rights Reserved.
           </p>
         </div>
