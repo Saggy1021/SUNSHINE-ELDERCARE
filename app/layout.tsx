@@ -1,6 +1,6 @@
 import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
-import { Cinzel, Cormorant_Garamond, Forum, Inter } from 'next/font/google'
+import { Cinzel, Cormorant_Garamond, Inter } from 'next/font/google'
 import './globals.css'
 import { Navbar } from "@/components/yoga/navbar"
 import { Footer } from "@/components/yoga/footer"
@@ -11,21 +11,19 @@ const cinzel = Cinzel({
   variable: '--font-cinzel',
   subsets: ['latin'],
   weight: ['400', '500', '600', '700', '800'],
+  display: 'swap',
 })
 const cormorant = Cormorant_Garamond({
   variable: '--font-cormorant',
   subsets: ['latin'],
   weight: ['300', '400', '500', '600', '700'],
   style: ['normal', 'italic'],
-})
-const forum = Forum({
-  variable: '--font-forum',
-  subsets: ['latin'],
-  weight: ['400'],
+  display: 'swap',
 })
 const inter = Inter({
   variable: '--font-inter',
   subsets: ['latin'],
+  display: 'swap',
 })
 
 export const metadata: Metadata = {
@@ -35,7 +33,7 @@ export const metadata: Metadata = {
 }
 
 export const viewport: Viewport = {
-  themeColor: '#3A2618',
+  themeColor: '#162850',
 }
 
 export default async function RootLayout({
@@ -50,7 +48,7 @@ export default async function RootLayout({
   return (
     <html
       lang="en"
-      className={`${cinzel.variable} ${cormorant.variable} ${forum.variable} ${inter.variable} bg-background`}
+      className={`${cinzel.variable} ${cormorant.variable} ${inter.variable} bg-background`}
     >
       <body className="font-sans antialiased">
         <Navbar isAuthenticated={!!session?.user} />
