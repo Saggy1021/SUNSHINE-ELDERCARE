@@ -1,41 +1,47 @@
+import Image from 'next/image'
 import { Reveal } from './reveal'
 import { Eyebrow } from './ornaments'
 import { Heart, ShieldCheck, MapPin } from 'lucide-react'
 
 export function AboutSunshine() {
   return (
-    <section className="relative overflow-hidden py-24 sm:py-32">
+    <section className="relative overflow-hidden py-20 sm:py-28 bg-background">
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
         <Reveal className="text-center">
-          <Eyebrow>Our Story</Eyebrow>
-          <h1 className="mx-auto mt-5 max-w-3xl text-balance font-display text-3xl font-bold leading-tight sm:text-5xl">
+          <Eyebrow>Our Story & Mission</Eyebrow>
+          <h1 className="mx-auto mt-4 max-w-3xl text-balance font-display text-4xl font-bold leading-tight sm:text-6xl text-primary">
             SUNSHINE ELDERCARE
           </h1>
-          <p className="mx-auto mt-6 max-w-2xl font-serif text-lg leading-relaxed text-foreground/80">
+          <p className="mx-auto mt-5 max-w-2xl font-serif text-lg leading-relaxed text-foreground/80">
             A Kolkata-based eldercare organization dedicated to preserving senior dignity and providing absolute family reassurance.
           </p>
         </Reveal>
 
-        <div className="mt-16 grid gap-12 lg:grid-cols-2 lg:gap-16 items-center">
-          <Reveal className="relative">
-            <div className="group relative overflow-hidden rounded-[2rem] border border-gold/30 shadow-2xl">
-              <img
-                src="/images/about-sunshine.jpg"
-                alt="Happy senior with a caregiver"
-                className="aspect-[4/3] w-full object-cover transition-transform duration-700 group-hover:scale-105"
-
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-brown/50 to-transparent" />
-              <div className="absolute bottom-6 left-6 right-6 text-ivory">
-                <p className="font-display text-2xl font-bold">Compassion in Action</p>
-                <p className="font-serif text-sm opacity-90">Serving the elderly with love and respect</p>
+        <div className="mt-16 grid gap-12 lg:grid-cols-12 lg:gap-16 items-center">
+          <Reveal className="lg:col-span-6 relative">
+            <div className="relative overflow-hidden rounded-sm border-2 border-primary bg-card p-2 shadow-[6px_6px_0_#162850]">
+              <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xs bg-muted">
+                <Image
+                  src="/images/about-sunshine.jpg"
+                  alt="Happy senior with a caregiver"
+                  fill
+                  sizes="(max-width: 1024px) 100vw, 550px"
+                  className="object-cover transition-transform duration-700 hover:scale-105"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-primary/80 via-transparent to-transparent" />
+                <div className="absolute bottom-5 left-5 right-5 text-ivory">
+                  <p className="font-display text-xl font-bold">Compassion in Action</p>
+                  <p className="font-serif text-sm opacity-90 italic">Serving the elderly with love and respect</p>
+                </div>
               </div>
             </div>
           </Reveal>
 
-          <Reveal delay={120}>
-            <h3 className="font-display text-2xl font-bold text-primary mb-4">Structured Support & Service Ecosystem</h3>
-            <div className="space-y-6 font-serif text-base leading-relaxed text-foreground/80">
+          <Reveal delay={120} className="lg:col-span-6 space-y-6">
+            <h3 className="font-display text-2xl font-bold text-primary">
+              Structured Support & Service Ecosystem
+            </h3>
+            <div className="space-y-4 font-serif text-base leading-relaxed text-foreground/85 border-l-2 border-gold/50 pl-4">
               <p>
                 We recognize that eldercare goes far beyond basic medical assistance. True social-care orientation requires a comprehensive ecosystem designed around the holistic well-being of seniors.
               </p>
@@ -44,26 +50,26 @@ export function AboutSunshine() {
               </p>
             </div>
 
-            <div className="mt-8 grid gap-4 sm:grid-cols-2">
-              <div className="flex items-start gap-3 rounded-xl border border-gold/20 bg-secondary/20 p-4 transition-all duration-300 hover:-translate-y-1 hover:shadow-md hover:bg-gold/5">
-                <ShieldCheck className="size-6 text-gold shrink-0" />
+            <div className="grid gap-3 sm:grid-cols-2 pt-2">
+              <div className="flex items-start gap-3 rounded-sm border-2 border-border/80 bg-card p-4 shadow-xs transition-all hover:border-primary">
+                <ShieldCheck className="size-5 text-gold shrink-0 mt-0.5" />
                 <div>
-                  <h4 className="font-bold font-display text-sm">Family Reassurance</h4>
-                  <p className="mt-1 text-xs text-muted-foreground">Complete transparency and continuous communication.</p>
+                  <h4 className="font-display font-bold text-sm text-primary">Family Reassurance</h4>
+                  <p className="mt-0.5 text-xs text-muted-foreground font-serif">Complete transparency and continuous communication.</p>
                 </div>
               </div>
-              <div className="flex items-start gap-3 rounded-xl border border-gold/20 bg-secondary/20 p-4 transition-all duration-300 hover:-translate-y-1 hover:shadow-md hover:bg-gold/5">
-                <Heart className="size-6 text-gold shrink-0" />
+              <div className="flex items-start gap-3 rounded-sm border-2 border-border/80 bg-card p-4 shadow-xs transition-all hover:border-primary">
+                <Heart className="size-5 text-gold shrink-0 mt-0.5" />
                 <div>
-                  <h4 className="font-bold font-display text-sm">Senior Dignity</h4>
-                  <p className="mt-1 text-xs text-muted-foreground">Upholding independence and respect at all times.</p>
+                  <h4 className="font-display font-bold text-sm text-primary">Senior Dignity</h4>
+                  <p className="mt-0.5 text-xs text-muted-foreground font-serif">Upholding independence and respect at all times.</p>
                 </div>
               </div>
-              <div className="flex items-start gap-3 rounded-xl border border-gold/20 bg-secondary/20 p-4 sm:col-span-2 transition-all duration-300 hover:-translate-y-1 hover:shadow-md hover:bg-gold/5">
-                <MapPin className="size-6 text-gold shrink-0" />
+              <div className="flex items-start gap-3 rounded-sm border-2 border-border/80 bg-card p-4 sm:col-span-2 shadow-xs transition-all hover:border-primary">
+                <MapPin className="size-5 text-gold shrink-0 mt-0.5" />
                 <div>
-                  <h4 className="font-bold font-display text-sm">Kolkata-Based</h4>
-                  <p className="mt-1 text-xs text-muted-foreground">Proudly serving seniors and families across Kolkata.</p>
+                  <h4 className="font-display font-bold text-sm text-primary">Kolkata-Based Network</h4>
+                  <p className="mt-0.5 text-xs text-muted-foreground font-serif">Proudly serving seniors and families across Kolkata with responsive on-ground care.</p>
                 </div>
               </div>
             </div>

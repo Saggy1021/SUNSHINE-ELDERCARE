@@ -8,19 +8,18 @@ export const metadata: Metadata = {
 
 export default function RefundCancellationPage() {
   return (
-    <main className="min-h-screen bg-ivory pt-32 pb-24">
+    <main className="min-h-screen bg-background pt-28 pb-24">
       <div className="container mx-auto px-4 sm:px-6 lg:px-8 max-w-4xl">
-        <div className="bg-white p-8 sm:p-16 rounded-[2rem] shadow-xl border border-gold/20">
-          <Eyebrow>Legal</Eyebrow>
-          <h1 className="mt-4 text-4xl font-display font-bold text-maroon mb-12">
+        <div className="bg-card p-8 sm:p-14 rounded-md shadow-[6px_6px_0_#162850] border-2 border-primary">
+          <Eyebrow>Authoritative Policy</Eyebrow>
+          <h1 className="mt-4 text-4xl font-display font-bold text-primary mb-8">
             Refund & Cancellation Policy
           </h1>
 
-          <div className="prose prose-lg prose-headings:font-display prose-headings:text-maroon prose-p:font-serif prose-p:text-foreground/80 max-w-none">
+          <div className="prose prose-lg prose-headings:font-display prose-headings:text-primary prose-p:font-serif prose-p:text-foreground/80 max-w-none">
             
-            <p className="text-sm font-sans text-foreground/50 mb-8 border-b border-gold/30 pb-4">
-              Effective Date: 08 October 2026<br/>
-              Last Updated: 08 October 2026
+            <p className="text-xs font-mono uppercase tracking-wider text-foreground/60 mb-8 border-b-2 border-primary/10 pb-4">
+              Effective Date: 08 October 2026 | Last Updated: 08 October 2026
             </p>
 
             <section className="mb-10">

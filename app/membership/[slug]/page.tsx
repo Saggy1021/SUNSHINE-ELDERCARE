@@ -47,89 +47,101 @@ export default async function CarePlanDetailPage({ params }: Props) {
   }
 
   return (
-    <main className="relative overflow-x-clip min-h-screen pt-24">
-      <section className="py-20 sm:py-28">
+    <main className="relative overflow-x-clip min-h-screen pt-24 bg-background">
+      <section className="py-16 sm:py-24">
         <div className="mx-auto max-w-7xl px-5 sm:px-8">
           <Reveal>
             <Link
               href="/membership"
-              className="inline-flex items-center gap-2 text-sm text-foreground/60 hover:text-gold transition-colors mb-8"
+              className="inline-flex items-center gap-2 text-sm font-semibold text-primary/70 hover:text-gold transition-colors mb-8"
             >
               ← Back to all plans
             </Link>
             <Eyebrow>Care Plan Details</Eyebrow>
-            <h1 className="mt-4 font-display text-4xl font-bold sm:text-5xl">{plan.name}</h1>
+            <h1 className="mt-3 font-display text-4xl font-bold sm:text-5xl text-primary">{plan.name}</h1>
           </Reveal>
 
-          <div className="mt-12 grid gap-12 lg:grid-cols-2">
+          <div className="mt-10 grid gap-10 lg:grid-cols-2 items-start">
             {/* Pricing Breakdown */}
             <Reveal>
               <div className="space-y-6">
-                <div className="relative overflow-hidden rounded-2xl border border-gold/40 shadow-lg">
+                <div className="relative overflow-hidden rounded-md border-2 border-primary shadow-[4px_4px_0_#162850]">
                   <img
                     src={PLAN_IMAGES[plan.slug] || '/images/care-plan-shield-shine.jpg'}
                     alt={`${plan.name} care plan`}
                     className="aspect-[16/9] w-full object-cover object-top"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-brown/60 to-transparent" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-primary/70 via-transparent to-transparent" />
                 </div>
-                <h2 className="font-display text-2xl font-bold">Monthly Pricing</h2>
+                
+                <div>
+                  <h2 className="font-display text-2xl font-bold text-primary">Monthly Pricing</h2>
+                  <p className="text-sm text-foreground/60 mt-1">Authoritative base rates and inclusive taxes.</p>
+                </div>
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   {singleVariant && (
-                    <div className="rounded-2xl border border-gold/30 bg-card p-6 transition-all duration-300 hover:shadow-md hover:-translate-y-1">
-                      <p className="text-xs uppercase tracking-widest text-gold font-semibold">Single</p>
-                      <p className="mt-3 text-3xl font-bold font-display">{formatINR(singleVariant.monthlyTotal)}<span className="text-sm font-normal text-foreground/50"> /mo</span></p>
-                      <div className="mt-3 text-xs text-foreground/50 space-y-1">
+                    <div className="rounded-md border-2 border-primary/20 bg-card p-6 shadow-[3px_3px_0_#162850] transition-all duration-200 hover:-translate-y-0.5">
+                      <p className="text-xs uppercase tracking-widest text-gold font-bold">Single Elder</p>
+                      <p className="mt-3 text-3xl font-bold font-display text-primary">
+                        <span className="font-mono tabular-nums">{formatINR(singleVariant.monthlyTotal)}</span>
+                        <span className="text-sm font-normal text-foreground/60"> /mo</span>
+                      </p>
+                      <div className="mt-4 pt-4 border-t border-primary/10 text-xs text-foreground/60 space-y-1 font-mono tabular-nums">
                         <p>Base: {formatINR(singleVariant.monthlyBasePrice)}</p>
-                        <p>Inclusive of all applicable taxes/charges: {formatINR(singleVariant.monthlyGst)}</p>
+                        <p>Inclusive of taxes: {formatINR(singleVariant.monthlyGst)}</p>
                       </div>
                     </div>
                   )}
                   {coupleVariant && (
-                    <div className="rounded-2xl border border-gold/30 bg-card p-6 transition-all duration-300 hover:shadow-md hover:-translate-y-1">
-                      <p className="text-xs uppercase tracking-widest text-gold font-semibold">Couple</p>
-                      <p className="mt-3 text-3xl font-bold font-display">{formatINR(coupleVariant.monthlyTotal)}<span className="text-sm font-normal text-foreground/50"> /mo</span></p>
-                      <div className="mt-3 text-xs text-foreground/50 space-y-1">
+                    <div className="rounded-md border-2 border-primary/20 bg-card p-6 shadow-[3px_3px_0_#162850] transition-all duration-200 hover:-translate-y-0.5">
+                      <p className="text-xs uppercase tracking-widest text-gold font-bold">Elder Couple</p>
+                      <p className="mt-3 text-3xl font-bold font-display text-primary">
+                        <span className="font-mono tabular-nums">{formatINR(coupleVariant.monthlyTotal)}</span>
+                        <span className="text-sm font-normal text-foreground/60"> /mo</span>
+                      </p>
+                      <div className="mt-4 pt-4 border-t border-primary/10 text-xs text-foreground/60 space-y-1 font-mono tabular-nums">
                         <p>Base: {formatINR(coupleVariant.monthlyBasePrice)}</p>
-                        <p>Inclusive of all applicable taxes/charges: {formatINR(coupleVariant.monthlyGst)}</p>
+                        <p>Inclusive of taxes: {formatINR(coupleVariant.monthlyGst)}</p>
                       </div>
                     </div>
                   )}
                 </div>
 
                 {/* Duration prices */}
-                <div>
-                  <h3 className="font-semibold text-foreground mb-3">Package Pricing</h3>
-                  <div className="overflow-hidden rounded-xl border border-border">
+                <div className="pt-4">
+                  <h3 className="font-display text-lg font-bold text-primary mb-3">Documented Package Pricing</h3>
+                  <div className="overflow-hidden rounded-md border-2 border-primary/20 shadow-[3px_3px_0_#162850] bg-card">
                     <table className="w-full text-sm">
                       <thead>
-                        <tr className="border-b border-border bg-muted/30">
-                          <th className="px-4 py-3 text-left font-semibold text-foreground/70">Duration</th>
-                          {singleVariant && <th className="px-4 py-3 text-right font-semibold text-foreground/70">Single</th>}
-                          {coupleVariant && <th className="px-4 py-3 text-right font-semibold text-foreground/70">Couple</th>}
+                        <tr className="border-b-2 border-primary/20 bg-primary/5">
+                          <th className="px-4 py-3 text-left font-bold text-primary">Duration</th>
+                          {singleVariant && <th className="px-4 py-3 text-right font-bold text-primary">Single</th>}
+                          {coupleVariant && <th className="px-4 py-3 text-right font-bold text-primary">Couple</th>}
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-border">
+                      <tbody className="divide-y divide-primary/10">
                         {[3, 6, 12].map((m) => {
                           const sd = singleVariant?.durations.find((d) => d.months === m)
                           const cd = coupleVariant?.durations.find((d) => d.months === m)
                           if (!sd && !cd) return null
                           return (
-                            <tr key={m} className="bg-card hover:bg-muted/20 transition-colors">
-                              <td className="px-4 py-3 font-medium">
+                            <tr key={m} className="hover:bg-primary/5 transition-colors">
+                              <td className="px-4 py-3.5 font-semibold text-primary">
                                 {m} Months
                                 {(sd?.hasDiscount || cd?.hasDiscount) && (
-                                  <span className="ml-2 text-xs text-gold">{sd?.discountNote ?? cd?.discountNote}</span>
+                                  <span className="ml-2 inline-block rounded-xs bg-gold/15 px-1.5 py-0.5 text-[11px] font-bold text-primary">
+                                    {sd?.discountNote ?? cd?.discountNote}
+                                  </span>
                                 )}
                               </td>
                               {singleVariant && (
-                                <td className="px-4 py-3 text-right font-semibold">
+                                <td className="px-4 py-3.5 text-right font-mono font-bold tabular-nums text-primary">
                                   {sd ? formatINR(sd.documentedTotal) : '—'}
                                 </td>
                               )}
                               {coupleVariant && (
-                                <td className="px-4 py-3 text-right font-semibold">
+                                <td className="px-4 py-3.5 text-right font-mono font-bold tabular-nums text-primary">
                                   {cd ? formatINR(cd.documentedTotal) : '—'}
                                 </td>
                               )}
@@ -142,21 +154,23 @@ export default async function CarePlanDetailPage({ params }: Props) {
                 </div>
 
                 {/* Included services */}
-                <div>
-                  <h3 className="font-semibold text-foreground mb-3">Included Services</h3>
-                  <ul className="space-y-2">
-                    {services.map((svc) => (
-                      <li key={svc.serviceName} className="flex items-start gap-3 text-sm text-foreground/80">
-                        <CheckCircle className="mt-0.5 size-4 shrink-0 text-gold" />
-                        <span>
-                          {svc.serviceName}
-                          {svc.serviceNote && (
-                            <span className="block text-xs text-foreground/50 mt-0.5">{svc.serviceNote}</span>
-                          )}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
+                <div className="pt-4">
+                  <h3 className="font-display text-lg font-bold text-primary mb-3">Included Care Services</h3>
+                  <div className="rounded-md border-2 border-primary/20 p-5 bg-card shadow-[3px_3px_0_#162850]">
+                    <ul className="space-y-3">
+                      {services.map((svc) => (
+                        <li key={svc.serviceName} className="flex items-start gap-3 text-sm text-foreground/80">
+                          <CheckCircle className="mt-0.5 size-4 shrink-0 text-gold" />
+                          <div>
+                            <span className="font-semibold text-primary">{svc.serviceName}</span>
+                            {svc.serviceNote && (
+                              <span className="block text-xs text-foreground/60 mt-0.5">{svc.serviceNote}</span>
+                            )}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 </div>
               </div>
             </Reveal>
