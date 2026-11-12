@@ -5,7 +5,7 @@ const nextConfig = {
     },
   },
   images: {
-    unoptimized: true,
+    formats: ['image/avif', 'image/webp'],
   },
   async headers() {
     const isDev = process.env.NODE_ENV === 'development';
