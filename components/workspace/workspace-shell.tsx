@@ -29,11 +29,11 @@ export function WorkspaceShell({ portalName, userDisplay, sidebarNav, children }
     : 'Overview'
 
   return (
-    <div className="flex h-screen h-[100dvh] min-h-[100dvh] w-full bg-[#FAF9F5] font-sans text-[#172033] overflow-hidden">
+    <div className="flex h-screen h-[100dvh] min-h-[100dvh] w-full bg-background font-sans text-foreground overflow-hidden">
       {/* Mobile overlay */}
       {sidebarOpen && (
         <div
-          className="fixed inset-0 z-40 bg-[#091329]/60 backdrop-blur-xs lg:hidden transition-opacity"
+          className="fixed inset-0 z-40 bg-primary/70 backdrop-blur-xs lg:hidden transition-opacity"
           onClick={() => setSidebarOpen(false)}
           aria-hidden="true"
         />
@@ -41,17 +41,17 @@ export function WorkspaceShell({ portalName, userDisplay, sidebarNav, children }
 
       {/* Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-64 h-full bg-[#091329] text-white transform transition-transform duration-200 ease-in-out lg:translate-x-0 lg:static flex flex-col border-r border-[#162850] shadow-xl lg:shadow-none flex-shrink-0 ${
+        className={`fixed inset-y-0 left-0 z-50 w-64 h-full bg-primary text-primary-foreground transform transition-transform duration-200 ease-in-out lg:translate-x-0 lg:static flex flex-col border-r-2 border-primary/20 shadow-2xl lg:shadow-none flex-shrink-0 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
         aria-label={`${portalName} navigation`}
       >
-        <div className="flex h-16 flex-shrink-0 items-center px-6 border-b border-[#162850]">
-          <div className="flex items-center gap-3 text-[#B08A4A] font-serif font-bold text-lg">
-             <div className="h-8 w-8 rounded bg-[#162850] flex items-center justify-center text-[#B08A4A] border border-[#B08A4A]/30">
-               S
+        <div className="flex h-16 flex-shrink-0 items-center px-6 border-b border-white/10">
+          <div className="flex items-center gap-3 text-gold font-display font-bold text-lg">
+             <div className="h-8 w-8 rounded-md bg-gold/20 flex items-center justify-center text-gold border border-gold/40 shadow-xs font-bold text-sm">
+               SE
              </div>
-             Sunshine Care
+             <span>Sunshine Care</span>
           </div>
           <button
             className="ml-auto lg:hidden text-slate-400 hover:text-white p-1 rounded-md"
@@ -62,19 +62,19 @@ export function WorkspaceShell({ portalName, userDisplay, sidebarNav, children }
           </button>
         </div>
 
-        <div className="px-6 py-5 border-b border-[#162850] bg-[#091329]">
-          <div className="text-[10px] uppercase tracking-wider text-slate-500 font-bold mb-1.5">{portalName}</div>
-          <div className="text-sm font-medium text-slate-200 truncate">{userDisplay}</div>
+        <div className="px-6 py-4 border-b border-white/10 bg-black/15">
+          <div className="text-[10px] uppercase tracking-widest text-gold/80 font-bold mb-1">{portalName}</div>
+          <div className="text-sm font-semibold text-slate-100 truncate">{userDisplay}</div>
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-4 py-4 space-y-1">
+        <nav className="flex-1 overflow-y-auto px-3.5 py-4 space-y-1.5 custom-scrollbar">
           {sidebarNav}
         </nav>
 
-        <div className="p-4 border-t border-[#162850] bg-[#0a152e] flex-shrink-0">
+        <div className="p-4 border-t border-white/10 bg-black/20 flex-shrink-0">
           <button
             onClick={() => signOut({ callbackUrl: '/login' })}
-            className="flex w-full items-center gap-3 px-3 py-2 text-sm font-medium text-slate-400 rounded-md hover:bg-[#162850] hover:text-white transition-colors"
+            className="flex w-full items-center gap-3 px-3.5 py-2.5 text-sm font-semibold text-slate-300 rounded-md hover:bg-white/10 hover:text-gold transition-colors"
           >
             <LogOut className="h-4 w-4" />
             Sign out
@@ -85,9 +85,9 @@ export function WorkspaceShell({ portalName, userDisplay, sidebarNav, children }
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
         {/* Workspace Header */}
-        <header className="h-16 flex-shrink-0 flex items-center gap-4 border-b border-[#E2E8F0] bg-white px-4 sm:px-6 lg:px-8 shadow-xs z-20">
+        <header className="h-16 flex-shrink-0 flex items-center gap-4 border-b-2 border-primary/10 bg-card px-4 sm:px-6 lg:px-8 shadow-xs z-20">
           <button
-            className="lg:hidden text-slate-500 hover:text-[#162850] p-1.5 rounded-md hover:bg-slate-100 transition-colors"
+            className="lg:hidden text-primary/70 hover:text-primary p-2 rounded-md hover:bg-primary/5 transition-colors"
             onClick={() => setSidebarOpen(true)}
             aria-label="Open sidebar navigation"
             aria-expanded={sidebarOpen}
@@ -95,15 +95,15 @@ export function WorkspaceShell({ portalName, userDisplay, sidebarNav, children }
             <Menu className="h-5 w-5" />
           </button>
 
-          <div className="flex items-center text-sm font-medium text-[#64748B]">
-            <span className="hidden sm:inline-block">{portalName}</span>
-            <ChevronRight className="h-4 w-4 mx-2 hidden sm:inline-block text-[#CBD5E1]" />
-            <span className="text-[#162850] font-semibold">{pageTitle}</span>
+          <div className="flex items-center text-sm">
+            <span className="hidden sm:inline-block text-xs uppercase tracking-wider font-bold text-foreground/50">{portalName}</span>
+            <ChevronRight className="h-4 w-4 mx-2 hidden sm:inline-block text-primary/30" />
+            <span className="text-primary font-display font-bold text-base sm:text-lg">{pageTitle}</span>
           </div>
         </header>
 
         {/* Scrollable Content Area */}
-        <main className="flex-1 overflow-y-auto overflow-x-hidden bg-[#FAF9F5] p-4 sm:p-6 lg:p-8">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden bg-background p-4 sm:p-6 lg:p-8">
           <div className="mx-auto max-w-6xl w-full">
             {children}
           </div>
