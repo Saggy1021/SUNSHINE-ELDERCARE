@@ -24,12 +24,6 @@ export function Hero() {
         <div className="absolute inset-0 z-20 flex items-center justify-end pointer-events-none mt-[15vh] pr-[5%] lg:pr-[10%]">
           <div className="relative flex items-center justify-center h-[350px] w-[350px] sm:h-[450px] sm:w-[450px] lg:h-[550px] lg:w-[550px] animate-sunrise-logo">
             
-            {/* 1. Warm Glow (Behind Emblem) */}
-            <div className="absolute h-[800px] w-[1000px] opacity-0 animate-[sunrise-glow_3.0s_ease-in-out_0.0s_both] mix-blend-screen pointer-events-none">
-              <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(255,230,170,0.5),transparent_65%)] blur-3xl" />
-              <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,255,255,1),rgba(255,245,210,0.9)_25%,transparent_50%)] blur-2xl" />
-            </div>
-
             {/* 2. Rays (Behind Emblem) */}
             <div className="absolute h-[1100px] w-[1100px] opacity-0 animate-[sunrise-rays_3.0s_ease-out_0.0s_both] mix-blend-screen pointer-events-none">
               <div className="absolute inset-0 sun-rays-long opacity-100" />
