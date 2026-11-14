@@ -64,27 +64,31 @@ export function Hero() {
       </div>
 
       {/* ================= LAYER 6: TEXT CONTENT ================= */}
-      <div className="relative z-40 w-full max-w-7xl mx-auto px-6 lg:px-8 mt-28 sm:mt-32">
-        <div className="max-w-xl text-left space-y-6">
+      <div className="relative z-40 w-full max-w-7xl mx-auto px-6 lg:px-8 mt-32 sm:mt-36">
+        <div className="max-w-2xl text-left space-y-6">
           <div className="space-y-1">
             <h1 className="flex flex-col font-display text-5xl font-bold text-primary drop-shadow-md sm:text-7xl lg:text-8xl tracking-tight leading-none">
               <span className="block text-primary">SUNSHINE</span>
               <span className="block mt-2 text-3xl tracking-[0.25em] text-primary/95 sm:text-4xl lg:text-5xl font-semibold">
-                ELDERCARE
+                ELDER<span className="italic font-serif font-normal text-gold">CARE</span>
               </span>
             </h1>
           </div>
 
-          <p className="text-pretty font-serif text-xl italic leading-relaxed text-foreground/90 drop-shadow-xs sm:text-2xl border-l-2 border-gold/70 pl-4">
-            Compassionate care for your loved ones. We provide comprehensive, personalized care options to ensure the well-being, safety, and dignity of seniors.
-          </p>
+          {/* Tagline moved into a frosted glass card for high readability over mountains */}
+          <div className="glass-dark border border-white/30 p-6 sm:p-7 shadow-2xl max-w-xl">
+            <p className="text-pretty font-serif text-lg sm:text-xl italic leading-relaxed text-ivory drop-shadow-sm">
+              Compassionate care for your loved ones. We provide comprehensive, personalized care options to ensure the well-being, safety, and dignity of seniors.
+            </p>
+          </div>
 
+          {/* Floating glass chips overlapping photo edge */}
           <div className="flex flex-wrap items-center gap-3 pt-1">
-            <span className="inline-flex items-center gap-2 rounded-sm border border-gold bg-card/90 px-4 py-2 text-xs font-bold uppercase tracking-wider text-primary shadow-xs backdrop-blur-md">
+            <span className="inline-flex items-center gap-2 glass-dark border border-gold/40 px-4 py-2 text-xs font-bold uppercase tracking-wider text-gold shadow-md">
               <Award className="size-4 text-gold shrink-0" />
               12+ Years of Experienced Staff
             </span>
-            <span className="inline-flex items-center gap-2 rounded-sm border border-primary/20 bg-card/75 px-3.5 py-2 text-xs font-semibold tracking-wide text-foreground/85 shadow-xs backdrop-blur-md">
+            <span className="inline-flex items-center gap-2 glass-dark border border-white/20 px-3.5 py-2 text-xs font-semibold tracking-wide text-ivory shadow-md">
               <ShieldCheck className="size-4 text-gold shrink-0" />
               Army Veteran Supervised
             </span>
@@ -93,13 +97,13 @@ export function Hero() {
           <div className="flex flex-col gap-4 sm:flex-row pt-4">
             <Link
               href="/membership"
-              className="inline-flex min-h-[48px] items-center justify-center rounded-sm bg-primary px-8 py-3.5 text-base font-semibold text-primary-foreground shadow-[4px_4px_0_#B08A4A] transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-[2px_2px_0_#B08A4A] active:scale-[0.98] sm:w-auto text-center"
+              className="inline-flex min-h-[48px] items-center justify-center rounded-sm bg-primary px-8 py-3.5 text-base font-semibold text-primary-foreground brutal-btn shadow-[4px_4px_0_#B08A4A] sm:w-auto text-center"
             >
               Explore Care Plans
             </Link>
             <Link
               href="/contact-us"
-              className="inline-flex min-h-[48px] items-center justify-center rounded-sm border-2 border-primary bg-card/85 px-8 py-3.5 text-base font-semibold text-primary backdrop-blur-xs shadow-xs transition-all hover:bg-card hover:translate-x-[2px] hover:translate-y-[2px] active:scale-[0.98] sm:w-auto text-center"
+              className="inline-flex min-h-[48px] items-center justify-center rounded-sm border-2 border-primary bg-card px-8 py-3.5 text-base font-semibold text-primary brutal-btn sm:w-auto text-center"
             >
               Contact Us
             </Link>
