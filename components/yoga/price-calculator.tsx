@@ -94,7 +94,7 @@ export function PriceCalculator({ plan, isAuthenticated, addOns = [] }: PriceCal
                       : 'border-primary/20 bg-background text-foreground/70 hover:border-primary/60'
                   } disabled:opacity-40 disabled:cursor-not-allowed`}
                 >
-                  {v === 'SINGLE' ? 'Single Elder' : 'Elder Couple'}
+                  {v === 'SINGLE' ? 'Single' : 'Couple'}
                 </button>
               )
             })}
@@ -203,7 +203,7 @@ export function PriceCalculator({ plan, isAuthenticated, addOns = [] }: PriceCal
                 <p className="font-mono font-bold text-primary mt-0.5">{formatINR(result.monthlyBasePrice)}</p>
               </div>
               <div className="p-2 rounded bg-card/60 border border-primary/10">
-                <p className="text-foreground/60">Inclusive Taxes</p>
+                <p className="text-foreground/60">Inclusive of all applicable taxes/charges</p>
                 <p className="font-mono font-bold text-primary mt-0.5">{formatINR(result.monthlyGst)}</p>
               </div>
               <div className="p-2 rounded bg-card/60 border border-primary/10">

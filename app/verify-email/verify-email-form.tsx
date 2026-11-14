@@ -98,8 +98,8 @@ export function VerifyEmailForm() {
       
       <form onSubmit={handleSubmit} className="flex flex-col gap-5">
         <div>
-          <label htmlFor="otp" className="mb-2 block text-xs uppercase tracking-wider font-bold text-primary text-center">
-            Enter 6-Digit Code
+          <label htmlFor="otp" className="mb-1.5 block text-xs uppercase tracking-wider font-bold text-primary">
+            6-Digit Verification Code
           </label>
           <input
             id="otp"
@@ -118,7 +118,7 @@ export function VerifyEmailForm() {
         <button
           type="submit"
           disabled={isPending || otp.length !== 6 || !email}
-          className="mt-2 w-full rounded-md bg-gold px-7 py-3.5 text-sm font-bold text-primary shadow-[3px_3px_0_#162850] hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[2px_2px_0_#162850] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all duration-150 disabled:opacity-60 disabled:hover:translate-x-0 disabled:hover:translate-y-0 flex items-center justify-center gap-2"
+          className="mt-2 w-full rounded-md bg-gold px-7 py-3.5 text-base font-bold text-primary shadow-[3px_3px_0_#162850] hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[2px_2px_0_#162850] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all duration-150 disabled:opacity-60 disabled:hover:translate-x-0 disabled:hover:translate-y-0 flex items-center justify-center gap-2"
         >
           {isPending && <Loader2 className="h-4 w-4 animate-spin shrink-0" />}
           <span>
@@ -126,7 +126,7 @@ export function VerifyEmailForm() {
               ? 'Verifying code...'
               : state === 'redirecting'
               ? 'Redirecting to login...'
-              : 'Confirm & Verify'}
+              : 'Verify Email'}
           </span>
         </button>
       </form>

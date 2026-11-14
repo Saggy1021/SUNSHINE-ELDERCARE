@@ -75,7 +75,7 @@ export function SignupForm() {
     }
   }
 
-  const inputClasses = "w-full rounded-md border-2 border-primary/20 bg-background px-4 py-2.5 font-sans text-sm text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold"
+  const inputClasses = "w-full rounded-md border-2 border-primary/20 bg-background px-4 py-2.5 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold"
   const labelClasses = "mb-1.5 block text-xs uppercase tracking-wider font-bold text-primary"
   const sectionHeaderClasses = "font-display text-lg font-bold text-primary border-b-2 border-primary/10 pb-2"
 

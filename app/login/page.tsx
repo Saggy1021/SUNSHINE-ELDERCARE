@@ -12,10 +12,9 @@ export default function LoginPage() {
     <main className="relative flex min-h-screen items-center justify-center bg-background paper-texture px-5 py-24 sm:px-8">
       <div className="w-full max-w-md rounded-md border-2 border-primary bg-card p-8 sm:p-10 shadow-[6px_6px_0_#162850]">
         <div className="mb-8 text-center">
-          <p className="text-xs uppercase tracking-widest text-gold font-bold mb-2">Member Portal</p>
           <h1 className="font-display text-3xl font-bold text-primary">Welcome Back</h1>
-          <p className="mt-2 font-serif text-foreground/70 text-sm">
-            Sign in to access your care dashboard and health updates.
+          <p className="mt-2 font-serif text-foreground/70">
+            Sign in to access your dashboard.
           </p>
         </div>
         <Suspense fallback={<div className="h-40 skeleton-shimmer rounded-md" />}>

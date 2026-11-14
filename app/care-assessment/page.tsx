@@ -37,33 +37,33 @@ export default async function CareAssessmentPage({ searchParams }: { searchParam
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="space-y-2">
                 <label className="text-xs uppercase tracking-wider font-bold text-primary block" htmlFor="customerName">Your Name *</label>
-                <input id="customerName" name="customerName" required className="w-full p-3 border-2 border-primary/20 rounded-md bg-background focus:outline-none focus:border-gold focus:ring-1 focus:ring-gold text-foreground text-sm" placeholder="E.g. Rajesh Kumar" />
+                <input id="customerName" name="customerName" required className="w-full p-3 border-2 border-primary/20 rounded-md bg-background focus:outline-none focus:border-gold focus:ring-1 focus:ring-gold text-foreground text-base" placeholder="E.g. Rajesh Kumar" />
               </div>
               <div className="space-y-2">
                 <label className="text-xs uppercase tracking-wider font-bold text-primary block" htmlFor="elderName">Elder's Name (Optional)</label>
-                <input id="elderName" name="elderName" className="w-full p-3 border-2 border-primary/20 rounded-md bg-background focus:outline-none focus:border-gold focus:ring-1 focus:ring-gold text-foreground text-sm" placeholder="E.g. Sunita Kumar" />
+                <input id="elderName" name="elderName" className="w-full p-3 border-2 border-primary/20 rounded-md bg-background focus:outline-none focus:border-gold focus:ring-1 focus:ring-gold text-foreground text-base" placeholder="E.g. Sunita Kumar" />
               </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="space-y-2">
                 <label className="text-xs uppercase tracking-wider font-bold text-primary block" htmlFor="customerPhone">Phone Number *</label>
-                <input id="customerPhone" name="customerPhone" required type="tel" className="w-full p-3 border-2 border-primary/20 rounded-md bg-background focus:outline-none focus:border-gold focus:ring-1 focus:ring-gold text-foreground text-sm" placeholder="+91 XXXXX XXXXX" />
+                <input id="customerPhone" name="customerPhone" required type="tel" className="w-full p-3 border-2 border-primary/20 rounded-md bg-background focus:outline-none focus:border-gold focus:ring-1 focus:ring-gold text-foreground text-base" placeholder="+91 XXXXX XXXXX" />
               </div>
               <div className="space-y-2">
                 <label className="text-xs uppercase tracking-wider font-bold text-primary block" htmlFor="customerEmail">Email Address *</label>
-                <input id="customerEmail" name="customerEmail" required type="email" className="w-full p-3 border-2 border-primary/20 rounded-md bg-background focus:outline-none focus:border-gold focus:ring-1 focus:ring-gold text-foreground text-sm" placeholder="rajesh@example.com" />
+                <input id="customerEmail" name="customerEmail" required type="email" className="w-full p-3 border-2 border-primary/20 rounded-md bg-background focus:outline-none focus:border-gold focus:ring-1 focus:ring-gold text-foreground text-base" placeholder="rajesh@example.com" />
               </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="space-y-2">
                 <label className="text-xs uppercase tracking-wider font-bold text-primary block" htmlFor="city">City / Location</label>
-                <input id="city" name="city" className="w-full p-3 border-2 border-primary/20 rounded-md bg-background focus:outline-none focus:border-gold focus:ring-1 focus:ring-gold text-foreground text-sm" placeholder="E.g. Kolkata, South City" />
+                <input id="city" name="city" className="w-full p-3 border-2 border-primary/20 rounded-md bg-background focus:outline-none focus:border-gold focus:ring-1 focus:ring-gold text-foreground text-base" placeholder="E.g. Kolkata, South City" />
               </div>
               <div className="space-y-2">
                 <label className="text-xs uppercase tracking-wider font-bold text-primary block" htmlFor="urgency">Urgency</label>
-                <select id="urgency" name="urgency" className="w-full p-3 border-2 border-primary/20 rounded-md bg-background focus:outline-none focus:border-gold focus:ring-1 focus:ring-gold text-foreground text-sm">
+                <select id="urgency" name="urgency" className="w-full p-3 border-2 border-primary/20 rounded-md bg-background focus:outline-none focus:border-gold focus:ring-1 focus:ring-gold text-foreground text-base">
                   <option value="routine">Routine Planning (1-2 weeks)</option>
                   <option value="soon">Soon (Within 3-5 days)</option>
                   <option value="immediate">Immediate Need (24-48 hours)</option>
@@ -78,7 +78,7 @@ export default async function CareAssessmentPage({ searchParams }: { searchParam
                 name="requirements" 
                 required 
                 rows={4}
-                className="w-full p-3 border-2 border-primary/20 rounded-md bg-background focus:outline-none focus:border-gold focus:ring-1 focus:ring-gold text-foreground text-sm" 
+                className="w-full p-3 border-2 border-primary/20 rounded-md bg-background focus:outline-none focus:border-gold focus:ring-1 focus:ring-gold text-foreground text-base" 
                 placeholder="Please describe the daily needs, medical conditions, mobility issues, or any specific requests..."
               ></textarea>
             </div>
