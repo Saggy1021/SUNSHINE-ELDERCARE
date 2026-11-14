@@ -436,6 +436,36 @@
   transition: transform 150ms ease, box-shadow 150ms ease;
 }
 
+/* Marquee animations */
+@keyframes marquee-scroll {
+  from {
+    transform: translateX(0%);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-marquee {
+  display: flex;
+  width: max-content;
+  animation: marquee-scroll 32s linear infinite;
+}
+
+.animate-marquee:hover {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-marquee {
+    animation: none !important;
+    transform: none !important;
+    width: 100% !important;
+    flex-wrap: wrap !important;
+    justify-content: center !important;
+  }
+}
+
 .brutal-btn:hover {
   transform: translate(1px, 1px);
   box-shadow: 2px 2px 0 #162850;

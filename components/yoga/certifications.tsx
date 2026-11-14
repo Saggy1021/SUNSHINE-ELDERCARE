@@ -1,88 +1,71 @@
-import { Reveal } from './reveal'
-import { ShieldCheck } from 'lucide-react'
+import { ShieldCheck, Award, CheckCircle } from 'lucide-react'
+
+const badges = [
+  {
+    code: 'MSME',
+    subtitle: 'Micro Enterprise',
+    title: 'Udyam Registered Enterprise',
+    reg: 'UDYAM-WB-10-0225763',
+    desc: 'Formally registered under the Ministry of Micro, Small and Medium Enterprises, Government of India.',
+    icon: Award,
+  },
+  {
+    code: 'ISO',
+    subtitle: '9001:2015',
+    title: 'Quality Management System',
+    reg: 'Certified Eldercare Standard',
+    desc: 'Eldercare support services & social work activities without accommodation for elderly and disabled persons.',
+    icon: ShieldCheck,
+  },
+  {
+    code: 'IAF',
+    subtitle: 'Global Recognition',
+    title: 'Accredited Certification',
+    reg: 'Audittech International',
+    desc: 'Committed to delivering accountable, transparent and standardized care operations throughout Kolkata.',
+    icon: CheckCircle,
+  },
+]
 
 export function Certifications() {
   return (
-    <section id="certifications" className="relative overflow-hidden bg-primary text-primary-foreground py-16 sm:py-20 border-y-2 border-gold/40">
-      <div className="mx-auto max-w-7xl px-5 sm:px-8">
-        <Reveal className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-primary-foreground/15 pb-6">
-          <div>
-            <span className="font-mono text-xs font-bold uppercase tracking-[0.3em] text-gold">
-              Recognised & Certified
-            </span>
-            <h2 className="mt-2 font-display text-2xl sm:text-4xl font-bold tracking-tight text-ivory">
-              Trusted by the Highest Standards
-            </h2>
-          </div>
-          <div className="flex items-center gap-2 text-xs font-mono text-ivory/70">
-            <ShieldCheck className="size-4 text-gold shrink-0" />
-            <span>Government & Quality Accreditation Verified</span>
-          </div>
-        </Reveal>
+    <section id="certifications" className="relative overflow-hidden bg-primary text-primary-foreground py-8 border-y-2 border-gold/40">
+      <div className="flex items-center">
+        {/* Repeating continuous marquee */}
+        <div className="animate-marquee gap-8 items-center py-2">
+          {[...badges, ...badges].map((b, idx) => {
+            const Icon = b.icon
+            return (
+              <div
+                key={`${b.code}-${idx}`}
+                className="flex items-center gap-5 px-6 py-3.5 glass-dark border border-white/20 rounded-md min-w-[340px] sm:min-w-[420px] transition-transform hover:scale-[1.02]"
+              >
+                <div className="flex flex-col items-baseline shrink-0">
+                  <span className="font-display font-extrabold text-3xl sm:text-4xl text-gold tracking-tight">
+                    {b.code}
+                  </span>
+                  <span className="text-[10px] uppercase font-mono tracking-widest text-ivory/60">
+                    {b.subtitle}
+                  </span>
+                </div>
 
-        <div className="mt-10 grid gap-8 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-primary-foreground/15 pt-2">
-          {/* MSME */}
-          <Reveal delay={0} className="pt-6 md:pt-0 md:px-6 first:pl-0">
-            <div className="flex items-baseline gap-3 mb-3">
-              <span className="font-display font-extrabold text-3xl sm:text-4xl text-gold">
-                MSME
-              </span>
-              <span className="text-xs uppercase tracking-wider text-ivory/60 font-mono">
-                Micro Enterprise
-              </span>
-            </div>
-            <h3 className="font-display text-lg font-bold text-ivory">
-              Udyam Registered Enterprise
-            </h3>
-            <p className="mt-2 text-xs font-mono text-gold/90 bg-primary-foreground/5 py-1 px-2.5 rounded-sm inline-block border border-gold/20">
-              UDYAM-WB-10-0225763
-            </p>
-            <p className="mt-3 font-serif text-sm text-ivory/75 leading-relaxed">
-              Formally registered under the Ministry of Micro, Small and Medium Enterprises, Government of India.
-            </p>
-          </Reveal>
-
-          {/* ISO */}
-          <Reveal delay={100} className="pt-6 md:pt-0 md:px-6">
-            <div className="flex items-baseline gap-3 mb-3">
-              <span className="font-display font-extrabold text-3xl sm:text-4xl text-gold">
-                ISO
-              </span>
-              <span className="text-xs uppercase tracking-wider text-ivory/60 font-mono">
-                9001:2015
-              </span>
-            </div>
-            <h3 className="font-display text-lg font-bold text-ivory">
-              Quality Management System
-            </h3>
-            <p className="mt-2 text-xs font-mono text-gold/90 bg-primary-foreground/5 py-1 px-2.5 rounded-sm inline-block border border-gold/20">
-              Certified Eldercare Standard
-            </p>
-            <p className="mt-3 font-serif text-sm text-ivory/75 leading-relaxed">
-              Eldercare support services & social work activities without accommodation for elderly and disabled persons.
-            </p>
-          </Reveal>
-
-          {/* IAF */}
-          <Reveal delay={200} className="pt-6 md:pt-0 md:px-6 last:pr-0">
-            <div className="flex items-baseline gap-3 mb-3">
-              <span className="font-display font-extrabold text-3xl sm:text-4xl text-gold">
-                IAF
-              </span>
-              <span className="text-xs uppercase tracking-wider text-ivory/60 font-mono">
-                Global Recognition
-              </span>
-            </div>
-            <h3 className="font-display text-lg font-bold text-ivory">
-              Accredited Certification
-            </h3>
-            <p className="mt-2 text-xs font-mono text-gold/90 bg-primary-foreground/5 py-1 px-2.5 rounded-sm inline-block border border-gold/20">
-              Audittech International
-            </p>
-            <p className="mt-3 font-serif text-sm text-ivory/75 leading-relaxed">
-              Committed to delivering accountable, transparent and standardized care operations throughout Kolkata.
-            </p>
-          </Reveal>
+                <div className="border-l border-white/20 pl-4 space-y-1">
+                  <div className="flex items-center gap-2">
+                    <Icon className="size-4 text-gold shrink-0" />
+                    <h3 className="font-display text-sm sm:text-base font-bold text-ivory leading-tight">
+                      {b.title}
+                    </h3>
+                  </div>
+                  <p className="font-mono text-[11px] text-gold/90 font-semibold">
+                    {b.reg}
+                  </p>
+                  <p className="font-serif text-xs text-ivory/70 line-clamp-2 leading-relaxed">
+                    {b.desc}
+                  </p>
+                </div>
+              </div>
+            )
+          })}
         </div>
       </div>
     </section>
