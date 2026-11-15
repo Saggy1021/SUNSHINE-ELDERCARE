@@ -2,6 +2,7 @@ import { db } from "@/lib/db"
 import { getUserSubscription, getUserRenewalState } from "@/app/actions/membership"
 import { auth } from "@/auth"
 import Link from "next/link"
+import Image from "next/image"
 import { Shield, Clock, CalendarDays, CheckCircle2, Receipt, AlertCircle, Fingerprint } from "lucide-react"
 import { initiateRenewalCheckout } from "@/app/actions/checkout"
 
@@ -38,27 +39,38 @@ export default async function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b-2 border-primary/10">
-        <div>
-          <nav className="flex items-center gap-1.5 text-xs text-foreground/50 mb-1">
-            <span>Member</span>
-            <span>/</span>
-            <span className="text-primary font-bold">Overview</span>
-          </nav>
-          <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-primary">
-            Welcome, {session?.user?.name || "Member"}
-          </h1>
-          <p className="text-sm text-foreground/60 mt-0.5">
-            Manage your Sunshine Eldercare care plan, family profiles, and membership perks.
-          </p>
+      {/* Member Sunrise Welcome Stage Banner */}
+      <div className="relative overflow-hidden rounded-md border-2 border-primary/25 bg-card p-6 sm:p-8 shadow-[6px_6px_0_#162850]">
+        <div className="absolute right-0 top-0 bottom-0 w-1/3 opacity-20 pointer-events-none select-none hidden md:block">
+          <Image
+            src="/images/Warm Apartment Arrival.png"
+            alt="Atmosphere"
+            fill
+            className="object-cover object-right"
+          />
         </div>
-        <div className="bg-card border-2 border-primary/20 rounded-md p-3 px-4 flex items-center gap-3 shadow-[2px_2px_0_#162850]">
-          <div className="bg-gold/15 p-2 rounded-md text-gold border border-gold/30">
-            <Fingerprint className="h-5 w-5" />
-          </div>
+        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <p className="text-[10px] font-bold text-foreground/50 uppercase tracking-wider">Member ID</p>
-            <p className="font-mono font-bold text-primary text-sm">{memberProfile?.memberId || "UNASSIGNED"}</p>
+            <nav className="flex items-center gap-1.5 text-xs text-foreground/50 mb-1 font-mono uppercase tracking-wider">
+              <span>Member</span>
+              <span>/</span>
+              <span className="text-primary font-bold">Overview</span>
+            </nav>
+            <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-primary">
+              Welcome, {session?.user?.name || "Member"}
+            </h1>
+            <p className="text-sm font-serif text-foreground/75 mt-1 max-w-xl">
+              Manage your Sunshine Eldercare care plan, family profiles, and membership perks.
+            </p>
+          </div>
+          <div className="bg-background/90 backdrop-blur-xs border-2 border-primary/20 rounded-md p-3 px-4 flex items-center gap-3 shadow-[2px_2px_0_#162850] shrink-0">
+            <div className="bg-gold/15 p-2 rounded-md text-gold border border-gold/40">
+              <Fingerprint className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="text-[10px] font-mono font-bold text-foreground/60 uppercase tracking-wider">Member ID</p>
+              <p className="font-mono font-bold text-primary text-sm">{memberProfile?.memberId || "UNASSIGNED"}</p>
+            </div>
           </div>
         </div>
       </div>

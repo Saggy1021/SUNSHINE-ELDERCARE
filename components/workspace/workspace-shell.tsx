@@ -84,8 +84,8 @@ export function WorkspaceShell({ portalName, userDisplay, sidebarNav, children }
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
-        {/* Workspace Header */}
-        <header className="h-16 flex-shrink-0 flex items-center gap-4 border-b-2 border-primary/10 bg-card px-4 sm:px-6 lg:px-8 shadow-xs z-20">
+        {/* Workspace Header with Blurred Sticky Top Bar */}
+        <header className="sticky top-0 h-16 flex-shrink-0 flex items-center gap-4 border-b-2 border-primary/15 bg-card/90 backdrop-blur-md px-4 sm:px-6 lg:px-8 shadow-xs z-20">
           <button
             className="lg:hidden text-primary/70 hover:text-primary p-2 rounded-md hover:bg-primary/5 transition-colors"
             onClick={() => setSidebarOpen(true)}
