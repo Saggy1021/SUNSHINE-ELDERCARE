@@ -372,6 +372,14 @@
   }
 }
 
+/* Graceful Fallback when JavaScript is disabled */
+@media (scripting: none) {
+  .reveal {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
 /* =========================================================================
    SUNRISE GLASS-BRUTAL UTILITIES (Stage B)
    ========================================================================= */
