@@ -243,182 +243,125 @@ export function CaregiverNetwork() {
           </div>
         </Reveal>
 
-        {/* Flashcards Grid with Staggered Entrance & Interactive Hover Sequence */}
-        <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-          {caregiverCards.map((card, index) => {
-            const isActive = activeCardId === card.id
-            const isFlipped = !!flippedCards[card.id]
-            const Icon = card.icon
+        {/* Composition: 1 Large Spotlight Feature (Bobbin Reference) + 3 Compact Structured Cards */}
+        <div className="mt-14 grid gap-8 lg:grid-cols-12 items-start">
+          {/* Main Large Spotlight Card (Care Coordination / Active Card) */}
+          {(() => {
+            const spotlightCard = caregiverCards.find(c => c.id === activeCardId) || caregiverCards[0]
+            const isFlipped = !!flippedCards[spotlightCard.id]
+            const Icon = spotlightCard.icon
 
             return (
-              <Reveal key={card.id} delay={index * 120} className="h-full">
-                <div
-                  id={`panel-${card.id}`}
-                  role="tabpanel"
-                  aria-labelledby={`tab-${card.id}`}
-                  onMouseEnter={() => setActiveCardId(card.id)}
-                  className={`group relative flex h-full flex-col rounded-sm border-2 bg-card transition-all duration-300 ${
-                    isActive
-                      ? 'border-primary shadow-[5px_5px_0_#162850] -translate-x-0.5 -translate-y-1'
-                      : 'border-border/80 shadow-xs hover:border-primary/60'
-                  }`}
-                >
-                  {/* Active Indicator Top Tag */}
-                  {isActive && (
-                    <div className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-xs bg-gold px-3 py-0.5 text-[10px] font-mono font-bold uppercase tracking-wider text-primary shadow-xs z-20">
-                      Spotlight
-                    </div>
-                  )}
-
+              <Reveal className="lg:col-span-7 h-full">
+                <div className="group relative overflow-hidden rounded-md border-2 border-primary bg-card p-1 shadow-[8px_8px_0_#162850] transition-all">
                   {!isFlipped ? (
-                    /* FRONT OF FLASHCARD */
-                    <div className="flex h-full flex-col p-5">
-                      {/* Photo Container */}
-                      <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xs border border-border/60 bg-muted">
-                        <img
-                          src={card.image}
-                          alt={card.motto}
-                          className="h-full w-full object-cover object-center transition-transform duration-700 group-hover:scale-105"
-                          loading="lazy"
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-primary/85 via-primary/20 to-transparent" />
+                    <div className="relative aspect-[16/11] sm:aspect-[16/10] w-full overflow-hidden rounded-xs bg-muted">
+                      <img
+                        src={spotlightCard.image}
+                        alt={spotlightCard.motto}
+                        className="h-full w-full object-cover object-center transition-transform duration-700 group-hover:scale-105"
+                        loading="lazy"
+                      />
+                      {/* Scrim strictly at the bottom to protect text */}
+                      <div className="absolute inset-0 bg-gradient-to-t from-primary/95 via-primary/30 to-transparent pointer-events-none" />
 
-                        {/* Top Category Badge */}
-                        <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1 rounded-xs bg-primary/90 px-2 py-1 text-[11px] font-semibold text-white shadow-xs border border-gold/30">
-                            <Icon className="size-3 text-gold" />
-                            {card.category}
-                          </span>
-                          <span className="inline-flex items-center gap-1 rounded-xs bg-white px-2 py-0.5 text-[10px] font-bold text-primary shadow-xs">
-                            <Star className="size-3 fill-gold text-gold" />
-                            {card.rating}
-                          </span>
-                        </div>
-
-                        {/* Bottom Tagline */}
-                        <div className="absolute bottom-2.5 left-2.5 right-2.5 text-white">
-                          <p className="font-serif text-xs italic tracking-wide text-ivory/95 line-clamp-1">
-                            &ldquo;{card.motto}&rdquo;
-                          </p>
-                        </div>
+                      {/* Top Badges (Keeping baked logo at top-right uncovered!) */}
+                      <div className="absolute top-4 left-4 z-20 flex flex-wrap items-center gap-2 max-w-[60%]">
+                        <span className="glass-dark border border-white/20 px-3 py-1.5 text-xs font-bold text-ivory shadow-md flex items-center gap-1.5">
+                          <Icon className="size-3.5 text-gold" />
+                          {spotlightCard.category}
+                        </span>
+                        <span className="glass-dark border border-gold/40 px-2.5 py-1 text-xs font-mono font-bold text-gold shadow-md flex items-center gap-1">
+                          <Star className="size-3.5 fill-gold text-gold" />
+                          {spotlightCard.rating} ({spotlightCard.reviews})
+                        </span>
                       </div>
 
-                      {/* Card Content Body */}
-                      <div className="mt-4 flex flex-1 flex-col justify-between">
-                        <div>
-                          <div className="flex items-center justify-between">
-                            <h3 className="font-display text-lg font-bold text-primary leading-snug">
-                              {card.title}
+                      {/* Floating Glass Info Panel in safe zone (bottom) */}
+                      <div className="absolute bottom-4 left-4 right-4 z-20 glass-dark border border-white/25 p-5 shadow-2xl">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/15 pb-3">
+                          <div>
+                            <span className="font-mono text-[11px] uppercase tracking-widest text-gold font-bold">
+                              Featured Specialist
+                            </span>
+                            <h3 className="font-display text-2xl font-bold text-ivory">
+                              {spotlightCard.title}
                             </h3>
                           </div>
-                          <p className="mt-1 text-xs font-semibold text-gold">
-                            {card.subtitle}
-                          </p>
-
-                          {/* Bullet Services */}
-                          <ul className="mt-4 space-y-2 text-xs font-serif text-foreground/80 leading-relaxed">
-                            {card.bulletPoints.map((point, pIdx) => (
-                              <li key={pIdx} className="flex items-start gap-2">
-                                <CheckCircle2 className="size-3.5 shrink-0 text-gold mt-0.5" />
-                                <span>{point}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-
-                        {/* Card Footer Actions */}
-                        <div className="mt-5 pt-4 border-t border-border/60 flex items-center justify-between">
-                          <span className="text-[11px] font-mono text-muted-foreground">
-                            {card.reviews}
-                          </span>
                           <button
                             type="button"
-                            onClick={() => toggleFlip(card.id)}
-                            className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-bold text-primary hover:text-gold transition-colors py-1 px-2.5 rounded-sm border border-border hover:bg-gold/10"
+                            onClick={() => toggleFlip(spotlightCard.id)}
+                            className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-bold text-ivory hover:text-gold transition-colors py-1.5 px-3 rounded-sm border border-white/30 bg-white/10 shrink-0 self-start sm:self-auto"
                             title="Flip to check verification credentials"
                           >
                             <span>Credentials</span>
-                            <RotateCw className="size-3.5 text-gold transition-transform group-hover:rotate-180 duration-500" />
+                            <RotateCw className="size-3.5 text-gold" />
                           </button>
                         </div>
+
+                        <ul className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-serif text-ivory/85">
+                          {spotlightCard.bulletPoints.map((point, pIdx) => (
+                            <li key={pIdx} className="flex items-start gap-1.5">
+                              <CheckCircle2 className="size-3.5 shrink-0 text-gold mt-0.5" />
+                              <span>{point}</span>
+                            </li>
+                          ))}
+                        </ul>
                       </div>
                     </div>
                   ) : (
-                    /* BACK OF FLASHCARD: VERIFICATION & CREDENTIAL SHEET */
-                    <div className="flex h-full flex-col justify-between p-5 bg-card rounded-sm">
-                      <div>
-                        {/* Back Header */}
-                        <div className="flex items-center justify-between border-b border-border/60 pb-3">
-                          <div className="flex items-center gap-2">
-                            <div className="flex size-7 items-center justify-center rounded-sm bg-primary text-gold">
-                              <ShieldCheck className="size-4" />
-                            </div>
-                            <div>
-                              <h4 className="font-display text-sm font-bold text-primary leading-tight">
-                                {card.title}
-                              </h4>
-                              <p className="text-[10px] uppercase font-mono tracking-wider text-gold font-bold">
-                                Verified Profile
-                              </p>
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => toggleFlip(card.id)}
-                            className="rounded-sm p-1.5 text-foreground/70 hover:bg-muted transition-colors"
-                            title="Flip back to front"
-                          >
-                            <RotateCw className="size-3.5" />
-                          </button>
+                    /* FLIPPED CREDENTIALS SHEET FOR SPOTLIGHT */
+                    <div className="p-6 bg-card rounded-xs space-y-4">
+                      <div className="flex items-center justify-between border-b border-border/60 pb-3">
+                        <div className="flex items-center gap-2">
+                          <ShieldCheck className="size-5 text-gold" />
+                          <h4 className="font-display text-base font-bold text-primary">
+                            {spotlightCard.title} · Verification Credentials
+                          </h4>
                         </div>
+                        <button
+                          type="button"
+                          onClick={() => toggleFlip(spotlightCard.id)}
+                          className="rounded-sm p-1.5 text-foreground/70 hover:bg-muted"
+                        >
+                          <RotateCw className="size-4" />
+                        </button>
+                      </div>
 
-                        {/* Credential Checks */}
-                        <div className="mt-4 space-y-2.5 text-xs">
-                          <div className="rounded-sm border border-border/70 bg-muted/30 p-2.5">
-                            <p className="font-semibold text-primary text-[11px]">Qualification</p>
-                            <p className="mt-0.5 text-foreground/80 font-serif leading-snug">
-                              {card.credentials.qualification}
-                            </p>
-                          </div>
-
-                          <div className="rounded-sm border border-border/70 bg-muted/30 p-2.5">
-                            <p className="font-semibold text-primary text-[11px]">Verification</p>
-                            <p className="mt-0.5 text-foreground/80 font-serif leading-snug">
-                              {card.credentials.verification}
-                            </p>
-                          </div>
-
-                          <div className="rounded-sm border border-border/70 bg-muted/30 p-2.5">
-                            <p className="font-semibold text-primary text-[11px]">Supervision Protocol</p>
-                            <p className="mt-0.5 text-foreground/80 font-serif leading-snug">
-                              {card.credentials.supervision}
-                            </p>
-                          </div>
-
-                          <div className="rounded-sm border border-border/70 bg-muted/30 p-2.5">
-                            <p className="font-semibold text-primary text-[11px]">Availability</p>
-                            <p className="mt-0.5 text-foreground/80 font-serif leading-snug">
-                              {card.credentials.availability}
-                            </p>
-                          </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                        <div className="rounded-sm border border-border/80 bg-muted/30 p-3">
+                          <p className="font-semibold text-primary text-xs">Qualification</p>
+                          <p className="mt-1 text-foreground/80 font-serif leading-snug">
+                            {spotlightCard.credentials.qualification}
+                          </p>
+                        </div>
+                        <div className="rounded-sm border border-border/80 bg-muted/30 p-3">
+                          <p className="font-semibold text-primary text-xs">Verification</p>
+                          <p className="mt-1 text-foreground/80 font-serif leading-snug">
+                            {spotlightCard.credentials.verification}
+                          </p>
+                        </div>
+                        <div className="rounded-sm border border-border/80 bg-muted/30 p-3">
+                          <p className="font-semibold text-primary text-xs">Supervision Protocol</p>
+                          <p className="mt-1 text-foreground/80 font-serif leading-snug">
+                            {spotlightCard.credentials.supervision}
+                          </p>
+                        </div>
+                        <div className="rounded-sm border border-border/80 bg-muted/30 p-3">
+                          <p className="font-semibold text-primary text-xs">Availability</p>
+                          <p className="mt-1 text-foreground/80 font-serif leading-snug">
+                            {spotlightCard.credentials.availability}
+                          </p>
                         </div>
                       </div>
 
-                      {/* Request CTA Button */}
-                      <div className="mt-5 pt-3 border-t border-border/60 flex flex-col gap-2">
-                        <a
-                          href="#contact"
-                          className="flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-sm bg-primary py-2 text-xs font-semibold text-white shadow-xs transition-all hover:bg-primary/90 active:scale-98"
-                        >
-                          <span>Request Specialist</span>
-                          <ArrowRight className="size-3.5 text-gold" />
-                        </a>
+                      <div className="pt-2 flex justify-end">
                         <button
                           type="button"
-                          onClick={() => toggleFlip(card.id)}
-                          className="text-center text-[11px] text-muted-foreground hover:text-primary transition-colors py-1"
+                          onClick={() => toggleFlip(spotlightCard.id)}
+                          className="text-xs font-bold text-primary hover:text-gold"
                         >
-                          ← Back to overview
+                          ← Back to photo overview
                         </button>
                       </div>
                     </div>
@@ -426,7 +369,59 @@ export function CaregiverNetwork() {
                 </div>
               </Reveal>
             )
-          })}
+          })()}
+
+          {/* Right Column: 3 Compact Cards */}
+          <div className="lg:col-span-5 space-y-4">
+            {caregiverCards
+              .filter(c => c.id !== activeCardId)
+              .map((card, index) => {
+                const isFlipped = !!flippedCards[card.id]
+                const Icon = card.icon
+
+                return (
+                  <Reveal key={card.id} delay={index * 80}>
+                    <div
+                      onClick={() => setActiveCardId(card.id)}
+                      className="group cursor-pointer rounded-sm border-2 border-primary/20 bg-card p-4 shadow-xs transition-all hover:border-primary hover:shadow-[4px_4px_0_#162850] hover:translate-x-1"
+                    >
+                      <div className="flex gap-4 items-center">
+                        <div className="relative aspect-square size-20 shrink-0 overflow-hidden rounded-xs border border-border/70 bg-muted">
+                          <img
+                            src={card.image}
+                            alt={card.title}
+                            className="h-full w-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
+                            loading="lazy"
+                          />
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between">
+                            <span className="font-mono text-[10px] uppercase tracking-wider text-gold font-bold">
+                              {card.category}
+                            </span>
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-primary">
+                              <Star className="size-3 fill-gold text-gold" />
+                              {card.rating}
+                            </span>
+                          </div>
+                          <h4 className="font-display text-base font-bold text-primary group-hover:text-gold transition-colors">
+                            {card.title}
+                          </h4>
+                          <p className="font-serif text-xs text-foreground/75 truncate mt-0.5">
+                            {card.subtitle}
+                          </p>
+                          <div className="mt-2 flex items-center justify-between text-[11px] font-mono text-primary/70">
+                            <span>{card.reviews}</span>
+                            <span className="text-gold font-bold group-hover:underline">View in Spotlight →</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </Reveal>
+                )
+              })}
+          </div>
         </div>
 
         {/* Bottom Marketplace Summary & CTA */}
