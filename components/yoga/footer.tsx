@@ -46,8 +46,16 @@ export function Footer({ settings }: { settings?: Record<string, string> }) {
   const footerText = settings?.['footer_text'] || 'Compassionate Care. Exceptional Companionship.';
   const name = settings?.['public_name'] || businessData.name;
   return (
-    <footer className="relative overflow-hidden border-t-2 border-gold bg-primary text-primary-foreground">
-      <div className="relative mx-auto max-w-7xl px-5 py-16 sm:px-8">
+    <footer className="relative overflow-hidden border-t-2 border-gold/60 bg-primary text-primary-foreground">
+      {/* Cropped Giant Ghost Wordmark */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-16 -right-10 select-none font-display text-[140px] sm:text-[220px] lg:text-[280px] font-black uppercase tracking-tighter text-white/[0.03] leading-none z-0"
+      >
+        SUNSHINE
+      </div>
+
+      <div className="relative mx-auto max-w-7xl px-5 py-16 sm:px-8 z-10">
         <div className="grid gap-12 lg:grid-cols-5">
           {/* Brand */}
           <div className="lg:col-span-2 space-y-4">
@@ -91,7 +99,7 @@ export function Footer({ settings }: { settings?: Record<string, string> }) {
 
           {columns.map((col) => (
             <div key={col.title}>
-              <h3 className="font-display text-xs font-bold uppercase tracking-[0.25em] text-gold border-b border-gold/30 pb-2 mb-4 inline-block">
+              <h3 className="font-display text-xs font-bold uppercase tracking-[0.25em] text-gold border-b-2 border-gold/40 pb-2 mb-4 inline-block">
                 {col.title}
               </h3>
               <ul className="space-y-2">

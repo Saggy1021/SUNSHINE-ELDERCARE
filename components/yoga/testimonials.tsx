@@ -33,7 +33,7 @@ export function Testimonials({ testimonials }: { testimonials?: any[] }) {
     : notes;
 
   return (
-    <section className="relative overflow-hidden py-24 sm:py-32 bg-mist/20 border-t border-border/40">
+    <section className="relative overflow-hidden py-24 sm:py-32 bg-mist/20 border-t-2 border-border/60">
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
         <Reveal className="text-center">
           <Eyebrow>From Families We Support</Eyebrow>
@@ -45,28 +45,31 @@ export function Testimonials({ testimonials }: { testimonials?: any[] }) {
           </p>
         </Reveal>
 
-        <div className="mt-16 grid gap-8 md:grid-cols-3">
+        <div className="mt-16 grid gap-8 md:grid-cols-3 items-stretch">
           {displayNotes.map((n, i) => (
-            <Reveal key={n.name + i} delay={i * 110}>
+            <Reveal key={n.name + i} delay={i * 110} className="flex">
               <figure
-                className="relative flex h-full flex-col justify-between rounded-sm border-2 border-border/70 bg-card p-8 shadow-xs transition-all duration-300 hover:border-primary hover:shadow-[4px_4px_0_#162850] hover:-translate-y-1"
+                className="relative flex w-full flex-col justify-between rounded-sm border-2 border-primary/30 bg-card p-8 sm:p-9 shadow-[6px_6px_0_#162850] transition-all duration-300 hover:border-primary hover:shadow-[8px_8px_0_#162850] hover:-translate-y-1"
               >
                 <div className="space-y-4">
-                  <span className="font-display text-4xl text-gold/70 leading-none select-none">
+                  <span className="font-serif text-6xl text-gold/80 leading-none select-none block -mb-2">
                     “
                   </span>
-                  <blockquote className="font-serif text-lg italic leading-relaxed text-foreground/90">
+                  <blockquote className="font-serif text-xl sm:text-2xl italic leading-relaxed text-foreground/90">
                     {n.text}
                   </blockquote>
                 </div>
-                <figcaption className="mt-6 border-t-2 border-border/40 pt-4 flex items-center justify-between">
+                <figcaption className="mt-8 border-t-2 border-border/60 pt-5 flex items-center justify-between">
                   <div>
-                    <p className="font-display text-base font-bold text-primary">
+                    <p className="font-display text-lg font-bold text-primary">
                       {n.name}
                     </p>
-                    {n.place && <p className="text-xs font-mono text-muted-foreground">{n.place}</p>}
+                    {n.place && <p className="text-xs font-mono text-muted-foreground mt-0.5">{n.place}</p>}
                   </div>
-                  <span className="inline-block size-2 rounded-full bg-sage" />
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-sage/15 border border-sage/40 text-primary font-mono text-xs font-semibold">
+                    <span className="size-2 rounded-full bg-sage" />
+                    Verified
+                  </span>
                 </figcaption>
               </figure>
             </Reveal>

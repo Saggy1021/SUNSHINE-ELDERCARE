@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, type FormEvent, type SVGProps } from 'react'
+import Image from 'next/image'
 import { Calendar, Send, Check } from 'lucide-react'
 import { Reveal } from './reveal'
 import { Eyebrow } from './ornaments'
@@ -91,42 +92,123 @@ export function ContactCommunity() {
           </p>
         </Reveal>
 
-        <div className="mt-16 grid gap-8 lg:grid-cols-5">
-          {/* Contact form */}
-          <Reveal className="lg:col-span-3">
+        <div className="mt-16 grid gap-8 lg:grid-cols-12 items-stretch">
+          {/* Left Column: Atmospheric Photo Stage with Glass Info Card */}
+          <div className="flex flex-col gap-6 lg:col-span-5">
+            {/* Contact Details Stage with Glass-Dark Panel */}
+            <Reveal delay={80} className="relative h-full flex flex-col justify-between overflow-hidden rounded-sm border-2 border-primary/30 min-h-[420px] shadow-[6px_6px_0_#162850]">
+              <Image
+                src="/images/Warm Apartment Arrival.png"
+                alt="Sunshine Eldercare Welcoming Presence"
+                fill
+                sizes="(max-width: 1024px) 100vw, 480px"
+                className="object-cover object-center filter brightness-[0.75]"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-primary/95 via-primary/50 to-transparent" />
+
+              <div className="relative z-10 p-6 sm:p-8 flex flex-col justify-between h-full">
+                <div className="glass-dark rounded-sm border border-gold/40 p-6 shadow-[4px_4px_0_#0F1D38]">
+                  <h3 className="font-display text-xl font-bold text-ivory mb-4 border-b border-gold/30 pb-2">
+                    Head Office
+                  </h3>
+                  <div className="space-y-4">
+                    <div>
+                      <p className="font-mono text-xs uppercase tracking-wider font-bold text-gold">Address</p>
+                      <p className="text-sm text-ivory/85 font-serif mt-1 leading-relaxed">
+                        {contactInfo.address}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="font-mono text-xs uppercase tracking-wider font-bold text-gold">Email</p>
+                      <a href={`mailto:${contactInfo.email.toLowerCase()}`} className="text-sm font-semibold text-ivory hover:text-gold hover:underline mt-1 block">
+                        {contactInfo.email}
+                      </a>
+                    </div>
+                    <div>
+                      <p className="font-mono text-xs uppercase tracking-wider font-bold text-gold">Phone / Care Desk</p>
+                      <a href={`tel:${contactInfo.phone.replace(/[^0-9+]/g, '')}`} className="text-base font-mono font-bold text-gold hover:text-ivory hover:underline mt-1 block">
+                        {contactInfo.phone}
+                      </a>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Newsletter Box in Glass-Dark */}
+                <div className="mt-6 glass-dark rounded-sm border border-gold/40 p-6 shadow-[4px_4px_0_#0F1D38] text-ivory">
+                  <h3 className="font-display text-lg font-bold text-ivory">
+                    Subscribe to Updates
+                  </h3>
+                  <p className="mt-1 font-serif text-xs text-ivory/80 leading-relaxed">
+                    Receive eldercare tips, health advice, and community news directly in your inbox.
+                  </p>
+                  <form onSubmit={onSubscribe} className="mt-4 flex gap-2">
+                    <input
+                      type="email"
+                      required
+                      placeholder="Your email"
+                      className="w-full rounded-sm border border-ivory/25 bg-ivory/10 px-3.5 py-2.5 text-base text-ivory placeholder:text-ivory/50 outline-none transition-all focus:border-gold focus:ring-1 focus:ring-gold/50"
+                    />
+                    <button
+                      type="submit"
+                      className="shrink-0 rounded-sm bg-gold px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-primary transition-all hover:bg-ivory active:scale-[0.98]"
+                    >
+                      {subscribed ? <Check className="size-4" /> : 'Join'}
+                    </button>
+                  </form>
+                  <div className="mt-4 flex gap-3">
+                    {socials.map(({ Icon, label }) => (
+                      <a
+                        key={label}
+                        href="#"
+                        aria-label={label}
+                        className="flex size-9 items-center justify-center rounded-sm border border-ivory/25 text-ivory transition-all hover:border-gold hover:text-gold hover:-translate-y-0.5 active:scale-[0.98]"
+                      >
+                        <Icon className="size-4" />
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </Reveal>
+          </div>
+
+          {/* Right Column: Brutal Contact Form */}
+          <Reveal className="lg:col-span-7 flex">
             <form
               onSubmit={onSubmit}
-              className="h-full rounded-sm border-2 border-primary/20 bg-card p-7 sm:p-9 shadow-[6px_6px_0_#162850]"
+              className="w-full flex flex-col justify-between rounded-sm border-2 border-primary bg-card p-7 sm:p-10 shadow-[8px_8px_0_#162850]"
             >
-              <h3 className="font-display text-2xl font-bold text-primary">Send a message</h3>
-              <div className="mt-6 grid gap-5 sm:grid-cols-2">
-                <Field label="Your name" id="name" placeholder="Maya Sharma" />
-                <Field
-                  label="Email"
-                  id="email"
-                  type="email"
-                  placeholder="you@example.com"
-                />
-              </div>
-              <div className="mt-5">
-                <label
-                  htmlFor="message"
-                  className="mb-2 block text-sm font-semibold text-foreground/85"
-                >
-                  How can we guide you?
-                </label>
-                <textarea
-                  id="message"
-                  name="message"
-                  rows={4}
-                  required
-                  placeholder="I would love to learn more about the eldercare plans for my parents..."
-                  className="w-full rounded-sm border-2 border-border/80 bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-200 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-gold/40 focus:shadow-xs"
-                />
+              <div>
+                <h3 className="font-display text-2xl sm:text-3xl font-bold text-primary">Send a message</h3>
+                <div className="mt-6 grid gap-5 sm:grid-cols-2">
+                  <Field label="Your name" id="name" placeholder="Maya Sharma" />
+                  <Field
+                    label="Email"
+                    id="email"
+                    type="email"
+                    placeholder="you@example.com"
+                  />
+                </div>
+                <div className="mt-5">
+                  <label
+                    htmlFor="message"
+                    className="mb-2 block text-sm font-semibold text-foreground/85"
+                  >
+                    How can we guide you?
+                  </label>
+                  <textarea
+                    id="message"
+                    name="message"
+                    rows={5}
+                    required
+                    placeholder="I would love to learn more about the eldercare plans for my parents..."
+                    className="w-full rounded-sm border-2 border-border/80 bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-200 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-gold/40 focus:shadow-xs"
+                  />
+                </div>
               </div>
               <button
                 type="submit"
-                className="mt-6 inline-flex min-h-[48px] items-center gap-2 rounded-sm bg-primary px-8 py-3 text-base font-semibold text-primary-foreground shadow-[3px_3px_0_#B08A4A] transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-none active:scale-[0.98] disabled:opacity-70 disabled:hover:translate-x-0 disabled:hover:translate-y-0"
+                className="mt-8 inline-flex min-h-[48px] items-center justify-center gap-2 rounded-sm bg-primary px-8 py-3.5 text-base font-semibold text-primary-foreground shadow-[3px_3px_0_#B08A4A] transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-none active:scale-[0.98] disabled:opacity-70 disabled:hover:translate-x-0 disabled:hover:translate-y-0"
                 disabled={sent || loading}
               >
                 {sent ? (
@@ -143,76 +225,6 @@ export function ContactCommunity() {
               </button>
             </form>
           </Reveal>
-
-          {/* Side column */}
-          <div className="flex flex-col gap-6 lg:col-span-2">
-            {/* Newsletter */}
-            <Reveal delay={100}>
-              <div className="rounded-sm border-2 border-primary bg-primary p-7 text-ivory shadow-[4px_4px_0_#B08A4A]">
-                <h3 className="font-display text-xl font-bold text-ivory">
-                  Subscribe to Updates
-                </h3>
-                <p className="mt-2 font-serif text-sm text-ivory/80 leading-relaxed">
-                  Receive eldercare tips, health advice, and community news directly in your inbox.
-                </p>
-                <form onSubmit={onSubscribe} className="mt-5 flex gap-2">
-                  <input
-                    type="email"
-                    required
-                    placeholder="Your email"
-                    className="w-full rounded-sm border border-ivory/25 bg-ivory/10 px-4 py-2.5 text-sm text-ivory placeholder:text-ivory/50 outline-none transition-all focus:border-gold focus:ring-1 focus:ring-gold/50"
-                  />
-                  <button
-                    type="submit"
-                    className="shrink-0 rounded-sm bg-gold px-5 py-2.5 text-sm font-bold text-primary transition-all hover:bg-ivory active:scale-[0.98]"
-                  >
-                    {subscribed ? <Check className="size-4" /> : 'Join'}
-                  </button>
-                </form>
-                <div className="mt-6 flex gap-3">
-                  {socials.map(({ Icon, label }) => (
-                    <a
-                      key={label}
-                      href="#"
-                      aria-label={label}
-                      className="flex size-10 items-center justify-center rounded-sm border border-ivory/25 text-ivory transition-all hover:border-gold hover:text-gold hover:-translate-y-0.5 active:scale-[0.98]"
-                    >
-                      <Icon className="size-5" />
-                    </a>
-                  ))}
-                </div>
-              </div>
-            </Reveal>
-
-            {/* Contact Details */}
-            <Reveal delay={180}>
-              <div className="rounded-sm border-2 border-border/80 bg-card p-7 shadow-xs">
-                <h3 className="font-display text-xl font-bold text-primary mb-4 border-b border-border/50 pb-2">
-                  Head Office
-                </h3>
-                <div className="space-y-4">
-                  <div>
-                    <p className="font-mono text-xs uppercase tracking-wider font-bold text-gold">Address</p>
-                    <p className="text-sm text-foreground/80 font-serif mt-1 leading-relaxed">
-                      {contactInfo.address}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="font-mono text-xs uppercase tracking-wider font-bold text-gold">Email</p>
-                    <a href={`mailto:${contactInfo.email.toLowerCase()}`} className="text-sm font-semibold text-primary hover:text-gold hover:underline mt-1 block">
-                      {contactInfo.email}
-                    </a>
-                  </div>
-                  <div>
-                    <p className="font-mono text-xs uppercase tracking-wider font-bold text-gold">Phone / Care Desk</p>
-                    <a href={`tel:${contactInfo.phone.replace(/[^0-9+]/g, '')}`} className="text-base font-mono font-bold text-primary hover:text-gold hover:underline mt-1 block">
-                      {contactInfo.phone}
-                    </a>
-                  </div>
-                </div>
-              </div>
-            </Reveal>
-          </div>
         </div>
       </div>
     </section>
