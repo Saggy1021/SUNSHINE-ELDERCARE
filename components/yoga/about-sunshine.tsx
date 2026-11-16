@@ -28,11 +28,6 @@ export function AboutSunshine() {
                   sizes="(max-width: 1024px) 100vw, 550px"
                   className="object-cover transition-transform duration-700 hover:scale-105"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-primary/80 via-transparent to-transparent" />
-                <div className="absolute bottom-4 left-4 right-4 glass-dark rounded-sm border border-gold/40 p-4 text-ivory shadow-[4px_4px_0_#0F1D38]">
-                  <p className="font-display text-xl font-bold text-ivory">Compassion in Action</p>
-                  <p className="font-serif text-sm text-ivory/85 italic">Serving the elderly with love and respect</p>
-                </div>
               </div>
             </div>
           </Reveal>
@@ -68,8 +63,8 @@ export function AboutSunshine() {
               <div className="flex items-start gap-3 rounded-sm border-2 border-primary/30 bg-card p-4 sm:col-span-2 shadow-[3px_3px_0_#162850] transition-all hover:border-primary hover:shadow-[4px_4px_0_#162850] hover:-translate-y-0.5">
                 <MapPin className="size-5 text-gold shrink-0 mt-0.5" />
                 <div>
-                  <h4 className="font-display font-bold text-sm text-primary">Kolkata-Based Network</h4>
-                  <p className="mt-0.5 text-xs text-muted-foreground font-serif">Proudly serving seniors and families across Kolkata with responsive on-ground care.</p>
+                  <h4 className="font-display font-bold text-sm text-primary">Kolkata-Based</h4>
+                  <p className="mt-0.5 text-xs text-muted-foreground font-serif">Proudly serving seniors and families across Kolkata.</p>
                 </div>
               </div>
             </div>
