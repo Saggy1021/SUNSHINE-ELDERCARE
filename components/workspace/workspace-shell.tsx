@@ -33,7 +33,7 @@ export function WorkspaceShell({ portalName, userDisplay, sidebarNav, children }
       {/* Mobile overlay */}
       {sidebarOpen && (
         <div
-          className="fixed inset-0 z-40 bg-primary/70 backdrop-blur-xs lg:hidden transition-opacity"
+          className="fixed inset-0 z-40 bg-[#0B172B]/80 backdrop-blur-sm lg:hidden transition-opacity"
           onClick={() => setSidebarOpen(false)}
           aria-hidden="true"
         />
@@ -41,20 +41,21 @@ export function WorkspaceShell({ portalName, userDisplay, sidebarNav, children }
 
       {/* Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-64 h-full bg-primary text-primary-foreground transform transition-transform duration-200 ease-in-out lg:translate-x-0 lg:static flex flex-col border-r-2 border-primary/20 shadow-2xl lg:shadow-none flex-shrink-0 ${
+        className={`fixed inset-y-0 left-0 z-50 w-64 h-full bg-gradient-to-b from-[#0F2347]/95 via-[#162850]/95 to-[#0b162c]/95 backdrop-blur-2xl text-primary-foreground transform transition-transform duration-200 ease-in-out lg:translate-x-0 lg:static flex flex-col border-r border-white/10 shadow-[8px_0_32px_rgba(11,23,43,0.35)] lg:shadow-none flex-shrink-0 relative overflow-hidden ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
         aria-label={`${portalName} navigation`}
       >
-        <div className="flex h-16 flex-shrink-0 items-center px-6 border-b border-white/10">
+        {/* Sidebar Header */}
+        <div className="flex h-16 flex-shrink-0 items-center px-6 border-b border-white/10 relative z-10">
           <div className="flex items-center gap-3 text-gold font-display font-bold text-lg">
-             <div className="h-8 w-8 rounded-md bg-gold/20 flex items-center justify-center text-gold border border-gold/40 shadow-xs font-bold text-sm">
+             <div className="h-8 w-8 rounded-lg bg-gold/20 flex items-center justify-center text-gold border border-gold/40 shadow-[0_0_12px_rgba(176,138,74,0.25)] font-bold text-sm tracking-wider">
                SE
              </div>
-             <span>Sunshine Care</span>
+             <span className="font-serif tracking-wide text-white">Sunshine Care</span>
           </div>
           <button
-            className="ml-auto lg:hidden text-slate-400 hover:text-white p-1 rounded-md"
+            className="ml-auto lg:hidden text-slate-400 hover:text-white p-1 rounded-md transition-colors"
             onClick={() => setSidebarOpen(false)}
             aria-label="Close sidebar"
           >
@@ -62,19 +63,26 @@ export function WorkspaceShell({ portalName, userDisplay, sidebarNav, children }
           </button>
         </div>
 
-        <div className="px-6 py-4 border-b border-white/10 bg-black/15">
-          <div className="text-[10px] uppercase tracking-widest text-gold/80 font-bold mb-1">{portalName}</div>
-          <div className="text-sm font-semibold text-slate-100 truncate">{userDisplay}</div>
+        <div className="px-6 py-4 border-b border-white/10 bg-black/20 backdrop-blur-md relative z-10">
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold tracking-wider uppercase bg-gold/15 text-gold border border-gold/30">
+              <span className="h-1.5 w-1.5 rounded-full bg-gold animate-pulse" />
+              {portalName}
+            </span>
+          </div>
+          <div className="text-sm font-semibold text-slate-100 truncate tracking-wide" title={userDisplay}>
+            {userDisplay}
+          </div>
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-3.5 py-4 space-y-1.5 custom-scrollbar">
+        <nav className="flex-1 overflow-y-auto px-3.5 py-4 space-y-1.5 custom-scrollbar relative z-10">
           {sidebarNav}
         </nav>
 
-        <div className="p-4 border-t border-white/10 bg-black/20 flex-shrink-0">
+        <div className="p-4 border-t border-white/10 bg-black/30 backdrop-blur-md flex-shrink-0 relative z-10">
           <button
             onClick={() => signOut({ callbackUrl: '/login' })}
-            className="flex w-full items-center gap-3 px-3.5 py-2.5 text-sm font-semibold text-slate-300 rounded-md hover:bg-white/10 hover:text-gold transition-colors"
+            className="flex w-full items-center gap-3 px-3.5 py-2.5 text-sm font-semibold text-slate-300 rounded-lg hover:bg-white/10 hover:text-gold transition-all duration-150"
           >
             <LogOut className="h-4 w-4" />
             Sign out
@@ -83,11 +91,11 @@ export function WorkspaceShell({ portalName, userDisplay, sidebarNav, children }
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden relative">
         {/* Workspace Header with Blurred Sticky Top Bar */}
-        <header className="sticky top-0 h-16 flex-shrink-0 flex items-center gap-4 border-b-2 border-primary/15 bg-card/90 backdrop-blur-md px-4 sm:px-6 lg:px-8 shadow-xs z-20">
+        <header className="sticky top-0 h-16 flex-shrink-0 flex items-center gap-4 border-b border-primary/10 bg-card/80 backdrop-blur-xl px-4 sm:px-6 lg:px-8 shadow-[0_4px_24px_-4px_rgba(16,30,50,0.06)] z-20">
           <button
-            className="lg:hidden text-primary/70 hover:text-primary p-2 rounded-md hover:bg-primary/5 transition-colors"
+            className="lg:hidden text-primary/70 hover:text-primary p-2 rounded-lg hover:bg-primary/5 transition-colors"
             onClick={() => setSidebarOpen(true)}
             aria-label="Open sidebar navigation"
             aria-expanded={sidebarOpen}
@@ -103,8 +111,8 @@ export function WorkspaceShell({ portalName, userDisplay, sidebarNav, children }
         </header>
 
         {/* Scrollable Content Area */}
-        <main className="flex-1 overflow-y-auto overflow-x-hidden bg-background p-4 sm:p-6 lg:p-8">
-          <div className="mx-auto max-w-6xl w-full">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden bg-background p-4 sm:p-6 lg:p-8 relative custom-scrollbar">
+          <div className="mx-auto max-w-6xl w-full relative z-10">
             {children}
           </div>
         </main>

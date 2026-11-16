@@ -22,16 +22,16 @@ export function WorkspaceNavLink({ href, icon, children }: WorkspaceNavLinkProps
   return (
     <Link
       href={href}
-      className={`flex items-center gap-3 px-3.5 py-2.5 rounded-md text-sm transition-all duration-150 ${
+      className={`group relative flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm transition-colors duration-150 overflow-hidden ${
         isActive
-          ? 'bg-white/10 text-gold font-bold border-l-2 border-gold shadow-xs'
-          : 'text-slate-300 hover:bg-white/5 hover:text-white font-medium'
+          ? 'bg-gold/15 text-gold font-bold border-l-2 border-gold'
+          : 'text-slate-300 hover:text-white hover:bg-white/[0.07] font-medium'
       }`}
     >
-      <div className={`flex items-center justify-center shrink-0 ${isActive ? 'text-gold' : 'text-slate-400'}`}>
+      <div className={`flex items-center justify-center shrink-0 transition-colors duration-150 ${isActive ? 'text-gold' : 'text-slate-400 group-hover:text-gold'}`}>
         {icon}
       </div>
-      <span className="truncate">{children}</span>
+      <span className="truncate tracking-wide">{children}</span>
     </Link>
   )
 }
