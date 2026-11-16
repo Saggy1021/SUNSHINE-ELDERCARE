@@ -36,7 +36,7 @@ export function EmergencyAssistance() {
             <div className="glass-dark rounded-sm border-2 border-gold/60 p-6 sm:p-8 shadow-[6px_6px_0_#B08A4A]">
               <div className="flex flex-col sm:flex-row sm:items-center gap-6">
                 <div className="flex items-baseline gap-1 shrink-0">
-                  <span className="font-serif text-7xl sm:text-8xl md:text-9xl font-bold text-gold leading-none tracking-tight">
+                  <span className="font-serif text-7xl sm:text-8xl md:text-9xl font-bold text-gold leading-none tracking-tight inline-block scroll-count-numeral">
                     30
                   </span>
                   <span className="font-mono text-xl sm:text-2xl font-bold text-ivory/80 uppercase">

@@ -24,7 +24,7 @@ export function Credentials() {
             <h3 className="font-display text-lg font-bold text-primary">KMC Enlistment</h3>
             <div className="mt-2 text-xs font-serif text-foreground/75 leading-relaxed">
               <span className="font-mono text-[11px] font-bold text-gold block bg-primary/5 py-1 px-2 rounded-xs border border-gold/20 mb-1.5">
-                C.E. No. 0381 8410 0702
+                C.E. No. 0381 8410 0702 (PERMANENT)
               </span>
               Permanent Office of Eldercare Service registration under Kolkata Municipal Corporation.
             </div>
@@ -50,7 +50,7 @@ export function Credentials() {
             <h3 className="font-display text-lg font-bold text-primary">ISO Certification</h3>
             <div className="mt-2 text-xs font-serif text-foreground/75 leading-relaxed">
               <span className="font-mono text-[11px] font-bold text-gold block bg-primary/5 py-1 px-2 rounded-xs border border-gold/20 mb-1.5">
-                ISO 9001:2015
+                ISO 9001:2015 Certified
               </span>
               Audittech Certification Pvt. Ltd. accredited standard for eldercare operations.
             </div>

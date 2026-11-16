@@ -80,7 +80,7 @@ export function VerifyEmailForm() {
   return (
     <div className="flex flex-col gap-5">
       {error && (
-        <div className="rounded-md bg-red-50 p-3.5 text-sm font-semibold text-red-800 border-2 border-red-500/40">
+        <div className="rounded-md bg-red-50 p-3.5 text-sm font-semibold text-red-600 border-2 border-red-500/40">
           {error}
         </div>
       )}

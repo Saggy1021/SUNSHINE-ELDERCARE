@@ -253,7 +253,7 @@ export function CaregiverNetwork() {
 
             return (
               <Reveal className="lg:col-span-7 h-full">
-                <div className="group relative overflow-hidden rounded-md border-2 border-primary bg-card p-1 shadow-[8px_8px_0_#162850] transition-all">
+                <div className="group relative overflow-hidden rounded-md border-2 border-primary bg-card p-1 shadow-[8px_8px_0_#162850] transition-all card-roll-in">
                   {!isFlipped ? (
                     <div className="relative aspect-[16/11] sm:aspect-[16/10] w-full overflow-hidden rounded-xs bg-muted">
                       <img
@@ -383,7 +383,7 @@ export function CaregiverNetwork() {
                   <Reveal key={card.id} delay={index * 80}>
                     <div
                       onClick={() => setActiveCardId(card.id)}
-                      className="group cursor-pointer rounded-sm border-2 border-primary/20 bg-card p-4 shadow-xs transition-all hover:border-primary hover:shadow-[4px_4px_0_#162850] hover:translate-x-1"
+                      className="group cursor-pointer rounded-sm border-2 border-primary/20 bg-card p-4 shadow-xs transition-all hover:border-primary hover:shadow-[4px_4px_0_#162850] hover:translate-x-1 card-roll-in"
                     >
                       <div className="flex gap-4 items-center">
                         <div className="relative aspect-square size-20 shrink-0 overflow-hidden rounded-xs border border-border/70 bg-muted">

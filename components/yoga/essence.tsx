@@ -53,7 +53,7 @@ export function Essence() {
                   Target Response Time
                 </p>
                 <div className="flex items-baseline gap-2">
-                  <span className="font-display text-4xl font-bold text-primary">30</span>
+                  <span className="font-display text-4xl font-bold text-primary inline-block scroll-count-numeral">30</span>
                   <span className="font-serif text-sm text-foreground/75 font-semibold">Minutes confirmed arrival</span>
                 </div>
                 <p className="font-serif text-xs text-foreground/60 leading-relaxed border-t border-primary/10 pt-2">
@@ -65,7 +65,9 @@ export function Essence() {
 
           {/* Vertical Timeline with Giant Numerals */}
           <div className="lg:col-span-7">
-            <div className="relative border-l-2 border-gold/60 pl-8 sm:pl-12 space-y-12 ml-4 sm:ml-6">
+            <div className="relative pl-8 sm:pl-12 space-y-12 ml-4 sm:ml-6">
+              {/* Native Scroll-Drawn Approach Line with Static Fallback */}
+              <div className="absolute left-0 top-0 bottom-0 w-[2px] bg-gold/60 origin-top approach-timeline-line" />
               {approachSteps.map((item, index) => (
                 <Reveal
                   key={item.step}

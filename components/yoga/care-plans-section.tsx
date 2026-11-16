@@ -47,7 +47,7 @@ export async function CarePlansSection() {
             return (
               <Reveal key={plan.slug} delay={i * 110} className="flex">
                 <article
-                  className={`group relative flex w-full flex-col overflow-hidden rounded-sm border-2 bg-card transition-all duration-300 ${
+                  className={`group relative flex w-full flex-col overflow-hidden rounded-sm border-2 bg-card transition-all duration-300 card-roll-in ${
                     isFeatured
                       ? 'border-primary shadow-[8px_8px_0_#162850] -translate-y-2'
                       : 'border-primary/40 shadow-[4px_4px_0_#162850] hover:border-primary hover:shadow-[6px_6px_0_#162850] hover:-translate-y-1'
@@ -66,8 +66,9 @@ export async function CarePlansSection() {
                       src={image}
                       alt={`${plan.name} care plan`}
                       fill
+                      priority={i === 0}
                       sizes="(max-width: 768px) 100vw, 380px"
-                      className="object-cover object-center transition-transform duration-700 group-hover:scale-105"
+                      className="object-cover object-center transition-transform duration-700 group-hover:scale-105 membership-card-image"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-primary/95 via-primary/30 to-transparent" />
                     

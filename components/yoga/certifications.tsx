@@ -35,9 +35,11 @@ export function Certifications() {
         <div className="animate-marquee gap-8 items-center py-2">
           {[...badges, ...badges].map((b, idx) => {
             const Icon = b.icon
+            const isDuplicate = idx >= badges.length
             return (
               <div
                 key={`${b.code}-${idx}`}
+                aria-hidden={isDuplicate ? 'true' : undefined}
                 className="flex items-center gap-5 px-6 py-3.5 glass-dark border border-white/20 rounded-md min-w-[340px] sm:min-w-[420px] transition-transform hover:scale-[1.02]"
               >
                 <div className="flex flex-col items-baseline shrink-0">

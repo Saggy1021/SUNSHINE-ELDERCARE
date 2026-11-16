@@ -21,33 +21,22 @@ export function Reveal({
     const el = ref.current
     if (!el) return
 
-    let fallbackTimeout: NodeJS.Timeout
-
     const observer = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
           if (entry.isIntersecting || entry.boundingClientRect.top < window.innerHeight) {
             setVisible(true)
             observer.unobserve(entry.target)
-            clearTimeout(fallbackTimeout)
           }
         })
       },
-      { threshold: 0.15, rootMargin: '0px 0px -8% 0px' },
+      { threshold: 0.1, rootMargin: '0px 0px 50px 0px' },
     )
     
     observer.observe(el)
 
-    // Fallback: If 600ms passes and it hasn't triggered, force it to be visible.
-    // This is a defensive mechanism against Next.js cache restoration skipping the observer cycle.
-    fallbackTimeout = setTimeout(() => {
-      setVisible(true)
-      if (el) observer.unobserve(el)
-    }, 600)
-
     return () => {
       observer.disconnect()
-      clearTimeout(fallbackTimeout)
     }
   }, [])
 

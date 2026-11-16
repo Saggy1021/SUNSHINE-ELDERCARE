@@ -88,7 +88,7 @@ export function ArmyTeam() {
 
               {/* Giant Colliding Numeral (Toggl / 10011 style) overlapping the bottom-right outside corner */}
               <div className="absolute -bottom-8 -right-6 sm:-bottom-12 sm:-right-8 z-30 select-none pointer-events-none">
-                <span className="font-display font-extrabold text-7xl sm:text-9xl text-primary drop-shadow-[4px_4px_0_#B08A4A] tracking-tighter opacity-95">
+                <span className="font-display font-extrabold text-7xl sm:text-9xl text-primary drop-shadow-[4px_4px_0_#B08A4A] tracking-tighter opacity-95 inline-block scroll-count-numeral">
                   12+
                 </span>
                 <span className="block text-right font-mono text-[10px] sm:text-xs uppercase tracking-widest text-primary font-bold -mt-2 sm:-mt-4">

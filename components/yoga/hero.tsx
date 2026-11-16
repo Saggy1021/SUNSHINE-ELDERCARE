@@ -14,14 +14,14 @@ export function Hero() {
       {/* Sunrise Layer Composition */}
       <div className="absolute inset-0 scale-105 pointer-events-none">
         {/* ================= LAYER 1: BACKGROUND MOUNTAIN ================= */}
-        <div className="absolute inset-0 z-0">
+        <div className="absolute inset-0 z-0 hero-layer-bg">
           <div className="absolute inset-0 bg-[url('/images/bright-sunrise.jpg')] bg-cover bg-[center_30%]" />
           {/* Sky transition */}
           <div className="absolute inset-0 bg-gradient-to-b from-[#E6EEF5]/40 via-white/10 to-transparent pointer-events-none" />
         </div>
 
         {/* ================= LAYER 2 & 3: RISING SUNRISE GROUP ================= */}
-        <div className="absolute inset-0 z-20 flex items-center justify-end pointer-events-none mt-[15vh] pr-[5%] lg:pr-[10%]">
+        <div className="absolute inset-0 z-20 flex items-center justify-end pointer-events-none mt-[15vh] pr-[5%] lg:pr-[10%] hero-layer-sun">
           <div className="relative flex items-center justify-center h-[350px] w-[350px] sm:h-[450px] sm:w-[450px] lg:h-[550px] lg:w-[550px] animate-sunrise-logo">
             
             {/* 2. Rays (Behind Emblem) */}
@@ -47,7 +47,7 @@ export function Hero() {
         </div>
 
         {/* ================= LAYER 4: NATURAL FOREGROUND MOUNTAIN OCCLUSION ================= */}
-        <div className="absolute inset-0 z-30 pointer-events-none">
+        <div className="absolute inset-0 z-30 pointer-events-none hero-layer-fg">
           <div className="absolute inset-0 bg-[url('/images/bright-sunrise-foreground.png')] bg-cover bg-[center_30%]" />
         </div>
 

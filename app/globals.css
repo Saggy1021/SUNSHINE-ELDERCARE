@@ -489,3 +489,240 @@
   box-shadow: 4px 4px 0 #162850;
   border-radius: 0.375rem;
 }
+
+/* =========================================================================
+   LUXURY GLASSMORPHISM & BRUTAL UTILITIES FOR PORTALS & PAGES
+   ========================================================================= */
+
+.glass-card-luxury {
+  background: rgba(255, 255, 255, 0.20);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.40);
+  box-shadow: 0 10px 40px rgba(20, 43, 58, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.glass-card-dark {
+  background: rgba(15, 35, 71, 0.55);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 16px 40px -10px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.20);
+}
+
+/* Brutal half: Solid opaque surfaces with 2px borders and hard offset shadows */
+.glass-button-gold,
+.btn-brutal-gold {
+  background: #B08A4A;
+  color: #FAF9F5;
+  border: 2px solid #967236;
+  box-shadow: 3px 3px 0 #162850;
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.glass-button-gold:hover,
+.btn-brutal-gold:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 #162850;
+}
+
+.glass-button-gold:active,
+.btn-brutal-gold:active {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 #162850;
+}
+
+.glass-button-primary,
+.btn-brutal-primary {
+  background: #162850;
+  color: #FFFFFF;
+  border: 2px solid #0F2347;
+  box-shadow: 3px 3px 0 #0B172B;
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.glass-button-primary:hover,
+.btn-brutal-primary:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 #0B172B;
+}
+
+.glass-button-primary:active,
+.btn-brutal-primary:active {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 #0B172B;
+}
+
+/* Local scrim utility for high contrast text on glass */
+.text-scrim-dark {
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8), 0 2px 8px rgba(11, 23, 43, 0.6);
+}
+
+/* =========================================================================
+   SCROLL-DRIVEN MOTION UTILITIES (Native @supports (animation-timeline: view()))
+   ========================================================================= */
+
+@supports (animation-timeline: view()) {
+  /* 1. Scroll-linked hero layer movement with clearly different speeds */
+  .hero-layer-bg {
+    animation: hero-bg-scroll linear both;
+    animation-timeline: view();
+    animation-range: exit 0% exit 100%;
+  }
+  @keyframes hero-bg-scroll {
+    to {
+      transform: translateY(12%);
+    }
+  }
+
+  .hero-layer-sun {
+    animation: hero-sun-scroll linear both;
+    animation-timeline: view();
+    animation-range: exit 0% exit 100%;
+  }
+  @keyframes hero-sun-scroll {
+    to {
+      transform: translateY(-18%);
+    }
+  }
+
+  .hero-layer-fg {
+    animation: hero-fg-scroll linear both;
+    animation-timeline: view();
+    animation-range: exit 0% exit 100%;
+  }
+  @keyframes hero-fg-scroll {
+    to {
+      transform: translateY(6%);
+    }
+  }
+
+  /* 2. Count-up / scale-in for 12+ and 30 watermarks */
+  .scroll-count-numeral {
+    animation: numeral-view-reveal ease-out both;
+    animation-timeline: view();
+    animation-range: entry 10% cover 35%;
+  }
+  @keyframes numeral-view-reveal {
+    from {
+      opacity: 0.15;
+      transform: scale(0.92) translateY(10px);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1) translateY(0);
+    }
+  }
+
+  /* 3. Scroll-drawn approach timeline line */
+  .approach-timeline-line {
+    transform-origin: top;
+    animation: approach-line-draw linear both;
+    animation-timeline: view();
+    animation-range: entry 10% cover 65%;
+  }
+  @keyframes approach-line-draw {
+    from {
+      transform: scaleY(0);
+    }
+    to {
+      transform: scaleY(1);
+    }
+  }
+
+  /* 4. Vertical scroll pan through membership card imagery (through most of height) */
+  .membership-card-image {
+    animation: membership-img-pan linear both;
+    animation-timeline: view();
+    animation-range: entry 0% exit 100%;
+  }
+  @keyframes membership-img-pan {
+    from {
+      transform: translateY(-25%) scale(1.08);
+    }
+    to {
+      transform: translateY(25%) scale(1.08);
+    }
+  }
+
+  /* 5. Card roll-in with 3-4deg rotation and 48px slide */
+  .card-roll-in {
+    animation: card-roll-enter cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation-timeline: view();
+    animation-range: entry 5% cover 30%;
+  }
+  @keyframes card-roll-enter {
+    from {
+      opacity: 0.25;
+      transform: translateY(48px) rotate(-3.5deg);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) rotate(0deg);
+    }
+  }
+
+  /* 6. Headings clip-reveal */
+  .heading-clip-reveal {
+    animation: heading-clip-enter cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation-timeline: view();
+    animation-range: entry 10% cover 35%;
+  }
+  @keyframes heading-clip-enter {
+    from {
+      clip-path: inset(100% 0 0 0);
+      transform: translateY(20px);
+    }
+    to {
+      clip-path: inset(0 0 0 0);
+      transform: translateY(0);
+    }
+  }
+}
+
+/* Mobile amplitude caps */
+@media (max-width: 767px) {
+  @supports (animation-timeline: view()) {
+    .card-roll-in {
+      animation-name: card-roll-enter-mobile;
+    }
+    @keyframes card-roll-enter-mobile {
+      from {
+        opacity: 0.4;
+        transform: translateY(16px) rotate(-1deg);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) rotate(0deg);
+      }
+    }
+
+    .membership-card-image {
+      animation-name: membership-img-pan-mobile;
+    }
+    @keyframes membership-img-pan-mobile {
+      from {
+        transform: translateY(-8%) scale(1.03);
+      }
+      to {
+        transform: translateY(8%) scale(1.03);
+      }
+    }
+  }
+}
+
+/* Strict prefers-reduced-motion fallback */
+@media (prefers-reduced-motion: reduce) {
+  .hero-layer-bg,
+  .hero-layer-sun,
+  .hero-layer-fg,
+  .scroll-count-numeral,
+  .approach-timeline-line,
+  .membership-card-image,
+  .card-roll-in,
+  .heading-clip-reveal {
+    animation: none !important;
+    transform: none !important;
+    clip-path: none !important;
+  }
+}
