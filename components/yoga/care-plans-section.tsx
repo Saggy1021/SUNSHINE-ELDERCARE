@@ -1,9 +1,155 @@
 import Image from 'next/image'
 import { Reveal } from '@/components/yoga/reveal'
 import { Eyebrow } from '@/components/yoga/ornaments'
-import { carePricingService } from '@/lib/services/care-plans'
+import { carePricingService, type CarePlanCatalogEntry } from '@/lib/services/care-plans'
 import Link from 'next/link'
 import { ArrowRight, Check } from 'lucide-react'
+
+// Authoritative fallback care plan catalog for offline/disconnected resilience
+export const FALLBACK_CATALOG: CarePlanCatalogEntry[] = [
+  {
+    id: 'shield-shine',
+    slug: 'shield-shine',
+    name: 'Shield Shine',
+    sortOrder: 1,
+    variants: [
+      {
+        id: 'shield-shine-single',
+        variantType: 'SINGLE',
+        monthlyBasePrice: 4800,
+        monthlyGst: 864,
+        monthlyTotal: 5664,
+        durations: [
+          { months: 1, documentedTotal: 5664, hasDiscount: false, discountNote: null },
+          { months: 3, documentedTotal: 16992, hasDiscount: false, discountNote: null },
+          { months: 6, documentedTotal: 33984, hasDiscount: false, discountNote: null },
+          { months: 12, documentedTotal: 62870, hasDiscount: true, discountNote: 'After 7.5% discount' },
+        ],
+        services: [
+          { serviceName: 'Comprehensive Care Service', serviceNote: null, sortOrder: 1 },
+          { serviceName: '24/7 Emergency Assistant', serviceNote: null, sortOrder: 2 },
+          { serviceName: 'Daily Wellness Calls', serviceNote: null, sortOrder: 3 },
+          { serviceName: 'Monthly Senior Staff Visit', serviceNote: null, sortOrder: 4 },
+          { serviceName: '4 x Out door visit per months (Total 10 Hrs/Month)', serviceNote: null, sortOrder: 5 },
+        ],
+      },
+      {
+        id: 'shield-shine-couple',
+        variantType: 'COUPLE',
+        monthlyBasePrice: 6000,
+        monthlyGst: 1080,
+        monthlyTotal: 7080,
+        durations: [
+          { months: 1, documentedTotal: 7080, hasDiscount: false, discountNote: null },
+          { months: 3, documentedTotal: 21240, hasDiscount: false, discountNote: null },
+          { months: 6, documentedTotal: 42480, hasDiscount: false, discountNote: null },
+          { months: 12, documentedTotal: 78588, hasDiscount: true, discountNote: 'After 7.5% discount' },
+        ],
+        services: [
+          { serviceName: 'Comprehensive Care Service', serviceNote: null, sortOrder: 1 },
+          { serviceName: '24/7 Emergency Assistant', serviceNote: null, sortOrder: 2 },
+          { serviceName: 'Daily Wellness Calls', serviceNote: null, sortOrder: 3 },
+          { serviceName: 'Monthly Senior Staff Visit', serviceNote: null, sortOrder: 4 },
+          { serviceName: '4 x Out door visit per months (Total 10 Hrs/Month)', serviceNote: null, sortOrder: 5 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'semi-shield-shine',
+    slug: 'semi-shield-shine',
+    name: 'Semi Shield Shine',
+    sortOrder: 2,
+    variants: [
+      {
+        id: 'semi-shield-shine-single',
+        variantType: 'SINGLE',
+        monthlyBasePrice: 4500,
+        monthlyGst: 810,
+        monthlyTotal: 5310,
+        durations: [
+          { months: 1, documentedTotal: 5310, hasDiscount: false, discountNote: null },
+          { months: 3, documentedTotal: 15930, hasDiscount: false, discountNote: null },
+          { months: 6, documentedTotal: 31860, hasDiscount: false, discountNote: null },
+          { months: 12, documentedTotal: 58941, hasDiscount: true, discountNote: 'After 7.5% discount' },
+        ],
+        services: [
+          { serviceName: 'Comprehensive Care Service', serviceNote: null, sortOrder: 1 },
+          { serviceName: '24/7 Emergency Assistant', serviceNote: null, sortOrder: 2 },
+          { serviceName: 'Daily Wellness Calls', serviceNote: null, sortOrder: 3 },
+          { serviceName: 'Monthly Senior Staff Visit', serviceNote: null, sortOrder: 4 },
+          { serviceName: '2 x Out door visit per months (Total 5 Hrs/Month)', serviceNote: null, sortOrder: 5 },
+        ],
+      },
+      {
+        id: 'semi-shield-shine-couple',
+        variantType: 'COUPLE',
+        monthlyBasePrice: 5500,
+        monthlyGst: 990,
+        monthlyTotal: 6490,
+        durations: [
+          { months: 1, documentedTotal: 6490, hasDiscount: false, discountNote: null },
+          { months: 3, documentedTotal: 19470, hasDiscount: false, discountNote: null },
+          { months: 6, documentedTotal: 38940, hasDiscount: false, discountNote: null },
+          { months: 12, documentedTotal: 72039, hasDiscount: true, discountNote: 'After 7.5% discount' },
+        ],
+        services: [
+          { serviceName: 'Comprehensive Care Service', serviceNote: null, sortOrder: 1 },
+          { serviceName: '24/7 Emergency Assistant', serviceNote: null, sortOrder: 2 },
+          { serviceName: 'Daily Wellness Calls', serviceNote: null, sortOrder: 3 },
+          { serviceName: 'Monthly Senior Staff Visit', serviceNote: null, sortOrder: 4 },
+          { serviceName: '2 x Out door visit per months (Total 5 Hrs/Month)', serviceNote: null, sortOrder: 5 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'life-line-care',
+    slug: 'life-line-care',
+    name: 'Life Line Care',
+    sortOrder: 3,
+    variants: [
+      {
+        id: 'life-line-care-single',
+        variantType: 'SINGLE',
+        monthlyBasePrice: 2300,
+        monthlyGst: 414,
+        monthlyTotal: 2714,
+        durations: [
+          { months: 1, documentedTotal: 2714, hasDiscount: false, discountNote: null },
+          { months: 3, documentedTotal: 8142, hasDiscount: false, discountNote: null },
+          { months: 6, documentedTotal: 16284, hasDiscount: false, discountNote: null },
+          { months: 12, documentedTotal: 30940, hasDiscount: true, discountNote: 'After 5% discount' },
+        ],
+        services: [
+          { serviceName: 'Comprehensive Care Service', serviceNote: null, sortOrder: 1 },
+          { serviceName: '24/7 Emergency Assistant', serviceNote: null, sortOrder: 2 },
+          { serviceName: 'Daily Wellness Calls', serviceNote: null, sortOrder: 3 },
+          { serviceName: 'Monthly Senior Staff Visit', serviceNote: null, sortOrder: 4 },
+        ],
+      },
+      {
+        id: 'life-line-care-couple',
+        variantType: 'COUPLE',
+        monthlyBasePrice: 3200,
+        monthlyGst: 576,
+        monthlyTotal: 3776,
+        durations: [
+          { months: 1, documentedTotal: 3776, hasDiscount: false, discountNote: null },
+          { months: 3, documentedTotal: 11328, hasDiscount: false, discountNote: null },
+          { months: 6, documentedTotal: 22656, hasDiscount: false, discountNote: null },
+          { months: 12, documentedTotal: 43046, hasDiscount: true, discountNote: 'After 5% discount' },
+        ],
+        services: [
+          { serviceName: 'Comprehensive Care Service', serviceNote: null, sortOrder: 1 },
+          { serviceName: '24/7 Emergency Assistant', serviceNote: null, sortOrder: 2 },
+          { serviceName: 'Daily Wellness Calls', serviceNote: null, sortOrder: 3 },
+          { serviceName: 'Monthly Senior Staff Visit', serviceNote: null, sortOrder: 4 },
+        ],
+      },
+    ],
+  },
+]
 
 // Plan card images — maintained in order matching DB sortOrder
 export const PLAN_IMAGES: Record<string, string> = {
@@ -17,7 +163,15 @@ function formatINR(amount: number): string {
 }
 
 export async function CarePlansSection() {
-  const catalog = await carePricingService.getCatalog()
+  let catalog: CarePlanCatalogEntry[] = FALLBACK_CATALOG
+  try {
+    const dbCatalog = await carePricingService.getCatalog()
+    if (dbCatalog && dbCatalog.length > 0) {
+      catalog = dbCatalog
+    }
+  } catch {
+    catalog = FALLBACK_CATALOG
+  }
 
   return (
     <section id="plans" className="relative py-24 sm:py-32 bg-background">

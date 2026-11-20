@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation'
-import { carePricingService } from '@/lib/services/care-plans'
+import { carePricingService, type CarePlanCatalogEntry } from '@/lib/services/care-plans'
 import { PriceCalculator } from '@/components/yoga/price-calculator'
 import { Reveal } from '@/components/yoga/reveal'
 import { Eyebrow } from '@/components/yoga/ornaments'
@@ -7,7 +7,7 @@ import { CheckCircle } from 'lucide-react'
 import Link from 'next/link'
 import { auth } from '@/auth'
 import type { Metadata } from 'next'
-import { PLAN_IMAGES } from '@/components/yoga/care-plans-section'
+import { PLAN_IMAGES, FALLBACK_CATALOG } from '@/components/yoga/care-plans-section'
 
 // Force dynamic rendering — this page reads from the database on every request.
 // Do not statically generate at build time.
@@ -17,9 +17,19 @@ interface Props {
   params: Promise<{ slug: string }>
 }
 
+async function getSafeCatalog(): Promise<CarePlanCatalogEntry[]> {
+  try {
+    const catalog = await carePricingService.getCatalog()
+    if (catalog && catalog.length > 0) return catalog
+    return FALLBACK_CATALOG
+  } catch {
+    return FALLBACK_CATALOG
+  }
+}
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params
-  const catalog = await carePricingService.getCatalog()
+  const catalog = await getSafeCatalog()
   const plan = catalog.find((p) => p.slug === slug)
   if (!plan) return {}
   return {
@@ -32,7 +42,7 @@ export default async function CarePlanDetailPage({ params }: Props) {
   const { slug } = await params
   const session = await auth()
   const isAuthenticated = !!session?.user?.id
-  const catalog = await carePricingService.getCatalog()
+  const catalog = await getSafeCatalog()
   const plan = catalog.find((p) => p.slug === slug)
 
   if (!plan) notFound()

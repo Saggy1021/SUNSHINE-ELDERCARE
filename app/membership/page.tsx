@@ -8,7 +8,7 @@ import { CmsService } from '@/lib/services/cms'
 export const dynamic = 'force-dynamic'
 
 export async function generateMetadata(): Promise<Metadata> {
-  const page = await CmsService.getPageBySlug('membership');
+  const page = await CmsService.getPageBySlug('membership').catch(() => null);
   const seo = page?.seoMetadata;
   return {
     title: seo?.title || 'Membership Plans | Sunshine Eldercare',
@@ -18,7 +18,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function MembershipPage() {
-  const faqs = await CmsService.getFaqs();
+  const faqs = await CmsService.getFaqs().catch(() => []);
 
   return (
     <main className="relative overflow-x-clip min-h-screen pt-24">

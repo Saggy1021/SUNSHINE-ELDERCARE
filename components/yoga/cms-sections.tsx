@@ -13,12 +13,12 @@ function SectionLoader() {
 }
 
 export async function TestimonialsServer() {
-  const testimonials = await CmsService.getTestimonials()
+  const testimonials = await CmsService.getTestimonials().catch(() => [])
   return <Testimonials testimonials={testimonials} />
 }
 
 export async function FaqsServer() {
-  const faqs = await CmsService.getFaqs()
+  const faqs = await CmsService.getFaqs().catch(() => [])
   return <PhilosophyLibrary faqs={faqs} />
 }
 

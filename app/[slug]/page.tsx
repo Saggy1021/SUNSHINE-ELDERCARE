@@ -5,7 +5,7 @@ import { Eyebrow } from '@/components/yoga/ornaments'
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params
-  const page = await CmsService.getPageBySlug(slug, true)
+  const page = await CmsService.getPageBySlug(slug, true).catch(() => null)
   if (!page) return {}
   
   return {
@@ -16,7 +16,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 
 export default async function DynamicCmsPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params
-  const page = await CmsService.getPageBySlug(slug, true)
+  const page = await CmsService.getPageBySlug(slug, true).catch(() => null)
   
   if (!page) {
     notFound()

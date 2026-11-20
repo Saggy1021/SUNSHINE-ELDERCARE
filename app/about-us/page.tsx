@@ -7,7 +7,7 @@ import { CmsService } from "@/lib/services/cms"
 export const dynamic = 'force-dynamic'
 
 export async function generateMetadata(): Promise<Metadata> {
-  const page = await CmsService.getPageBySlug('about-us');
+  const page = await CmsService.getPageBySlug('about-us').catch(() => null);
   const seo = page?.seoMetadata;
   return {
     title: seo?.title || "About Us | Sunshine Eldercare",
