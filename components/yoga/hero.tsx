@@ -20,28 +20,13 @@ export function Hero() {
           <div className="absolute inset-0 bg-gradient-to-b from-[#E6EEF5]/40 via-white/10 to-transparent pointer-events-none" />
         </div>
 
-        {/* ================= LAYER 2 & 3: RISING SUNRISE GROUP ================= */}
-        <div className="absolute inset-0 z-20 flex items-center justify-end pointer-events-none mt-[15vh] pr-[5%] lg:pr-[10%] hero-layer-sun">
-          <div className="relative flex items-center justify-center h-[350px] w-[350px] sm:h-[450px] sm:w-[450px] lg:h-[550px] lg:w-[550px] animate-sunrise-logo">
-            
-            {/* 2. Rays (Behind Emblem) */}
+        {/* ================= LAYER 2: SUN RAYS (BEHIND MOUNTAIN) ================= */}
+        <div className="absolute inset-0 z-20 flex items-center justify-end pointer-events-none mt-[2vh] sm:mt-[4vh] lg:mt-[5vh] pr-[4%] lg:pr-[7%] hero-layer-sun">
+          <div className="relative flex items-center justify-center h-[340px] w-[340px] sm:h-[460px] sm:w-[460px] lg:h-[560px] lg:w-[560px] animate-sunrise-logo">
             <div className="absolute h-[1100px] w-[1100px] opacity-0 animate-[sunrise-rays_3.0s_ease-out_0.0s_both] mix-blend-screen pointer-events-none">
               <div className="absolute inset-0 sun-rays-long opacity-100" />
               <div className="absolute inset-0 sun-rays-medium opacity-100" />
               <div className="absolute inset-0 sun-rays-short opacity-100" />
-            </div>
-
-            {/* 3. Emblem with Local Atmospheric Haze */}
-            <div className="relative h-full w-full z-10">
-              <Image
-                src="/images/emblem-transparent.png"
-                alt="Sunshine Emblem"
-                aria-hidden="true"
-                fill
-                priority
-                className="object-contain"
-              />
-              <div className="absolute inset-x-0 -bottom-10 h-[40%] bg-gradient-to-t from-[#FFF0D4]/80 via-[#FFF8EB]/40 to-transparent blur-xl mix-blend-screen pointer-events-none" />
             </div>
           </div>
         </div>
@@ -49,6 +34,34 @@ export function Hero() {
         {/* ================= LAYER 4: NATURAL FOREGROUND MOUNTAIN OCCLUSION ================= */}
         <div className="absolute inset-0 z-30 pointer-events-none hero-layer-fg">
           <div className="absolute inset-0 bg-[url('/images/bright-sunrise-foreground.png')] bg-cover bg-[center_30%]" />
+        </div>
+
+        {/* ================= LAYER 4.5: RISING GLASSMORPHIC SUN WITH FULL LOGO ================= */}
+        <div className="absolute inset-0 z-[35] flex items-center justify-end pointer-events-none mt-[2vh] sm:mt-[4vh] lg:mt-[5vh] pr-[4%] lg:pr-[7%] hero-layer-sun">
+          <div className="relative flex items-center justify-center h-[340px] w-[340px] sm:h-[460px] sm:w-[460px] lg:h-[560px] lg:w-[560px] animate-sunrise-logo">
+            {/* Luxury Glassmorphic Solar Lens / Disc with Full Logo */}
+            <div className="relative flex items-center justify-center h-[92%] w-[92%] z-10 rounded-full backdrop-blur-2xl bg-gradient-to-b from-white/75 via-white/60 to-[#FFF9EE]/70 border-2 border-gold/85 ring-2 ring-white/80 shadow-[0_24px_65px_rgba(22,40,80,0.24),0_0_55px_rgba(212,175,55,0.4),inset_0_2px_5px_rgba(255,255,255,0.95)] p-6 sm:p-8 lg:p-10 overflow-hidden">
+              {/* Internal Caustic Highlight */}
+              <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/40 to-white/20 pointer-events-none" />
+              <div className="absolute -top-12 -left-12 size-36 rounded-full bg-white/55 blur-2xl pointer-events-none" />
+
+              {/* Full Brand Logo (Emblem + Insignia) */}
+              <div className="relative h-full w-full drop-shadow-[0_4px_14px_rgba(22,40,80,0.2)]">
+                <Image
+                  src="/images/sunshine-logo-vertical-hd.png"
+                  alt="Sunshine Elder Care Full Logo"
+                  aria-hidden="true"
+                  fill
+                  priority
+                  sizes="(max-width: 640px) 300px, (max-width: 1024px) 420px, 500px"
+                  className="object-contain"
+                />
+              </div>
+
+              {/* Sunrise Horizon Atmospheric Glow */}
+              <div className="absolute inset-x-0 -bottom-8 h-[35%] bg-gradient-to-t from-[#FFF0D4]/90 via-[#FFF8EB]/40 to-transparent blur-lg mix-blend-screen pointer-events-none" />
+            </div>
+          </div>
         </div>
 
         {/* ================= LAYER 5: ATMOSPHERE & PETALS ================= */}

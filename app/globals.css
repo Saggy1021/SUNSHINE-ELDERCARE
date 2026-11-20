@@ -295,19 +295,19 @@
 @keyframes sunrise-logo {
   0% { 
     opacity: 0;
-    transform: translateY(80%);
+    transform: translateY(75%);
   }
-  15% {
-    opacity: 0.3;
-    transform: translateY(60%);
+  20% {
+    opacity: 0.4;
+    transform: translateY(50%);
   }
-  80% {
+  85% {
     opacity: 1;
-    transform: translateY(25%);
+    transform: translateY(0%);
   }
   100% { 
     opacity: 1;
-    transform: translateY(20%);
+    transform: translateY(-2%);
   }
 }
 
