@@ -295,19 +295,11 @@
 @keyframes sunrise-logo {
   0% { 
     opacity: 0;
-    transform: translateY(75%);
-  }
-  20% {
-    opacity: 0.4;
-    transform: translateY(50%);
-  }
-  85% {
-    opacity: 1;
-    transform: translateY(0%);
+    transform: translateY(45px);
   }
   100% { 
     opacity: 1;
-    transform: translateY(-2%);
+    transform: translateY(0);
   }
 }
 
@@ -327,7 +319,7 @@
 
 /* Utilities for the new hero masking and animations */
 .animate-sunrise-logo {
-  animation: sunrise-logo 1.4s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both, sunrise-ambient-pulse 8s ease-in-out 1.5s infinite;
+  animation: sunrise-logo 2.2s cubic-bezier(0.16, 1, 0.3, 1) 0.2s both;
 }
 
 .sun-rays-long {

@@ -20,14 +20,35 @@ export function Hero() {
           <div className="absolute inset-0 bg-gradient-to-b from-[#E6EEF5]/40 via-white/10 to-transparent pointer-events-none" />
         </div>
 
-        {/* ================= LAYER 2: SUN RAYS (BEHIND MOUNTAIN) ================= */}
-        <div className="absolute inset-0 z-20 flex items-center justify-end pointer-events-none mt-[2vh] sm:mt-[4vh] lg:mt-[5vh] pr-[4%] lg:pr-[7%] hero-layer-sun">
-          <div className="relative flex items-center justify-center h-[340px] w-[340px] sm:h-[460px] sm:w-[460px] lg:h-[560px] lg:w-[560px] animate-sunrise-logo">
-            <div className="absolute h-[1100px] w-[1100px] opacity-0 animate-[sunrise-rays_3.0s_ease-out_0.0s_both] mix-blend-screen pointer-events-none">
-              <div className="absolute inset-0 sun-rays-long opacity-100" />
-              <div className="absolute inset-0 sun-rays-medium opacity-100" />
-              <div className="absolute inset-0 sun-rays-short opacity-100" />
+        {/* ================= LAYER 2 & 3: NATURAL RISING SUN & SOLAR GLOW ================= */}
+        <div className="absolute inset-0 z-20 flex items-center justify-end pointer-events-none mt-[4vh] sm:mt-[6vh] lg:mt-[8vh] pr-[5%] lg:pr-[10%] hero-layer-sun">
+          <div className="relative flex flex-col items-center justify-center animate-sunrise-logo">
+
+            {/* 1. Natural Radiant Sun Rays */}
+            <div className="absolute -top-[12%] h-[850px] w-[850px] sm:h-[1050px] sm:w-[1050px] lg:h-[1200px] lg:w-[1200px] opacity-0 animate-[sunrise-rays_2.5s_cubic-bezier(0.16,1,0.3,1)_0.1s_both] mix-blend-screen pointer-events-none">
+              <div className="absolute inset-0 sun-rays-long opacity-90" />
+              <div className="absolute inset-0 sun-rays-medium opacity-90" />
+              <div className="absolute inset-0 sun-rays-short opacity-90" />
             </div>
+
+            {/* 2. Soft Natural Solar Corona Glow (No harsh cutout borders) */}
+            <div className="absolute top-[5%] size-[300px] sm:size-[400px] lg:size-[460px] rounded-full bg-[radial-gradient(circle_at_center,rgba(255,238,185,0.5)_0%,rgba(255,220,140,0.22)_40%,transparent_70%)] blur-2xl pointer-events-none" />
+
+            {/* 3. Studio-Quality Anti-Aliased Sun Emblem */}
+            <div className="relative size-[270px] sm:size-[370px] lg:size-[430px] drop-shadow-[0_4px_24px_rgba(22,40,80,0.18)]">
+              <Image
+                src="/images/emblem-transparent.png"
+                alt="Sunshine Eldercare Sun Emblem"
+                aria-hidden="true"
+                fill
+                priority
+                sizes="(max-width: 640px) 270px, (max-width: 1024px) 370px, 430px"
+                className="object-contain"
+              />
+            </div>
+
+            {/* Atmospheric Sunrise Horizon Mist Blend */}
+            <div className="absolute inset-x-0 bottom-6 h-28 bg-gradient-to-t from-[#FFF0D4]/70 via-[#FFF8EB]/25 to-transparent blur-lg mix-blend-screen pointer-events-none" />
           </div>
         </div>
 
@@ -36,30 +57,25 @@ export function Hero() {
           <div className="absolute inset-0 bg-[url('/images/bright-sunrise-foreground.png')] bg-cover bg-[center_30%]" />
         </div>
 
-        {/* ================= LAYER 4.5: RISING GLASSMORPHIC SUN WITH FULL LOGO ================= */}
-        <div className="absolute inset-0 z-[35] flex items-center justify-end pointer-events-none mt-[2vh] sm:mt-[4vh] lg:mt-[5vh] pr-[4%] lg:pr-[7%] hero-layer-sun">
-          <div className="relative flex items-center justify-center h-[340px] w-[340px] sm:h-[460px] sm:w-[460px] lg:h-[560px] lg:w-[560px] animate-sunrise-logo">
-            {/* Luxury Glassmorphic Solar Lens / Disc with Full Logo */}
-            <div className="relative flex items-center justify-center h-[92%] w-[92%] z-10 rounded-full backdrop-blur-2xl bg-gradient-to-b from-white/75 via-white/60 to-[#FFF9EE]/70 border-2 border-gold/85 ring-2 ring-white/80 shadow-[0_24px_65px_rgba(22,40,80,0.24),0_0_55px_rgba(212,175,55,0.4),inset_0_2px_5px_rgba(255,255,255,0.95)] p-6 sm:p-8 lg:p-10 overflow-hidden">
-              {/* Internal Caustic Highlight */}
-              <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/40 to-white/20 pointer-events-none" />
-              <div className="absolute -top-12 -left-12 size-36 rounded-full bg-white/55 blur-2xl pointer-events-none" />
-
-              {/* Full Brand Logo (Emblem + Insignia) */}
-              <div className="relative h-full w-full drop-shadow-[0_4px_14px_rgba(22,40,80,0.2)]">
-                <Image
-                  src="/images/sunshine-logo-vertical-hd.png"
-                  alt="Sunshine Elder Care Full Logo"
-                  aria-hidden="true"
-                  fill
-                  priority
-                  sizes="(max-width: 640px) 300px, (max-width: 1024px) 420px, 500px"
-                  className="object-contain"
-                />
+        {/* ================= LAYER 5: FLOATING LUXURY GLASSMORPHIC BRAND SEAL ================= */}
+        <div className="absolute inset-0 z-[35] flex items-center justify-end pointer-events-none mt-[4vh] sm:mt-[6vh] lg:mt-[8vh] pr-[5%] lg:pr-[10%] hero-layer-sun">
+          <div className="relative flex flex-col items-center justify-center animate-sunrise-logo">
+            <div className="size-[270px] sm:size-[370px] lg:size-[430px] invisible" />
+            <div className="-mt-8 sm:-mt-10 pointer-events-auto">
+              <div className="glass-dark border border-gold/60 shadow-[0_14px_36px_rgba(15,29,56,0.38),0_0_24px_rgba(212,175,55,0.22)] px-6 sm:px-8 py-3 rounded-full backdrop-blur-xl flex items-center justify-center gap-3 transition-transform hover:scale-105">
+                <div className="flex items-center gap-2">
+                  <span className="font-display text-xs sm:text-sm font-bold tracking-[0.22em] text-ivory uppercase">
+                    Sunshine
+                  </span>
+                  <span className="font-display text-xs sm:text-sm font-bold tracking-[0.25em] text-gold uppercase">
+                    Elder Care
+                  </span>
+                </div>
+                <span className="h-3.5 w-px bg-gold/50 mx-0.5" />
+                <span className="font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.2em] text-ivory/80">
+                  Est. 1998
+                </span>
               </div>
-
-              {/* Sunrise Horizon Atmospheric Glow */}
-              <div className="absolute inset-x-0 -bottom-8 h-[35%] bg-gradient-to-t from-[#FFF0D4]/90 via-[#FFF8EB]/40 to-transparent blur-lg mix-blend-screen pointer-events-none" />
             </div>
           </div>
         </div>
