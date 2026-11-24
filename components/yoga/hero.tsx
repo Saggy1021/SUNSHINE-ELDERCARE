@@ -62,18 +62,16 @@ export function Hero() {
           <div className="relative flex flex-col items-center justify-center animate-sunrise-logo">
             <div className="size-[270px] sm:size-[370px] lg:size-[430px] invisible" />
             <div className="-mt-8 sm:-mt-10 pointer-events-auto">
-              <div className="glass-dark border border-gold/60 shadow-[0_14px_36px_rgba(15,29,56,0.38),0_0_24px_rgba(212,175,55,0.22)] px-6 sm:px-8 py-3 rounded-full backdrop-blur-xl flex items-center justify-center gap-3 transition-transform hover:scale-105">
-                <div className="flex items-center gap-2">
-                  <span className="font-display text-xs sm:text-sm font-bold tracking-[0.22em] text-ivory uppercase">
-                    Sunshine
-                  </span>
-                  <span className="font-display text-xs sm:text-sm font-bold tracking-[0.25em] text-gold uppercase">
-                    Elder Care
-                  </span>
-                </div>
-                <span className="h-3.5 w-px bg-gold/50 mx-0.5" />
-                <span className="font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.2em] text-ivory/80">
-                  Est. 1998
+              <div className="glass-dark border border-gold/60 shadow-[0_14px_36px_rgba(15,29,56,0.38),0_0_24px_rgba(212,175,55,0.22)] px-6 sm:px-8 py-3 rounded-full backdrop-blur-xl flex items-center justify-center gap-2.5 transition-transform hover:scale-105">
+                <span className="font-display text-xs sm:text-sm font-bold tracking-[0.22em] text-ivory uppercase">
+                  Sunshine
+                </span>
+                <span className="font-display text-xs sm:text-sm font-bold tracking-[0.25em] text-gold uppercase">
+                  Elder Care
+                </span>
+                <span className="h-3.5 w-px bg-gold/50 mx-1" />
+                <span className="font-serif italic text-xs sm:text-sm text-ivory/90 font-normal">
+                  Compassion & Dignity
                 </span>
               </div>
             </div>
