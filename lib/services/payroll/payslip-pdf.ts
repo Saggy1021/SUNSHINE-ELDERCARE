@@ -322,7 +322,7 @@ export async function generatePayslipPdfBuffer(snapshot: PayslipSnapshot): Promi
 
   const attCells: Array<[string, string]> = [
     ["Calendar Days", String(snapshot.attendance.calendarDays)],
-    ["Days Present", String(snapshot.attendance.presentDays)],
+    ["Days Present", String((snapshot.attendance.presentDays || 0) + (snapshot.attendance.preTrackingDays || 0))],
     ["Paid Weekly Offs", String(snapshot.attendance.weeklyOffDays)],
     ["Paid Holidays", String(snapshot.attendance.holidayDays)],
     ["Paid Leave", String(snapshot.attendance.paidLeaveDays)],

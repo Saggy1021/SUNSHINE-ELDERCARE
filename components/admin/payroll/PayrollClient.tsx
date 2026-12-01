@@ -1,24 +1,23 @@
 "use client";
 
 import React, { useState } from "react";
-import { Banknote, BarChart3, Calculator, FileText, LayoutDashboard, Users } from "lucide-react";
+import { Briefcase, Calculator, FileText, Users } from "lucide-react";
 import {
   getPayrollBootstrapAction,
   getPayrollPeriodDetailsAction,
 } from "@/app/actions/payroll";
-import { PayrollOverviewTab } from "./PayrollOverviewTab";
+import { DesignationSalaryTab } from "./DesignationSalaryTab";
 import { SalarySetupTab } from "./SalarySetupTab";
 import { PayrollPrepareTab } from "./PayrollPrepareTab";
-import { PayslipsTab } from "./PayslipsTab";
-import { SalaryPaymentsTab } from "./SalaryPaymentsTab";
-import { PayrollReportsTab } from "./PayrollReportsTab";
+import { PayslipsPaymentsTab } from "./PayslipsPaymentsTab";
 
-type PayrollTabKey = "overview" | "salaries" | "prepare" | "payslips" | "payments" | "reports";
+type PayrollTabKey = "designation" | "salaries" | "prepare" | "payslips_payments";
 
 interface PayrollClientProps {
   initialData: {
     policy: any;
     holidays: any[];
+    designationSalaries: any[];
     employees: any[];
     periods: any[];
     reports: any;
@@ -33,13 +32,15 @@ interface PayrollClientProps {
     canEmail: boolean;
     canRecordPayment: boolean;
     canViewReports: boolean;
+    canEditEmployee: boolean;
   };
 }
 
 export function PayrollClient({ initialData, permissions }: PayrollClientProps) {
-  const [activeTab, setActiveTab] = useState<PayrollTabKey>("overview");
+  const [activeTab, setActiveTab] = useState<PayrollTabKey>("designation");
   const [policy, setPolicy] = useState(initialData.policy);
   const [holidays, setHolidays] = useState(initialData.holidays);
+  const [designationSalaries, setDesignationSalaries] = useState(initialData.designationSalaries);
   const [employees, setEmployees] = useState(initialData.employees);
   const [periods, setPeriods] = useState(initialData.periods);
   const [reports, setReports] = useState(initialData.reports);
@@ -50,6 +51,7 @@ export function PayrollClient({ initialData, permissions }: PayrollClientProps) 
     if (boot.success) {
       setPolicy(boot.data.policy);
       setHolidays(boot.data.holidays);
+      setDesignationSalaries(boot.data.designationSalaries);
       setEmployees(boot.data.employees);
       setPeriods(boot.data.periods);
       setReports(boot.data.reports);
@@ -59,33 +61,36 @@ export function PayrollClient({ initialData, permissions }: PayrollClientProps) 
         const detail = await getPayrollPeriodDetailsAction(targetId);
         if (detail.success) {
           setSelectedPeriod(detail.period);
+        } else {
+          setSelectedPeriod(null);
         }
+      } else {
+        setSelectedPeriod(null);
       }
     }
   };
 
-  const handleSelectPeriod = async (periodId: string, jumpToPrepare = false) => {
+  const handleSelectPeriod = async (periodId: string) => {
     const detail = await getPayrollPeriodDetailsAction(periodId);
     if (detail.success) {
       setSelectedPeriod(detail.period);
-      if (jumpToPrepare) setActiveTab("prepare");
     }
   };
 
   const tabs: Array<{ key: PayrollTabKey; label: string; icon: React.ReactNode }> = [
-    { key: "overview", label: "Overview & Policy", icon: <LayoutDashboard className="h-4 w-4" /> },
+    { key: "designation", label: "Designation Salary", icon: <Briefcase className="h-4 w-4" /> },
     { key: "salaries", label: "Salary Setup", icon: <Users className="h-4 w-4" /> },
     { key: "prepare", label: "Prepare & Approve", icon: <Calculator className="h-4 w-4" /> },
-    { key: "payslips", label: "Payslips & Emails", icon: <FileText className="h-4 w-4" /> },
-    { key: "payments", label: "Salary Payments", icon: <Banknote className="h-4 w-4" /> },
-    ...(permissions.canViewReports || permissions.isOwner
-      ? [{ key: "reports" as PayrollTabKey, label: "Reports & Logs", icon: <BarChart3 className="h-4 w-4" /> }]
-      : []),
+    {
+      key: "payslips_payments",
+      label: "Payslips, Emails & Salary Payments",
+      icon: <FileText className="h-4 w-4" />,
+    },
   ];
 
   return (
     <div className="space-y-6">
-      {/* Sub-navigation Tabs */}
+      {/* Four Main Navigation Sections */}
       <div className="border-b border-slate-200 overflow-x-auto">
         <nav className="flex gap-1 min-w-max">
           {tabs.map((tab) => {
@@ -109,23 +114,22 @@ export function PayrollClient({ initialData, permissions }: PayrollClientProps) 
         </nav>
       </div>
 
-      {activeTab === "overview" && (
-        <PayrollOverviewTab
-          policy={policy}
-          holidays={holidays}
-          employees={employees}
-          periods={periods}
+      {activeTab === "designation" && (
+        <DesignationSalaryTab
+          designationSalaries={designationSalaries}
           canConfigureSalary={permissions.canConfigureSalary || permissions.isOwner}
           onRefresh={() => handleRefreshAll()}
-          onSelectPeriod={(id) => handleSelectPeriod(id, true)}
-          onGoToTab={(tab) => setActiveTab(tab)}
         />
       )}
 
       {activeTab === "salaries" && (
         <SalarySetupTab
           employees={employees}
+          designationSalaries={designationSalaries}
+          policy={policy}
+          holidays={holidays}
           canConfigureSalary={permissions.canConfigureSalary || permissions.isOwner}
+          canEditEmployee={permissions.canEditEmployee || permissions.isOwner}
           onRefresh={() => handleRefreshAll()}
         />
       )}
@@ -134,33 +138,26 @@ export function PayrollClient({ initialData, permissions }: PayrollClientProps) 
         <PayrollPrepareTab
           periods={periods}
           selectedPeriod={selectedPeriod}
+          policy={policy}
           canPrepare={permissions.canPrepare || permissions.isOwner}
           canApprove={permissions.canApprove || permissions.isOwner}
-          onSelectPeriod={(id) => handleSelectPeriod(id, false)}
+          onSelectPeriod={handleSelectPeriod}
           onRefresh={handleRefreshAll}
-          onGoToPayslips={() => setActiveTab("payslips")}
+          onGoToPayslips={() => setActiveTab("payslips_payments")}
         />
       )}
 
-      {activeTab === "payslips" && (
-        <PayslipsTab
+      {activeTab === "payslips_payments" && (
+        <PayslipsPaymentsTab
+          periods={periods}
           selectedPeriod={selectedPeriod}
+          reports={reports}
           canGeneratePayslip={permissions.canGeneratePayslip || permissions.isOwner}
           canEmail={permissions.canEmail || permissions.isOwner}
-          onRefresh={handleRefreshAll}
-        />
-      )}
-
-      {activeTab === "payments" && (
-        <SalaryPaymentsTab
-          selectedPeriod={selectedPeriod}
           canRecordPayment={permissions.canRecordPayment || permissions.isOwner}
+          onSelectPeriod={handleSelectPeriod}
           onRefresh={handleRefreshAll}
         />
-      )}
-
-      {activeTab === "reports" && (
-        <PayrollReportsTab reports={reports} employees={employees} />
       )}
     </div>
   );

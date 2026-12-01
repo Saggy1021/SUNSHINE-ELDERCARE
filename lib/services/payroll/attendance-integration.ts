@@ -14,9 +14,11 @@ export interface MonthlyPeriodBounds {
 
 export interface EmployeeMonthlyAttendanceDetail extends AttendanceSummaryInput {
   employeeId: string;
+  preTrackingDays: number;
   holidayDateKeys: string[];
   weeklyOffDateKeys: string[];
   presentDateKeys: string[];
+  preTrackingDateKeys: string[];
   paidLeaveDateKeys: string[];
   unpaidLeaveDateKeys: string[];
   pendingLeaveDateKeys: string[];
@@ -143,6 +145,7 @@ export async function aggregateMonthlyAttendanceForEmployees(params: {
   companyWeeklyOffDays: number[];
   employeeWeeklyOffOverrides?: Map<string, number[]>;
   existingReviewedUnapprovedMap?: Map<string, number>;
+  attendanceTrackingStartDateKey?: string | null;
   todayISTOverride?: string;
   prismaClient?: any;
 }): Promise<Map<string, EmployeeMonthlyAttendanceDetail>> {
@@ -150,6 +153,7 @@ export async function aggregateMonthlyAttendanceForEmployees(params: {
   const bounds = getMonthBoundsIST(params.year, params.month);
   const monthKeySet = new Set(bounds.dateKeys);
   const todayKeyIST = params.todayISTOverride || toISTDateKey(new Date());
+  const trackingStartKey = params.attendanceTrackingStartDateKey?.trim() || "2026-11-23";
 
   if (params.employeeIds.length === 0) {
     return new Map();
@@ -258,6 +262,7 @@ export async function aggregateMonthlyAttendanceForEmployees(params: {
     const holidayDateKeys: string[] = [];
     const weeklyOffDateKeys: string[] = [];
     const presentDateKeys: string[] = [];
+    const preTrackingDateKeys: string[] = [];
     const paidLeaveDateKeys: string[] = [];
     const unpaidLeaveDateKeys: string[] = [];
     const pendingLeaveDateKeys: string[] = [];
@@ -278,8 +283,12 @@ export async function aggregateMonthlyAttendanceForEmployees(params: {
         unpaidLeaveDateKeys.push(dateKey);
       } else if (pendingLeaveKeys.has(dateKey)) {
         pendingLeaveDateKeys.push(dateKey);
+      } else if (dateKey < trackingStartKey) {
+        // Historical Attendance Policy: dates BEFORE digital attendance tracking started
+        // must NEVER be flagged as unapproved absence or trigger LWP deductions.
+        preTrackingDateKeys.push(dateKey);
       } else if (dateKey <= todayKeyIST) {
-        // Past or current calendar day with no attendance, no approved leave, no pending leave, no weekly off/holiday
+        // Post-tracking calendar day with no attendance, leave, weekly off, or holiday
         unapprovedAbsenceDateKeys.push(dateKey);
       }
     }
@@ -296,6 +305,7 @@ export async function aggregateMonthlyAttendanceForEmployees(params: {
       employeeId,
       calendarDays: bounds.totalCalendarDays,
       presentDays: presentDateKeys.length,
+      preTrackingDays: preTrackingDateKeys.length,
       weeklyOffDays: weeklyOffDateKeys.length,
       holidayDays: holidayDateKeys.length,
       paidLeaveDays: paidLeaveDateKeys.length,
@@ -307,6 +317,7 @@ export async function aggregateMonthlyAttendanceForEmployees(params: {
       holidayDateKeys,
       weeklyOffDateKeys,
       presentDateKeys,
+      preTrackingDateKeys,
       paidLeaveDateKeys,
       unpaidLeaveDateKeys,
       pendingLeaveDateKeys,

@@ -11,7 +11,12 @@ export const metadata = {
   title: "Employee & Admin Management - Sunshine Eldercare",
 };
 
-export default async function EmployeesPage() {
+export default async function EmployeesPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ edit?: string }>;
+}) {
+  const resolvedSearchParams = searchParams ? await searchParams : {};
   const user = await requireAuth();
   const isOwner = user.email === "info.sunshineeldercare@gmail.com";
 
@@ -78,6 +83,7 @@ export default async function EmployeesPage() {
         invitationError={invitationError}
         roles={roles}
         initialEmployees={employees}
+        initialEditEmployeeId={resolvedSearchParams?.edit || null}
         permissions={{
           isOwner,
           canManageAdmins,

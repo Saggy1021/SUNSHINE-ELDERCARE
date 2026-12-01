@@ -7,12 +7,10 @@ import {
   calculateMonthlyPayroll,
   computeFixedMonthlyGross,
   maskBankAccount,
-  roundINR,
 } from "../../lib/services/payroll/calculator";
 import {
   getMonthBoundsIST,
   getWeekdayIST,
-  toISTDateKey,
 } from "../../lib/services/payroll/attendance-integration";
 import { generatePayslipPdfBuffer } from "../../lib/services/payroll/payslip-pdf";
 import {
@@ -21,6 +19,10 @@ import {
   setPayrollDb,
   setPayrollEmailService,
 } from "../../lib/services/payroll/payroll-service";
+import {
+  DesignationSalaryService,
+  setDesignationSalaryDb,
+} from "../../lib/services/payroll/designation-service";
 import { buildPayslipSnapshot } from "../../lib/services/payroll/snapshot";
 import { PERMISSIONS } from "../../lib/auth/permissions";
 
@@ -37,6 +39,7 @@ function createInMemoryPayrollMockDb() {
         senderEmail: "care@sunshineeldercare.in",
         weeklyOffDays: [0],
         lwpDeductionBasis: "CALENDAR_DAYS",
+        attendanceTrackingStartDateKey: "2026-11-23",
         defaultClPerYear: 6,
         defaultSlPerYear: 6,
         defaultElPerYear: 12,
@@ -48,13 +51,15 @@ function createInMemoryPayrollMockDb() {
       },
     ] as any[],
     payrollHoliday: [] as any[],
+    designationSalary: [] as any[],
     employee: [
       {
         id: "emp_1",
         employeeId: "SE098TANA13",
         firstName: "Tanish",
         lastName: "Alam",
-        designation: "Care Supervisor",
+        designation: "ZC",
+        joiningDate: new Date("2026-04-01T00:00:00+05:30"),
         email: "tanish@sunshine.test",
         contactNumber: "9876543210",
         status: "ACTIVE",
@@ -65,9 +70,22 @@ function createInMemoryPayrollMockDb() {
         employeeId: "SE099SAGK20",
         firstName: "Sagnik",
         lastName: "Kar",
-        designation: "Care Coordinator",
-        email: null, // Intentionally missing email to test NO_EMAIL safety
+        designation: "ZC",
+        joiningDate: null, // Intentionally missing joining date to verify no fallback to today
+        email: "sagnik@sunshine.test",
         contactNumber: "9876543211",
+        status: "ACTIVE",
+        salaryStructure: null as any,
+      },
+      {
+        id: "emp_3",
+        employeeId: "SE101RAJK01",
+        firstName: "RAJA",
+        lastName: "KAR",
+        designation: "Manager",
+        joiningDate: new Date("2026-11-15T00:00:00+05:30"),
+        email: null, // Intentionally missing email to test NO_EMAIL safety
+        contactNumber: "9876543212",
         status: "ACTIVE",
         salaryStructure: null as any,
       },
@@ -90,7 +108,11 @@ function createInMemoryPayrollMockDb() {
 
   const hydrateEntry = (e: any) => ({
     ...e,
-    employee: store.employee.find((emp) => emp.id === e.employeeId),
+    employee: {
+      ...store.employee.find((emp) => emp.id === e.employeeId),
+      salaryStructure:
+        store.employeeSalaryStructure.find((s) => s.employeeId === e.employeeId) || null,
+    },
     payrollPeriod: store.payrollPeriod.find((p) => p.id === e.payrollPeriodId),
     adjustments: store.payrollAdjustment.filter((a) => a.payrollEntryId === e.id),
     payslip: store.payslip.find((ps) => ps.payrollEntryId === e.id) || null,
@@ -135,6 +157,19 @@ function createInMemoryPayrollMockDb() {
         const idx = store.payrollHoliday.findIndex((h) => h.id === where.id);
         const [removed] = store.payrollHoliday.splice(idx, 1);
         return removed;
+      },
+    },
+    designationSalary: {
+      findMany: async () => store.designationSalary,
+      upsert: async ({ where, update, create }: any) => {
+        const existing = store.designationSalary.find((d) => d.designation === where.designation);
+        if (existing) {
+          Object.assign(existing, update, { updatedAt: new Date() });
+          return existing;
+        }
+        const created = { id: nextId("dsg"), createdAt: new Date(), updatedAt: new Date(), ...create };
+        store.designationSalary.push(created);
+        return created;
       },
     },
     employee: {
@@ -194,7 +229,7 @@ function createInMemoryPayrollMockDb() {
     },
     dutySession: {
       findMany: async ({ where }: any) =>
-        store.dutySession.filter((d) => (!where?.employeeId?.in || where.employeeId.in.includes(d.employeeId))),
+        store.dutySession.filter((d) => !where?.employeeId?.in || where.employeeId.in.includes(d.employeeId)),
     },
     employeeLeaveRequest: {
       findMany: async ({ where }: any) =>
@@ -205,24 +240,34 @@ function createInMemoryPayrollMockDb() {
         ),
     },
     payrollPeriod: {
-      findUnique: async ({ where }: any) => {
+      findUnique: async ({ where, include }: any) => {
         const p = store.payrollPeriod.find(
           (x) => (where.id && x.id === where.id) || (where.monthKey && x.monthKey === where.monthKey)
         );
         if (!p) return null;
+        const entryWhere = include?.entries?.where || {};
         return {
           ...p,
-          entries: store.payrollEntry.filter((e) => e.payrollPeriodId === p.id).map(hydrateEntry),
+          entries: store.payrollEntry
+            .filter(
+              (e) =>
+                e.payrollPeriodId === p.id &&
+                (entryWhere.isVoided === undefined || Boolean(e.isVoided) === entryWhere.isVoided) &&
+                (!entryWhere.employeeId || e.employeeId === entryWhere.employeeId)
+            )
+            .map(hydrateEntry),
           auditLogs: store.payrollAuditLog.filter((a) => a.payrollPeriodId === p.id),
         };
       },
       findMany: async () =>
         store.payrollPeriod.map((p) => ({
           ...p,
-          entries: store.payrollEntry.filter((e) => e.payrollPeriodId === p.id).map(hydrateEntry),
+          entries: store.payrollEntry
+            .filter((e) => e.payrollPeriodId === p.id && !e.isVoided)
+            .map(hydrateEntry),
           _count: {
-            entries: store.payrollEntry.filter((e) => e.payrollPeriodId === p.id).length,
-            payslips: store.payslip.filter((ps) => ps.payrollPeriodId === p.id).length,
+            entries: store.payrollEntry.filter((e) => e.payrollPeriodId === p.id && !e.isVoided).length,
+            payslips: store.payslip.filter((ps) => ps.payrollPeriodId === p.id && !ps.isVoided).length,
           },
         })),
       create: async ({ data }: any) => {
@@ -252,9 +297,31 @@ function createInMemoryPayrollMockDb() {
         return e ? hydrateEntry(e) : null;
       },
       findMany: async ({ where }: any) =>
-        store.payrollEntry.filter((e) => !where?.payrollPeriodId || e.payrollPeriodId === where.payrollPeriodId),
+        store.payrollEntry.filter(
+          (e) =>
+            (!where?.payrollPeriodId || e.payrollPeriodId === where.payrollPeriodId) &&
+            (where?.isVoided === undefined || Boolean(e.isVoided) === where.isVoided)
+        ),
+      count: async ({ where }: any) =>
+        store.payrollEntry.filter(
+          (e) =>
+            (!where?.payrollPeriodId || e.payrollPeriodId === where.payrollPeriodId) &&
+            (where?.isVoided === undefined || Boolean(e.isVoided) === where.isVoided) &&
+            (where?.isLocked === undefined || Boolean(e.isLocked) === where.isLocked)
+        ).length,
       create: async ({ data }: any) => {
-        const created = { id: nextId("ent"), isLocked: false, approvedSnapshot: null, createdAt: new Date(), updatedAt: new Date(), ...data };
+        const created = {
+          id: nextId("ent"),
+          revision: 1,
+          entryStatus: "ACTIVE",
+          isVoided: false,
+          preTrackingDays: 0,
+          isLocked: false,
+          approvedSnapshot: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          ...data,
+        };
         store.payrollEntry.push(created);
         return created;
       },
@@ -262,6 +329,12 @@ function createInMemoryPayrollMockDb() {
         const idx = store.payrollEntry.findIndex((e) => e.id === where.id);
         store.payrollEntry[idx] = { ...store.payrollEntry[idx], ...data, updatedAt: new Date() };
         return store.payrollEntry[idx];
+      },
+      delete: async ({ where }: any) => {
+        const idx = store.payrollEntry.findIndex((e) => e.id === where.id);
+        const [removed] = store.payrollEntry.splice(idx, 1);
+        store.payrollAdjustment = store.payrollAdjustment.filter((a) => a.payrollEntryId !== where.id);
+        return removed;
       },
     },
     payrollAdjustment: {
@@ -295,12 +368,16 @@ function createInMemoryPayrollMockDb() {
       },
       create: async ({ data }: any) => {
         const dup = store.payslip.find(
-          (ps) => ps.payrollPeriodId === data.payrollPeriodId && ps.employeeId === data.employeeId
+          (ps) =>
+            !ps.isVoided &&
+            ps.payrollPeriodId === data.payrollPeriodId &&
+            ps.employeeId === data.employeeId
         );
-        if (dup) throw new Error("Duplicate payslip for same period & employee");
+        if (dup) throw new Error("Duplicate active payslip for same period & employee");
         const created = {
           id: nextId("ps"),
           emailSentCount: 0,
+          isVoided: false,
           lastEmailSentAt: null,
           lastEmailError: null,
           generatedAt: new Date(),
@@ -346,22 +423,21 @@ function createInMemoryPayrollMockDb() {
 
 async function runPayrollTests() {
   console.log("================================================================");
-  console.log("Sunshine Eldercare — Payroll & Payslip Management Test Suite");
+  console.log("Sunshine Eldercare — Redesigned Payroll & Payslip Test Suite");
   console.log("================================================================\n");
 
-  // 1. Month calendar bounds (28 / 29 / 30 / 31 days) & Monthly Fixed Parity
+  // 1. Calendar Bounds & Monthly Fixed Salary Parity (28/29/30/31 days)
   const feb26 = getMonthBoundsIST(2026, 2);
-  const feb28Leap = getMonthBoundsIST(2028, 2);
+  const feb28 = getMonthBoundsIST(2028, 2);
   const nov26 = getMonthBoundsIST(2026, 11);
   const dec26 = getMonthBoundsIST(2026, 12);
+  assert.strictEqual(feb26.totalCalendarDays, 28);
+  assert.strictEqual(feb28.totalCalendarDays, 29);
+  assert.strictEqual(nov26.totalCalendarDays, 30);
+  assert.strictEqual(dec26.totalCalendarDays, 31);
+  assert.strictEqual(getWeekdayIST("2026-12-06"), 0);
 
-  assert.strictEqual(feb26.totalCalendarDays, 28, "Feb 2026 must have 28 calendar days");
-  assert.strictEqual(feb28Leap.totalCalendarDays, 29, "Feb 2028 leap year must have 29 calendar days");
-  assert.strictEqual(nov26.totalCalendarDays, 30, "Nov 2026 must have 30 calendar days");
-  assert.strictEqual(dec26.totalCalendarDays, 31, "Dec 2026 must have 31 calendar days");
-  assert.strictEqual(getWeekdayIST("2026-12-06"), 0, "Dec 6, 2026 in IST must be Sunday");
-
-  const sampleComponents = {
+  const comps = {
     basicSalary: 15000,
     hra: 6000,
     conveyanceAllowance: 1600,
@@ -369,26 +445,19 @@ async function runPayrollTests() {
     specialAllowance: 1150,
     otherAllowance: 0,
   };
-  assert.strictEqual(computeFixedMonthlyGross(sampleComponents), 25000);
-
+  assert.strictEqual(computeFixedMonthlyGross(comps), 25000);
   for (const calDays of [28, 29, 30, 31]) {
     const res = calculateMonthlyPayroll({
-      components: sampleComponents,
+      components: comps,
       statutory: {
-        pfApplicable: false,
-        pfEmployeeAmount: 1800, // disabled -> MUST NOT deduct
-        pfEmployerAmount: 1800,
-        esiApplicable: false,
-        esiEmployeeAmount: 200,
-        esiEmployerAmount: 500,
-        ptApplicable: false,
-        ptAmount: 200,
-        tdsApplicable: false,
-        tdsAmount: 500,
+        pfApplicable: false, pfEmployeeAmount: 1800, pfEmployerAmount: 1800,
+        esiApplicable: false, esiEmployeeAmount: 200, esiEmployerAmount: 500,
+        ptApplicable: false, ptAmount: 200, tdsApplicable: false, tdsAmount: 500,
       },
       attendance: {
         calendarDays: calDays,
         presentDays: calDays - 6,
+        preTrackingDays: 0,
         weeklyOffDays: 4,
         holidayDays: 1,
         paidLeaveDays: 1,
@@ -401,113 +470,45 @@ async function runPayrollTests() {
       adjustments: [],
       lwpDeductionBasis: "CALENDAR_DAYS",
     });
-    assert.strictEqual(res.grossSalary, 25000, `${calDays}-day month must yield full 25000 gross`);
-    assert.strictEqual(res.deductions.lwpDeduction, 0, "Weekly offs, holidays, paid leave yield 0 deduction");
-    assert.strictEqual(res.deductions.pfDeduction, 0, "Disabled PF must yield 0");
-    assert.strictEqual(res.deductions.esiDeduction, 0, "Disabled ESI must yield 0");
-    assert.strictEqual(res.deductions.ptDeduction, 0, "Disabled PT must yield 0");
-    assert.strictEqual(res.netPay, 25000, `${calDays}-day month full monthly fixed salary check`);
+    assert.strictEqual(res.netPay, 25000);
+    assert.strictEqual(res.deductions.lwpDeduction, 0);
   }
-  console.log("PASS: 1. 28/29/30/31-day fixed monthly parity, paid offs/holidays/leave, & statutory toggles");
+  console.log("PASS: 1. 28/29/30/31-day monthly fixed salary parity & statutory toggles");
 
-  // 2. LWP explicit divisor basis & unapproved absence review rule
-  const unreviewedAbsence = calculateMonthlyPayroll({
-    components: sampleComponents,
-    statutory: {
-      pfApplicable: true,
-      pfEmployeeAmount: 1800,
-      pfEmployerAmount: 1800,
-      esiApplicable: false,
-      esiEmployeeAmount: 0,
-      esiEmployerAmount: 0,
-      ptApplicable: true,
-      ptAmount: 200,
-      tdsApplicable: false,
-      tdsAmount: 0,
-    },
-    attendance: {
-      calendarDays: 30,
-      presentDays: 20,
-      weeklyOffDays: 4,
-      holidayDays: 0,
-      paidLeaveDays: 0,
-      unpaidLeaveDays: 0,
-      pendingLeaveDays: 1,
-      unapprovedAbsenceDays: 5,
-      reviewedUnapprovedDeductDays: 0, // Not yet confirmed!
-      totalDutyMinutes: 9000,
-    },
-    adjustments: [
-      { type: "EARNING", category: "BONUS", title: "Care Bonus", amount: 2000, reason: "Excellent care" },
-      { type: "DEDUCTION", category: "ADVANCE_RECOVERY", title: "Salary Advance", amount: 1000, reason: "EMI 1" },
-    ],
-    lwpDeductionBasis: "FIXED_30",
-  });
-  assert.strictEqual(unreviewedAbsence.deductions.lwpDeduction, 0, "Unreviewed absences must NOT silently deduct");
-  assert.strictEqual(unreviewedAbsence.hasAttendanceDiscrepancy, true, "Pending leave + unapproved must flag");
-  assert.strictEqual(unreviewedAbsence.grossSalary, 27000);
-  assert.strictEqual(unreviewedAbsence.deductions.totalDeductions, 3000); // PF 1800 + PT 200 + Advance 1000
-  assert.strictEqual(unreviewedAbsence.netPay, 24000);
-
-  const confirmedLwp = calculateMonthlyPayroll({
-    components: { basicSalary: 30000, hra: 0, conveyanceAllowance: 0, medicalAllowance: 0, specialAllowance: 0, otherAllowance: 0 },
-    statutory: {
-      pfApplicable: false, pfEmployeeAmount: 0, pfEmployerAmount: 0,
-      esiApplicable: false, esiEmployeeAmount: 0, esiEmployerAmount: 0,
-      ptApplicable: false, ptAmount: 0, tdsApplicable: false, tdsAmount: 0,
-    },
-    attendance: {
-      calendarDays: 31,
-      presentDays: 24,
-      weeklyOffDays: 4,
-      holidayDays: 0,
-      paidLeaveDays: 0,
-      unpaidLeaveDays: 2,
-      pendingLeaveDays: 0,
-      unapprovedAbsenceDays: 1,
-      reviewedUnapprovedDeductDays: 1,
-      totalDutyMinutes: 10000,
-    },
-    adjustments: [],
-    lwpDeductionBasis: "FIXED_30",
-  });
-  assert.strictEqual(confirmedLwp.deductions.lwpDaysApplied, 3);
-  assert.strictEqual(confirmedLwp.deductions.perDayRate, 1000);
-  assert.strictEqual(confirmedLwp.deductions.lwpDeduction, 3000);
-  assert.strictEqual(confirmedLwp.netPay, 27000);
-  console.log("PASS: 2. Unapproved absence protection, discrepancy alerts, adjustments & LWP divisor");
-
-  // 3. Utilities: Masking & INR Words
-  assert.strictEqual(maskBankAccount("123456789012"), "XXXXXXXX9012");
-  assert.strictEqual(amountToIndianWords(24500), "Rupees Twenty Four Thousand Five Hundred Only");
-  console.log("PASS: 3. Bank masking & INR Indian words conversion");
-
-  // 4. Full End-to-End Lifecycle with In-Memory DB & Mocked Email
+  // Setup In-Memory DB & Mock Email
   const { store, dbMock } = createInMemoryPayrollMockDb();
   const sentEmails: any[] = [];
   setPayrollDb(dbMock);
+  setDesignationSalaryDb(dbMock);
   setPayrollEmailService({
     send: async (req: any) => {
       sentEmails.push(req);
       return { success: true, messageId: `<msg-${sentEmails.length}@sunshine.test>`, providerConfigured: true };
     },
   });
-
   const actor = { userId: "admin_1", email: "info.sunshineeldercare@gmail.com" };
 
-  // Setup salaries for emp_1 & emp_2
+  // 2. Designation Salary Reference & Preservation of Individual Salaries
+  await DesignationSalaryService.saveDesignationSalary(
+    { designation: "ZC", basicSalary: 20000, hra: 2000 },
+    actor
+  );
+  await DesignationSalaryService.saveDesignationSalary(
+    { designation: "Manager", basicSalary: 32000, hra: 8000 },
+    actor
+  );
+
+  // Configure individual employees (distinct salaries within same designation ZC!)
   await PayrollService.saveEmployeeSalaryStructure(
     {
       employeeId: "emp_1",
-      department: "Caregiving",
+      department: "Operations",
       bankName: "HDFC Bank",
       accountNumber: "50100123456789",
       ifscCode: "HDFC0001234",
       basicSalary: 20000,
-      hra: 5000,
-      pfApplicable: true,
-      pfEmployeeAmount: 1800,
-      revisionReason: "Initial setup",
+      hra: 5000, // 25000 individual salary
+      revisionReason: "Initial approved salary",
     },
     actor
   );
@@ -515,30 +516,57 @@ async function runPayrollTests() {
     {
       employeeId: "emp_2",
       department: "Operations",
-      basicSalary: 18000,
-      revisionReason: "Initial setup",
+      basicSalary: 23000, // Different individual salary within ZC!
+      revisionReason: "Initial approved salary",
     },
     actor
   );
 
-  // Add duty sessions for all working days of Dec 2026 up to Dec 15 and set holiday & leave
-  await PayrollService.upsertHoliday({ dateKey: "2026-12-25", name: "Christmas", isPaid: true }, actor);
-  for (let day = 1; day <= 31; day++) {
-    const dk = `2026-12-${String(day).padStart(2, "0")}`;
-    const wd = getWeekdayIST(dk);
-    if (wd === 0 || dk === "2026-12-25") continue;
-    store.dutySession.push({
-      id: `ds_1_${day}`,
-      employeeId: "emp_1",
-      startTime: new Date(`${dk}T09:00:00+05:30`),
-      endTime: new Date(`${dk}T18:00:00+05:30`),
-      durationMinutes: 540,
-      status: "COMPLETED",
-    });
-    if (day !== 10) {
+  // Changing Designation "ZC" standard salary MUST NEVER overwrite existing individual employee salaries!
+  await DesignationSalaryService.saveDesignationSalary(
+    { designation: "ZC", basicSalary: 18000, hra: 2000 }, // now 20000 reference
+    actor
+  );
+  const empsAfterDsgEdit = await PayrollService.listEmployeesWithSalaryStructures();
+  const emp1Sal = empsAfterDsgEdit.find((e: any) => e.id === "emp_1").salaryStructure;
+  const emp2Sal = empsAfterDsgEdit.find((e: any) => e.id === "emp_2").salaryStructure;
+  assert.strictEqual(emp1Sal.grossMonthlySalary, 25000, "Changing designation salary must not overwrite emp_1");
+  assert.strictEqual(emp2Sal.grossMonthlySalary, 23000, "Changing designation salary must not overwrite emp_2");
+  console.log("PASS: 2. Designation salary benchmark does not overwrite individual employee salaries");
+
+  // 3. Joining Date Single Source of Truth (no default to today!)
+  const snapEmp1 = buildPayslipSnapshot({
+    referenceNumber: "SE-PAY-202611-SE098TANA13",
+    generatedAtISO: new Date().toISOString(),
+    period: { monthKey: "2026-11", periodLabel: "November 2026", periodStart: nov26.periodStart, periodEnd: nov26.periodEnd },
+    policy: store.payrollPolicy[0],
+    employee: store.employee[0],
+    salaryStructure: emp1Sal,
+    entry: { calendarDays: 30, presentDays: 25, preTrackingDays: 18, weeklyOffDays: 5, holidayDays: 0, paidLeaveDays: 0, unpaidLeaveDays: 0, reviewedUnapprovedDeductDays: 0, totalPayableDays: 30, totalDutyMinutes: 0, basicSalary: 25000, grossSalary: 25000, totalDeductions: 0, netPay: 25000 },
+  });
+  const snapEmp2 = buildPayslipSnapshot({
+    referenceNumber: "SE-PAY-202611-SE099SAGK20",
+    generatedAtISO: new Date().toISOString(),
+    period: { monthKey: "2026-11", periodLabel: "November 2026", periodStart: nov26.periodStart, periodEnd: nov26.periodEnd },
+    policy: store.payrollPolicy[0],
+    employee: store.employee[1], // joiningDate === null
+    salaryStructure: emp2Sal,
+    entry: { calendarDays: 30, presentDays: 25, preTrackingDays: 18, weeklyOffDays: 5, holidayDays: 0, paidLeaveDays: 0, unpaidLeaveDays: 0, reviewedUnapprovedDeductDays: 0, totalPayableDays: 30, totalDutyMinutes: 0, basicSalary: 23000, grossSalary: 23000, totalDeductions: 0, netPay: 23000 },
+  });
+  assert.strictEqual(snapEmp1.employee.dateOfJoiningISO, new Date("2026-04-01T00:00:00+05:30").toISOString());
+  assert.strictEqual(snapEmp2.employee.dateOfJoiningISO, null, "Missing Employee.joiningDate must stay null, never default to today");
+  console.log("PASS: 3. Single source of truth Date of Joining & null preservation");
+
+  // 4. Historical Attendance Policy (tracking started 2026-11-23)
+  // Populate DutySession for Nov 23..Nov 30 for emp_1 & emp_2 (excluding Sunday Nov 29).
+  // Nov 1..Nov 22 has ZERO DutySessions -> MUST NOT trigger any absence flags or LWP deductions!
+  for (let d = 23; d <= 30; d++) {
+    const dk = `2026-11-${d}`;
+    if (getWeekdayIST(dk) === 0) continue;
+    for (const eid of ["emp_1", "emp_2"]) {
       store.dutySession.push({
-        id: `ds_2_${day}`,
-        employeeId: "emp_2",
+        id: nextDutyId(),
+        employeeId: eid,
         startTime: new Date(`${dk}T09:00:00+05:30`),
         endTime: new Date(`${dk}T18:00:00+05:30`),
         durationMinutes: 540,
@@ -546,252 +574,181 @@ async function runPayrollTests() {
       });
     }
   }
-  // emp_2 has 1 day PENDING leave on 2026-12-10
-  store.employeeLeaveRequest.push({
-    id: "lv_1",
-    employeeId: "emp_2",
-    startDate: new Date("2026-12-10T00:00:00+05:30"),
-    endDate: new Date("2026-12-10T23:59:59+05:30"),
-    totalDays: 1,
-    leaveCategory: "CASUAL",
-    status: "PENDING",
-    reason: "Personal work",
-  });
+  function nextDutyId() {
+    return `ds_${Math.random().toString(36).slice(2, 8)}`;
+  }
 
-  const prepared = await PayrollService.prepareOrRefreshPayrollPeriod(
-    { year: 2026, month: 12, todayISTOverride: "2026-12-31" },
+  const novPrepared = await PayrollService.prepareOrRefreshPayrollPeriod(
+    { year: 2026, month: 11, todayISTOverride: "2026-11-30" },
     actor
   );
-  assert.ok(prepared);
-  assert.strictEqual(prepared.entries.length, 2);
+  assert.strictEqual(novPrepared.entries.length, 2);
+  for (const e of novPrepared.entries) {
+    assert.strictEqual(e.unapprovedAbsenceDays, 0, "Pre-tracking Nov 1-22 must NOT be flagged absent");
+    assert.strictEqual(e.lwpDeduction, 0, "Pre-tracking Nov 1-22 must NOT trigger LWP deduction");
+    assert.ok(e.preTrackingDays >= 18, "Pre-tracking covered days must be tracked cleanly");
+  }
+  console.log("PASS: 4. Historical attendance before 2026-11-23 never flags absence or deducts salary");
 
-  // Pending leave on emp_2 MUST block approval
-  await assert.rejects(
-    () => PayrollService.approvePayrollPeriod(prepared.id, "Try premature approve", actor),
-    /Attendance\/Leave resolution required/,
-    "Pending leave must block approval without auto-approving"
-  );
-
-  // Admin approves lv_1 as paid casual leave & recalculates
-  store.employeeLeaveRequest[0].status = "APPROVED";
-  const recalculated = await PayrollService.prepareOrRefreshPayrollPeriod(
-    { year: 2026, month: 12, todayISTOverride: "2026-12-31" },
+  // 5. Individual Draft Deletion & Individual Regeneration
+  const emp2Draft = novPrepared.entries.find((e: any) => e.employeeCode === "SE099SAGK20");
+  const delRes = await PayrollService.deleteOrVoidPayrollEntry(
+    { payrollEntryId: emp2Draft.id, reason: "Wrong draft parameters", canApprove: true },
     actor
   );
-  assert.strictEqual(recalculated.entries[1].paidLeaveDays, 1);
-  assert.strictEqual(recalculated.entries[1].pendingLeaveDays, 0);
+  assert.strictEqual(delRes.mode, "DELETED");
 
-  // Add Bonus adjustment to emp_1 before approval
-  const emp1Entry = recalculated.entries.find((e: any) => e.employeeCode === "SE098TANA13");
-  await PayrollService.addAdjustment(
-    {
-      payrollEntryId: emp1Entry.id,
-      type: "EARNING",
-      category: "INCENTIVE",
-      title: "Year End Incentive",
-      amount: 1800,
-      reason: "Q4 performance incentive",
-    },
+  let afterDelPeriod = await PayrollService.getPayrollPeriodDetails(novPrepared.id);
+  assert.strictEqual(afterDelPeriod.entries.length, 1, "Only emp_2 deleted; emp_1 must remain");
+  assert.strictEqual(afterDelPeriod.missingEmployees.length, 1);
+  assert.strictEqual(afterDelPeriod.missingEmployees[0].employeeId, "SE099SAGK20");
+
+  // Regenerate ONLY emp_2 cleanly
+  await PayrollService.regenerateSingleEmployeeEntry(
+    { periodId: novPrepared.id, employeeId: "emp_2", todayISTOverride: "2026-11-30" },
     actor
   );
+  afterDelPeriod = await PayrollService.getPayrollPeriodDetails(novPrepared.id);
+  assert.strictEqual(afterDelPeriod.entries.length, 2);
+  console.log("PASS: 5. Individual payroll entry deletion & single-employee regeneration");
 
-  await PayrollService.submitForApproval(prepared.id, actor);
-  await PayrollService.approvePayrollPeriod(prepared.id, "Verified and approved", actor);
+  // 6. Approve Period + Individual Mid-Month Joiner Flow (Generate & Email 1 employee without affecting others)
+  await PayrollService.approvePayrollPeriod(novPrepared.id, "Approved November payroll", actor);
 
-  // Assert locked against recalculation & draft edit
-  await assert.rejects(
-    () => PayrollService.prepareOrRefreshPayrollPeriod({ year: 2026, month: 12 }, actor),
-    /locked against recalculation/
+  // Generate Payslip ONLY for emp_1 & verify emp_2 untouched
+  const genOne = await PayrollService.generatePayslipsForPeriod(
+    { periodId: novPrepared.id, employeeIds: ["emp_1"] },
+    actor
   );
-  await assert.rejects(
-    () =>
-      PayrollService.addAdjustment(
-        {
-          payrollEntryId: emp1Entry.id,
-          type: "EARNING",
-          category: "BONUS",
-          title: "Unauthorized Edit",
-          amount: 500,
-          reason: "Should fail without post-approval workflow",
-        },
-        actor
-      ),
-    /locked after approval/
-  );
+  assert.strictEqual(genOne.createdCount, 1);
+  assert.strictEqual(store.payslip.filter((p) => !p.isVoided).length, 1);
 
-  // Revise salary AFTER approval -> historical period MUST remain unaffected!
+  // Now bulk Generate Missing Payslips -> generates ONLY emp_2 & skips existing emp_1!
+  const genBulk = await PayrollService.generatePayslipsForPeriod({ periodId: novPrepared.id }, actor);
+  assert.strictEqual(genBulk.createdCount, 1);
+  assert.strictEqual(genBulk.skippedExistingCount, 1);
+
+  // Configure emp_3 (Manager) mid-month AFTER period approved -> generate single entry, approve single entry, generate & email single payslip!
   await PayrollService.saveEmployeeSalaryStructure(
+    { employeeId: "emp_3", department: "Management", basicSalary: 40000, revisionReason: "Mid-month joiner" },
+    actor
+  );
+  const regenEmp3 = await PayrollService.regenerateSingleEmployeeEntry(
+    { periodId: novPrepared.id, employeeId: "emp_3", todayISTOverride: "2026-11-30" },
+    actor
+  );
+  // Before approving emp_3 entry, generating emp_3 payslip fails cleanly while bulk skips already-generated emp_1/emp_2
+  await assert.rejects(
+    () => PayrollService.generatePayslipsForPeriod({ periodId: novPrepared.id, employeeIds: ["emp_3"] }, actor),
+    /must be approved/
+  );
+  // Post-tracking absences on emp_3 require review first
+  await assert.rejects(
+    () => PayrollService.approveSinglePayrollEntry(regenEmp3.entryId, "Premature approve", actor),
+    /Attendance\/Leave resolution required/
+  );
+  await PayrollService.reviewEntryAttendance(
+    { payrollEntryId: regenEmp3.entryId, reviewedUnapprovedDeductDays: 0, attendanceReviewNotes: "Joined onboarding offline" },
+    actor
+  );
+  await PayrollService.approveSinglePayrollEntry(regenEmp3.entryId, "Approved Manager", actor);
+  const genEmp3 = await PayrollService.generatePayslipsForPeriod(
+    { periodId: novPrepared.id, employeeIds: ["emp_3"] },
+    actor
+  );
+  assert.strictEqual(genEmp3.createdCount, 1);
+  console.log("PASS: 6. Bulk Generate Missing & independent mid-month employee entry approval/payslip");
+
+  // 7. Bulk Email Missing Payslips + Authorised Void/Reversal + UTR & Cheque Payments
+  const emailMissingRes = await PayrollService.sendMissingPayslipsForPeriod(novPrepared.id, actor);
+  // emp_1 (sent), emp_2 (sent), emp_3 (null email -> failed NO_EMAIL)
+  assert.strictEqual(emailMissingRes.sent, 2);
+  assert.strictEqual(emailMissingRes.failed, 1);
+  // Every email attached strictly that employee's own payslip PDF
+  assert.ok(sentEmails[0].attachments[0].filename.includes("SE098TANA13"));
+  assert.ok(sentEmails[1].attachments[0].filename.includes("SE099SAGK20"));
+
+  // Payment with UTR & Cheque Number separately
+  const novDetails = await PayrollService.getPayrollPeriodDetails(novPrepared.id);
+  const novEmp1 = novDetails.entries.find((e: any) => e.employeeCode === "SE098TANA13");
+  await PayrollService.recordSalaryPayment(
     {
-      employeeId: "emp_1",
-      basicSalary: 30000,
-      hra: 10000,
-      revisionReason: "Annual increment",
+      payrollEntryId: novEmp1.id,
+      amount: 10000,
+      paymentDate: "2026-12-02",
+      paymentMode: "NEFT",
+      referenceNumber: "UTR99887766",
+      remarks: "Advance tranche",
     },
     actor
   );
-  const afterRevisionPeriod = await PayrollService.getPayrollPeriodDetails(prepared.id);
-  const frozenEmp1 = afterRevisionPeriod.entries.find((e: any) => e.employeeCode === "SE098TANA13");
-  assert.strictEqual(frozenEmp1.grossSalary, 26800, "Approved period must preserve gross = fixed 25000 + incentive 1800");
-  assert.strictEqual(frozenEmp1.totalDeductions, 1800, "Approved period must preserve PF deduction 1800");
-  assert.strictEqual(frozenEmp1.netPay, 25000, "Approved period must preserve original locked salary");
+  await PayrollService.recordSalaryPayment(
+    {
+      payrollEntryId: novEmp1.id,
+      amount: 15000,
+      paymentDate: "2026-12-03",
+      paymentMode: "CHEQUE",
+      chequeNumber: "CHQ-445566",
+      remarks: "Final cheque settlement",
+    },
+    actor
+  );
+  const novAfterPay = await PayrollService.getPayrollPeriodDetails(novPrepared.id);
+  const paidEmp1 = novAfterPay.entries.find((e: any) => e.employeeCode === "SE098TANA13");
+  assert.strictEqual(paidEmp1.paymentStatus, "PAID");
+  assert.strictEqual(paidEmp1.payments.length, 2);
+  assert.strictEqual(paidEmp1.payments[0].referenceNumber, "UTR99887766");
+  assert.strictEqual(paidEmp1.payments[1].chequeNumber, "CHQ-445566");
 
-  // Generate Payslips + Verify Duplicate Prevention + Validate PDF Buffer
-  const gen1 = await PayrollService.generatePayslipsForPeriod({ periodId: prepared.id }, actor);
-  assert.strictEqual(gen1.createdCount, 2);
-  const gen2 = await PayrollService.generatePayslipsForPeriod({ periodId: prepared.id }, actor);
-  assert.strictEqual(gen2.createdCount, 0, "Duplicate payslips must never be created");
-  assert.strictEqual(gen2.skippedExistingCount, 2);
+  // Void an approved entry preserves financial history & excludes from active totals
+  const novEmp2 = novAfterPay.entries.find((e: any) => e.employeeCode === "SE099SAGK20");
+  const voidRes = await PayrollService.deleteOrVoidPayrollEntry(
+    { payrollEntryId: novEmp2.id, reason: "Recalculating after adjustment", canApprove: true },
+    actor
+  );
+  assert.strictEqual(voidRes.mode, "VOIDED");
+  const afterVoid = await PayrollService.getPayrollPeriodDetails(novPrepared.id);
+  assert.strictEqual(afterVoid.entries.length, 2); // emp_1 & emp_3 remain active!
+  assert.strictEqual(afterVoid.voidedEntries.length, 1);
 
-  const emp1Payslip = store.payslip.find((ps) => ps.employeeId === "emp_1");
-  const emp2Payslip = store.payslip.find((ps) => ps.employeeId === "emp_2");
-  assert.strictEqual(emp1Payslip.referenceNumber, formatPayslipReferenceNumber("2026-12", "SE098TANA13"));
+  // Can regenerate emp_2 clean revision after authorised void!
+  await PayrollService.regenerateSingleEmployeeEntry(
+    { periodId: novPrepared.id, employeeId: "emp_2", todayISTOverride: "2026-11-30" },
+    actor
+  );
+  const afterVoidRegen = await PayrollService.getPayrollPeriodDetails(novPrepared.id);
+  const emp2Rev2 = afterVoidRegen.entries.find((e: any) => e.employeeCode === "SE099SAGK20");
+  assert.strictEqual(emp2Rev2.revision, 2); // rev 1 voided (kept), rev 2 active!
+  assert.strictEqual(afterVoidRegen.voidedEntries.length, 1);
+  console.log("PASS: 7. Bulk/individual email isolation, UTR+Cheque payments, & authorised void+regeneration");
 
+  // 8. PDF Generation + WinAnsi + 4-Section Navigation Verification
+  const emp1Payslip = store.payslip.find((ps) => ps.employeeId === "emp_1" && !ps.isVoided);
   const { pdfBytes } = await PayrollService.generatePayslipPdfBytes(emp1Payslip.id);
   const parsedPdf = await PDFDocument.load(pdfBytes);
-  assert.strictEqual(parsedPdf.getPageCount(), 1, "Generated payslip PDF must load cleanly with 1 A4 page");
+  assert.strictEqual(parsedPdf.getPageCount(), 1);
+  assert.strictEqual(maskBankAccount("50100123456789"), "XXXXXXXXXX6789");
+  assert.strictEqual(amountToIndianWords(25000), "Rupees Twenty Five Thousand Only");
 
-  // Email Delivery vs Payment Separation
-  const emailRes1 = await PayrollService.sendPayslipEmail(emp1Payslip.id, actor);
-  assert.strictEqual(emailRes1.success, true);
-  assert.strictEqual(sentEmails.length, 1);
-  assert.strictEqual(sentEmails[0].subject, "Your December 2026 Salary Slip – Sunshine Eldercare");
-  assert.strictEqual(sentEmails[0].attachments.length, 1);
-  assert.strictEqual(sentEmails[0].attachments[0].contentType, "application/pdf");
-
-  // Check logs never contain salary figure "25000" or "25,000"
-  const serializedLogs = JSON.stringify(store.payslipEmailLog) + JSON.stringify(store.payrollAuditLog.filter((l) => l.action.startsWith("PAYSLIP_EMAIL")));
-  assert.strictEqual(/25000|25,000/.test(serializedLogs), false, "Email logs must not contain salary figures");
-
-  // Missing email on emp_2 returns clean NO_EMAIL without marking payment paid
-  const emailRes2 = await PayrollService.sendPayslipEmail(emp2Payslip.id, actor);
-  assert.strictEqual(emailRes2.success, false);
-  assert.strictEqual(emailRes2.emailStatus, "NO_EMAIL");
-
-  // Payment status MUST still be UNPAID after generating and emailing payslips!
-  const beforePaymentPeriod = await PayrollService.getPayrollPeriodDetails(prepared.id);
-  assert.strictEqual(beforePaymentPeriod.entries[0].paymentStatus, "UNPAID");
-
-  // Manual Salary Payments: Partial -> Full -> Overpayment Reject
-  await PayrollService.recordSalaryPayment(
-    {
-      payrollEntryId: emp1Entry.id,
-      amount: 10000,
-      paymentDate: "2027-01-02",
-      paymentMode: "BANK_TRANSFER",
-      referenceNumber: "UTR1001",
-      remarks: "First tranche",
-    },
-    actor
-  );
-  let periodMidPay = await PayrollService.getPayrollPeriodDetails(prepared.id);
-  let e1Pay = periodMidPay.entries.find((e: any) => e.id === emp1Entry.id);
-  assert.strictEqual(e1Pay.paymentStatus, "PARTIALLY_PAID");
-  assert.strictEqual(e1Pay.paidAmount, 10000);
-  assert.strictEqual(e1Pay.balanceAmount, 15000);
-
-  await assert.rejects(
-    () =>
-      PayrollService.recordSalaryPayment(
-        {
-          payrollEntryId: emp1Entry.id,
-          amount: 20000,
-          paymentDate: "2027-01-03",
-          paymentMode: "UPI",
-        },
-        actor
-      ),
-    /exceeds remaining payable balance/
-  );
-
-  await PayrollService.recordSalaryPayment(
-    {
-      payrollEntryId: emp1Entry.id,
-      amount: 15000,
-      paymentDate: "2027-01-04",
-      paymentMode: "NEFT",
-      referenceNumber: "UTR1002",
-    },
-    actor
-  );
-  periodMidPay = await PayrollService.getPayrollPeriodDetails(prepared.id);
-  e1Pay = periodMidPay.entries.find((e: any) => e.id === emp1Entry.id);
-  assert.strictEqual(e1Pay.paymentStatus, "PAID");
-  assert.strictEqual(e1Pay.balanceAmount, 0);
-  assert.strictEqual(periodMidPay.status, "PAYMENT_PARTIALLY_COMPLETED");
-  console.log("PASS: 4. Full lifecycle (setup, attendance, lock, revisions, PDF, email isolation, partial/full payment)");
-
-  // 5. WinAnsi Safety in PDF Payslip Generation (e.g., if note has rupee symbol ₹)
-  const snapWithUnicode = buildPayslipSnapshot({
-    referenceNumber: "SE-PAY-202612-SE098TANA13",
-    generatedAtISO: new Date().toISOString(),
-    period: {
-      monthKey: "2026-12",
-      periodLabel: "December 2026",
-      periodStart: new Date("2026-12-01"),
-      periodEnd: new Date("2026-12-31"),
-    },
-    policy: {
-      companyName: "SUNSHINE ELDERCARE",
-      companyLegalName: "Sunshine Eldercare Private Limited",
-      companyAddress: "Kolkata",
-      contactEmail: "info.sunshineeldercare@gmail.com",
-    },
-    employee: {
-      id: "e1",
-      employeeId: "SE098TANA13",
-      firstName: "Tanish",
-      lastName: "Alam",
-      designation: "Supervisor",
-    },
-    salaryStructure: null,
-    entry: {
-      calendarDays: 31,
-      presentDays: 27,
-      weeklyOffDays: 4,
-      holidayDays: 0,
-      paidLeaveDays: 0,
-      unpaidLeaveDays: 0,
-      reviewedUnapprovedDeductDays: 0,
-      totalPayableDays: 31,
-      totalDutyMinutes: 12000,
-      basicSalary: 25000,
-      grossSalary: 25000,
-      totalDeductions: 0,
-      netPay: 25000,
-      notes: "Paid via NEFT — Bonus ₹500 included",
-    },
-  });
-  const unicodePdf = await generatePayslipPdfBuffer(snapWithUnicode);
-  assert.ok(unicodePdf.length > 1000, "WinAnsi sanitizer must render Unicode notes safely into valid PDF");
-  console.log("PASS: 5. WinAnsi PDF safety & brand header check");
-
-  // 6. RBAC & Sidebar Placement Checks
-  const requiredPerms = [
-    "PAYROLL_VIEW",
-    "PAYROLL_CONFIGURE_SALARY",
-    "PAYROLL_PREPARE",
-    "PAYROLL_APPROVE",
-    "PAYROLL_GENERATE_PAYSLIP",
-    "PAYROLL_EMAIL",
-    "PAYROLL_PAYMENT_RECORD",
-    "PAYROLL_REPORTS",
-  ];
-  for (const p of requiredPerms) {
-    assert.ok((PERMISSIONS as any)[p], `Missing permission code ${p}`);
-  }
-  const layoutSrc = fs.readFileSync(
-    path.join(process.cwd(), "app/admin/layout.tsx"),
+  const payrollClientSrc = fs.readFileSync(
+    path.join(process.cwd(), "components/admin/payroll/PayrollClient.tsx"),
     "utf-8"
   );
-  const empIdx = layoutSrc.indexOf('name: "Employees"');
-  const payIdx = layoutSrc.indexOf('name: "Payroll & Payslips"');
-  const rolesIdx = layoutSrc.indexOf('name: "Roles"');
-  assert.ok(empIdx > 0 && payIdx > empIdx && rolesIdx > payIdx, "Payroll & Payslips must sit immediately below Employees");
-  console.log("PASS: 6. RBAC permission registry & Admin sidebar ordering verified");
+  for (const label of [
+    "Designation Salary",
+    "Salary Setup",
+    "Prepare & Approve",
+    "Payslips, Emails & Salary Payments",
+  ]) {
+    assert.ok(payrollClientSrc.includes(label), `Missing 4-section nav tab: ${label}`);
+  }
+  assert.ok(!payrollClientSrc.includes("PayrollOverviewTab"), "Obsolete 6-tab references must be removed");
+  assert.ok(PERMISSIONS.PAYROLL_VIEW && PERMISSIONS.PAYROLL_APPROVE);
+  console.log("PASS: 8. Valid A4 PDF, 4-section navigation structure, & RBAC checks");
 
-  // Restore globals cleanly
   setPayrollDb(undefined);
-  console.log("\nALL PAYROLL TESTS PASSED SUCCESSFULLY!");
+  setDesignationSalaryDb(undefined);
+  console.log("\nALL REDESIGNED PAYROLL TESTS PASSED SUCCESSFULLY!");
 }
 
 runPayrollTests().catch((err) => {

@@ -3,6 +3,7 @@ import { requireAuth } from "@/lib/auth/utils";
 import { AuthorizationService } from "@/lib/services/authorization";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { PayrollService } from "@/lib/services/payroll/payroll-service";
+import { DesignationSalaryService } from "@/lib/services/payroll/designation-service";
 import { PayrollClient } from "@/components/admin/payroll/PayrollClient";
 
 export const dynamic = "force-dynamic";
@@ -23,6 +24,7 @@ export default async function AdminPayrollPage() {
   let canEmail = isOwner;
   let canRecordPayment = isOwner;
   let canViewReports = isOwner;
+  let canEditEmployee = isOwner;
 
   if (!isOwner) {
     const perms = await AuthorizationService.getUserPermissions(user.id);
@@ -34,15 +36,17 @@ export default async function AdminPayrollPage() {
     canEmail = perms.has(PERMISSIONS.PAYROLL_EMAIL);
     canRecordPayment = perms.has(PERMISSIONS.PAYROLL_PAYMENT_RECORD);
     canViewReports = perms.has(PERMISSIONS.PAYROLL_REPORTS);
+    canEditEmployee = perms.has(PERMISSIONS.EMPLOYEE_EDIT);
   }
 
   if (!canView && !isOwner) {
     redirect("/admin");
   }
 
-  const [policy, holidays, employees, periods, reports] = await Promise.all([
+  const [policy, holidays, designationSalaries, employees, periods, reports] = await Promise.all([
     PayrollService.getOrCreatePolicy(),
     PayrollService.listHolidays(),
+    DesignationSalaryService.listDesignationSalaries(),
     PayrollService.listEmployeesWithSalaryStructures(),
     PayrollService.listPayrollPeriods(),
     PayrollService.getReportsOverview(),
@@ -59,8 +63,8 @@ export default async function AdminPayrollPage() {
           Payroll &amp; Payslips
         </h1>
         <p className="text-sm text-slate-500 mt-1">
-          Configure monthly fixed salaries, integrate attendance &amp; leave, approve payroll cycles,
-          generate official PDF payslips, email slips, and track manual salary disbursements.
+          Configure designation reference salaries and individual monthly salaries, prepare &amp;
+          approve monthly payroll, generate or email PDF payslips, and record salary disbursements.
         </p>
       </div>
 
@@ -68,6 +72,7 @@ export default async function AdminPayrollPage() {
         initialData={{
           policy,
           holidays,
+          designationSalaries,
           employees,
           periods,
           reports,
@@ -82,6 +87,7 @@ export default async function AdminPayrollPage() {
           canEmail,
           canRecordPayment,
           canViewReports,
+          canEditEmployee,
         }}
       />
     </div>

@@ -1,26 +1,94 @@
 "use client";
 
 import React, { useState } from "react";
-import { Edit2, History, Plus, Search, ShieldCheck, X } from "lucide-react";
-import { saveEmployeeSalaryStructureAction } from "@/app/actions/payroll";
+import Link from "next/link";
+import {
+  AlertTriangle,
+  Calendar,
+  Edit2,
+  ExternalLink,
+  History,
+  Plus,
+  Search,
+  Settings,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
+import {
+  deletePayrollHolidayAction,
+  saveEmployeeSalaryStructureAction,
+  updateEmployeeJoiningDateFromPayrollAction,
+  updatePayrollPolicyAction,
+  upsertPayrollHolidayAction,
+} from "@/app/actions/payroll";
 import { formatINR, formatShortDate } from "./formatters";
 
 interface SalarySetupTabProps {
   employees: any[];
+  designationSalaries: any[];
+  policy: any;
+  holidays: any[];
   canConfigureSalary: boolean;
+  canEditEmployee: boolean;
   onRefresh: () => Promise<void>;
 }
 
-export function SalarySetupTab({ employees, canConfigureSalary, onRefresh }: SalarySetupTabProps) {
+const WEEKDAYS = [
+  { value: 0, label: "Sun" },
+  { value: 1, label: "Mon" },
+  { value: 2, label: "Tue" },
+  { value: 3, label: "Wed" },
+  { value: 4, label: "Thu" },
+  { value: 5, label: "Fri" },
+  { value: 6, label: "Sat" },
+];
+
+export function SalarySetupTab({
+  employees,
+  designationSalaries,
+  policy,
+  holidays,
+  canConfigureSalary,
+  canEditEmployee,
+  onRefresh,
+}: SalarySetupTabProps) {
   const [search, setSearch] = useState("");
   const [editingEmployee, setEditingEmployee] = useState<any | null>(null);
   const [historyEmployee, setHistoryEmployee] = useState<any | null>(null);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Form states
+  // Joining date quick correction on original Employee record (when missing)
+  const [fixingJoiningDate, setFixingJoiningDate] = useState(false);
+  const [joiningDateFixValue, setJoiningDateFixValue] = useState("");
+  const [joiningDateFixMsg, setJoiningDateFixMsg] = useState<string | null>(null);
+
+  // Company Policy & Attendance Tracking Start Date modal
+  const [policyModalOpen, setPolicyModalOpen] = useState(false);
+  const [lwpBasis, setLwpBasis] = useState<"CALENDAR_DAYS" | "FIXED_30" | "WORKING_DAYS">(
+    policy?.lwpDeductionBasis || "CALENDAR_DAYS"
+  );
+  const [trackingStartKey, setTrackingStartKey] = useState(
+    policy?.attendanceTrackingStartDateKey || "2026-11-23"
+  );
+  const [weeklyOffs, setWeeklyOffs] = useState<number[]>(
+    Array.isArray(policy?.weeklyOffDays) ? policy.weeklyOffDays : [0]
+  );
+  const [companyLegalName, setCompanyLegalName] = useState(
+    policy?.companyLegalName || "Sunshine Eldercare Private Limited"
+  );
+  const [companyAddress, setCompanyAddress] = useState(policy?.companyAddress || "");
+  const [contactEmail, setContactEmail] = useState(
+    policy?.contactEmail || "info.sunshineeldercare@gmail.com"
+  );
+  const [holidayDate, setHolidayDate] = useState("");
+  const [holidayName, setHolidayName] = useState("");
+  const [policyFeedback, setPolicyFeedback] = useState<string | null>(null);
+
+  // Salary form states
   const [department, setDepartment] = useState("");
-  const [dateOfJoining, setDateOfJoining] = useState("");
   const [paymentPreference, setPaymentPreference] = useState("BANK_TRANSFER");
   const [bankName, setBankName] = useState("");
   const [accountHolderName, setAccountHolderName] = useState("");
@@ -51,12 +119,20 @@ export function SalarySetupTab({ employees, canConfigureSalary, onRefresh }: Sal
   const [effectiveFrom, setEffectiveFrom] = useState(() => new Date().toISOString().slice(0, 10));
   const [revisionReason, setRevisionReason] = useState("");
 
+  const designationConfigByKey = new Map<string, any>();
+  for (const d of designationSalaries) {
+    if (d.config) designationConfigByKey.set(d.designation, d.config);
+  }
+
   const openEditor = (emp: any) => {
     const s = emp.salaryStructure;
     setEditingEmployee(emp);
     setErrorMsg(null);
+    setFixingJoiningDate(false);
+    setJoiningDateFixValue("");
+    setJoiningDateFixMsg(null);
+
     setDepartment(s?.department || "Care Operations");
-    setDateOfJoining(s?.dateOfJoining ? new Date(s.dateOfJoining).toISOString().slice(0, 10) : "");
     setPaymentPreference(s?.paymentPreference || "BANK_TRANSFER");
     setBankName(s?.bankName || "");
     setAccountHolderName(s?.accountHolderName || emp.name);
@@ -87,6 +163,44 @@ export function SalarySetupTab({ employees, canConfigureSalary, onRefresh }: Sal
     setRevisionReason(s ? "Salary structure revision" : "Initial salary structure setup");
   };
 
+  const applyDesignationReference = () => {
+    if (!editingEmployee) return;
+    const ref = designationConfigByKey.get(editingEmployee.designation);
+    if (!ref) return;
+    setBasicSalary(String(ref.basicSalary));
+    setHra(String(ref.hra));
+    setConveyanceAllowance(String(ref.conveyanceAllowance));
+    setMedicalAllowance(String(ref.medicalAllowance));
+    setSpecialAllowance(String(ref.specialAllowance));
+    setOtherAllowance(String(ref.otherAllowance));
+    setPfApplicable(Boolean(ref.pfApplicable));
+    setPfEmployeeAmount(String(ref.pfEmployeeAmount || 0));
+    setEsiApplicable(Boolean(ref.esiApplicable));
+    setEsiEmployeeAmount(String(ref.esiEmployeeAmount || 0));
+    setPtApplicable(Boolean(ref.ptApplicable));
+    setPtAmount(String(ref.ptAmount || 0));
+  };
+
+  const handleCorrectEmployeeJoiningDate = async () => {
+    if (!editingEmployee || !joiningDateFixValue) return;
+    setSaving(true);
+    setJoiningDateFixMsg(null);
+    const res = await updateEmployeeJoiningDateFromPayrollAction({
+      employeeId: editingEmployee.id,
+      joiningDate: joiningDateFixValue,
+    });
+    setSaving(false);
+    if (!res.success) {
+      setErrorMsg(res.error);
+    } else {
+      const updatedISO = new Date(`${joiningDateFixValue}T00:00:00.000+05:30`).toISOString();
+      setEditingEmployee({ ...editingEmployee, joiningDate: updatedISO });
+      setFixingJoiningDate(false);
+      setJoiningDateFixMsg("Official Employee Management joining date updated.");
+      await onRefresh();
+    }
+  };
+
   const liveGrossPreview =
     (Number(basicSalary) || 0) +
     (Number(hra) || 0) +
@@ -103,7 +217,6 @@ export function SalarySetupTab({ employees, canConfigureSalary, onRefresh }: Sal
     const res = await saveEmployeeSalaryStructureAction({
       employeeId: editingEmployee.id,
       department,
-      dateOfJoining: dateOfJoining || null,
       paymentPreference,
       bankName,
       accountHolderName,
@@ -141,6 +254,50 @@ export function SalarySetupTab({ employees, canConfigureSalary, onRefresh }: Sal
     }
   };
 
+  const toggleWeekday = (day: number) => {
+    setWeeklyOffs((prev) =>
+      prev.includes(day) ? (prev.length > 1 ? prev.filter((d) => d !== day) : prev) : [...prev, day].sort()
+    );
+  };
+
+  const handleSavePolicy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setPolicyFeedback(null);
+    const res = await updatePayrollPolicyAction({
+      companyLegalName,
+      companyAddress,
+      contactEmail,
+      lwpDeductionBasis: lwpBasis,
+      attendanceTrackingStartDateKey: trackingStartKey,
+      weeklyOffDays: weeklyOffs,
+    });
+    setSaving(false);
+    if (!res.success) {
+      setPolicyFeedback(res.error);
+    } else {
+      setPolicyFeedback("Payroll & Attendance Tracking policy saved.");
+      await onRefresh();
+    }
+  };
+
+  const handleAddHoliday = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!holidayDate || !holidayName.trim()) return;
+    setSaving(true);
+    const res = await upsertPayrollHolidayAction({
+      dateKey: holidayDate,
+      name: holidayName.trim(),
+      isPaid: true,
+    });
+    setSaving(false);
+    if (res.success) {
+      setHolidayDate("");
+      setHolidayName("");
+      await onRefresh();
+    }
+  };
+
   const filtered = employees.filter((e) => {
     const q = search.trim().toLowerCase();
     if (!q) return true;
@@ -164,8 +321,23 @@ export function SalarySetupTab({ employees, canConfigureSalary, onRefresh }: Sal
             className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
           />
         </div>
-        <div className="text-xs text-slate-500">
-          Pay Type: <strong className="text-[#091329]">Monthly Fixed Salary Only</strong>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="text-xs text-slate-500">
+            Attendance Tracking Start:{" "}
+            <strong className="text-[#091329]">
+              {formatShortDate(policy?.attendanceTrackingStartDateKey || "2026-11-23")}
+            </strong>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setPolicyFeedback(null);
+              setPolicyModalOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-slate-300 bg-white text-xs font-medium text-[#091329] rounded-lg hover:bg-slate-50"
+          >
+            <Settings className="h-3.5 w-3.5" /> Payroll &amp; Attendance Policy
+          </button>
         </div>
       </div>
 
@@ -174,8 +346,9 @@ export function SalarySetupTab({ employees, canConfigureSalary, onRefresh }: Sal
           <thead className="bg-slate-50 text-slate-600 text-xs uppercase">
             <tr>
               <th className="px-4 py-3">Employee ID</th>
-              <th className="px-4 py-3">Employee</th>
+              <th className="px-4 py-3">Employee &amp; Designation</th>
               <th className="px-4 py-3">Department</th>
+              <th className="px-4 py-3">Joining Date</th>
               <th className="px-4 py-3 text-right">Fixed Monthly Gross</th>
               <th className="px-4 py-3">Statutory Flags</th>
               <th className="px-4 py-3">Bank / Mode</th>
@@ -194,19 +367,44 @@ export function SalarySetupTab({ employees, canConfigureSalary, onRefresh }: Sal
                     <div className="font-medium text-[#091329]">{emp.name}</div>
                     <div className="text-xs text-slate-500">{emp.designation}</div>
                   </td>
+                  <td className="px-4 py-3 text-xs text-slate-600">{s?.department || "-"}</td>
                   <td className="px-4 py-3 text-xs text-slate-600">
-                    {s?.department || "-"}
+                    {emp.joiningDate ? (
+                      formatShortDate(emp.joiningDate)
+                    ) : (
+                      <span className="text-amber-700 font-medium">Not set</span>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-right font-semibold text-[#091329]">
-                    {s ? formatINR(s.grossMonthlySalary) : <span className="text-amber-700 text-xs font-normal">Not Configured</span>}
+                    {s ? (
+                      formatINR(s.grossMonthlySalary)
+                    ) : (
+                      <span className="text-amber-700 text-xs font-normal">Not Configured</span>
+                    )}
                   </td>
                   <td className="px-4 py-3">
                     {s ? (
                       <div className="flex flex-wrap gap-1">
-                        {s.pfApplicable && <span className="px-1.5 py-0.5 text-[10px] rounded bg-blue-50 text-blue-700 border border-blue-200">PF</span>}
-                        {s.esiApplicable && <span className="px-1.5 py-0.5 text-[10px] rounded bg-purple-50 text-purple-700 border border-purple-200">ESI</span>}
-                        {s.ptApplicable && <span className="px-1.5 py-0.5 text-[10px] rounded bg-amber-50 text-amber-700 border border-amber-200">PT</span>}
-                        {s.tdsApplicable && <span className="px-1.5 py-0.5 text-[10px] rounded bg-slate-100 text-slate-700 border border-slate-200">TDS</span>}
+                        {s.pfApplicable && (
+                          <span className="px-1.5 py-0.5 text-[10px] rounded bg-blue-50 text-blue-700 border border-blue-200">
+                            PF
+                          </span>
+                        )}
+                        {s.esiApplicable && (
+                          <span className="px-1.5 py-0.5 text-[10px] rounded bg-purple-50 text-purple-700 border border-purple-200">
+                            ESI
+                          </span>
+                        )}
+                        {s.ptApplicable && (
+                          <span className="px-1.5 py-0.5 text-[10px] rounded bg-amber-50 text-amber-700 border border-amber-200">
+                            PT
+                          </span>
+                        )}
+                        {s.tdsApplicable && (
+                          <span className="px-1.5 py-0.5 text-[10px] rounded bg-slate-100 text-slate-700 border border-slate-200">
+                            TDS
+                          </span>
+                        )}
                         {!s.pfApplicable && !s.esiApplicable && !s.ptApplicable && !s.tdsApplicable && (
                           <span className="text-xs text-slate-400">None</span>
                         )}
@@ -266,7 +464,9 @@ export function SalarySetupTab({ employees, canConfigureSalary, onRefresh }: Sal
                 <h3 className="text-lg font-bold text-[#091329]">
                   {editingEmployee.name} ({editingEmployee.employeeId})
                 </h3>
-                <p className="text-xs text-slate-500">Monthly Fixed Salary & Payment Structure</p>
+                <p className="text-xs text-slate-500">
+                  {editingEmployee.designation} • Individual Monthly Fixed Salary Configuration
+                </p>
               </div>
               <button
                 type="button"
@@ -284,10 +484,16 @@ export function SalarySetupTab({ employees, canConfigureSalary, onRefresh }: Sal
                 </div>
               )}
 
-              {/* Employment & HR Details */}
-              <div>
-                <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">
-                  Employment & HR Metadata
+              {joiningDateFixMsg && (
+                <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs rounded-lg">
+                  {joiningDateFixMsg}
+                </div>
+              )}
+
+              {/* Employment & Single-Source-of-Truth Joining Date */}
+              <div className="space-y-3">
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Employment &amp; HR Record (Employee Management Source of Truth)
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
@@ -300,16 +506,22 @@ export function SalarySetupTab({ employees, canConfigureSalary, onRefresh }: Sal
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">Date of Joining</label>
-                    <input
-                      type="date"
-                      value={dateOfJoining}
-                      onChange={(e) => setDateOfJoining(e.target.value)}
-                      className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm"
-                    />
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Date of Joining (Read-Only)
+                    </label>
+                    <div className="flex items-center gap-2 border border-slate-200 bg-slate-50 rounded-lg px-3 py-1.5 text-sm text-[#091329]">
+                      <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                      <span>
+                        {editingEmployee.joiningDate
+                          ? formatShortDate(editingEmployee.joiningDate)
+                          : "Missing in Employee Record"}
+                      </span>
+                    </div>
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">Annual Paid Leave Quota</label>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Annual Paid Leave Quota
+                    </label>
                     <input
                       type="number"
                       min="0"
@@ -319,17 +531,94 @@ export function SalarySetupTab({ employees, canConfigureSalary, onRefresh }: Sal
                     />
                   </div>
                 </div>
+
+                {!editingEmployee.joiningDate && (
+                  <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 space-y-2">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                      <div>
+                        <p className="font-semibold">
+                          No Date of Joining is set in Employee Management for {editingEmployee.name}.
+                        </p>
+                        <p className="text-amber-800 mt-0.5">
+                          Payroll uses Employee Management as the single source of truth and does not store a duplicate date or default to today.
+                        </p>
+                      </div>
+                    </div>
+                    {canEditEmployee ? (
+                      <div className="flex flex-wrap items-center gap-2 pl-6">
+                        {!fixingJoiningDate ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setFixingJoiningDate(true)}
+                              className="px-2.5 py-1 bg-amber-700 text-white rounded text-xs font-medium hover:bg-amber-800"
+                            >
+                              Set on Employee Record
+                            </button>
+                            <Link
+                              href={`/admin/employees?edit=${editingEmployee.id}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-amber-300 rounded text-xs font-medium text-amber-900 hover:bg-amber-100"
+                            >
+                              Open in Employee Management <ExternalLink className="h-3 w-3" />
+                            </Link>
+                          </>
+                        ) : (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              type="date"
+                              value={joiningDateFixValue}
+                              onChange={(e) => setJoiningDateFixValue(e.target.value)}
+                              className="border border-amber-300 bg-white rounded px-2 py-1 text-xs"
+                            />
+                            <button
+                              type="button"
+                              disabled={!joiningDateFixValue || saving}
+                              onClick={handleCorrectEmployeeJoiningDate}
+                              className="px-2.5 py-1 bg-[#091329] text-white rounded text-xs font-medium"
+                            >
+                              Save to Employee Record
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setFixingJoiningDate(false)}
+                              className="px-2 py-1 text-xs text-amber-800 hover:underline"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="pl-6 text-[11px] text-amber-800">
+                        An administrator with Employee Edit permission must update the Date of Joining in Employee Management.
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Monthly Fixed Components */}
               <div>
-                <div className="flex items-center justify-between mb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                   <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                     Fixed Monthly Salary Components (INR)
                   </h4>
-                  <span className="text-sm font-bold text-[#091329]">
-                    Monthly Gross: {formatINR(liveGrossPreview)}
-                  </span>
+                  <div className="flex items-center gap-3">
+                    {designationConfigByKey.has(editingEmployee.designation) && (
+                      <button
+                        type="button"
+                        onClick={applyDesignationReference}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-blue-50 text-blue-800 border border-blue-200 rounded-md hover:bg-blue-100"
+                      >
+                        <Sparkles className="h-3 w-3" /> Load {editingEmployee.designation} Reference (
+                        {formatINR(designationConfigByKey.get(editingEmployee.designation).grossMonthlySalary)})
+                      </button>
+                    )}
+                    <span className="text-sm font-bold text-[#091329]">
+                      Monthly Gross: {formatINR(liveGrossPreview)}
+                    </span>
+                  </div>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                   {[
@@ -355,12 +644,12 @@ export function SalarySetupTab({ employees, canConfigureSalary, onRefresh }: Sal
                 </div>
               </div>
 
-              {/* Statutory Eligibility (Optional) */}
+              {/* Statutory Eligibility */}
               <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/70 space-y-3">
                 <div className="flex items-center gap-2">
                   <ShieldCheck className="h-4 w-4 text-[#091329]" />
                   <h4 className="text-xs font-semibold uppercase tracking-wider text-[#091329]">
-                    Statutory & Tax Applicability (Only Deducted When Checked)
+                    Statutory &amp; Tax Applicability (Only Deducted When Checked)
                   </h4>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
@@ -491,7 +780,7 @@ export function SalarySetupTab({ employees, canConfigureSalary, onRefresh }: Sal
               {/* Bank & Payment Info */}
               <div>
                 <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">
-                  Bank & Payment Details (Restricted & Masked on Payslips)
+                  Bank &amp; Payment Details (Restricted &amp; Masked on Payslips)
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
@@ -578,7 +867,7 @@ export function SalarySetupTab({ employees, canConfigureSalary, onRefresh }: Sal
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Revision Reason / Remarks *</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Revision Reason *</label>
                   <input
                     type="text"
                     value={revisionReason}
@@ -642,10 +931,199 @@ export function SalarySetupTab({ employees, canConfigureSalary, onRefresh }: Sal
                   </div>
                   <p className="text-slate-600">{rev.reason}</p>
                   <p className="text-slate-400">
-                    Updated on {formatShortDate(rev.createdAt)} {rev.changedByEmail ? `by ${rev.changedByEmail}` : ""}
+                    Updated on {formatShortDate(rev.createdAt)}{" "}
+                    {rev.changedByEmail ? `by ${rev.changedByEmail}` : ""}
                   </p>
                 </div>
               ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Company Payroll Policy & Historical Attendance Tracking Cutoff Modal */}
+      {policyModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-xl border border-slate-200">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold text-[#091329]">
+                  Company Payroll, LWP &amp; Attendance Tracking Policy
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Configure LWP divisor, weekly offs, public holidays, and historical attendance cutoff.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPolicyModalOpen(false)}
+                className="p-1 hover:bg-slate-100 rounded-lg"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {policyFeedback && (
+              <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs rounded-lg">
+                {policyFeedback}
+              </div>
+            )}
+
+            <form onSubmit={handleSavePolicy} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Attendance Tracking Start Date *
+                  </label>
+                  <input
+                    type="date"
+                    value={trackingStartKey}
+                    onChange={(e) => setTrackingStartKey(e.target.value)}
+                    disabled={!canConfigureSalary}
+                    className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm"
+                  />
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Dates before this date are treated as covered without flagging missing attendance.
+                  </p>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    LWP / Unpaid Absence Divisor
+                  </label>
+                  <select
+                    value={lwpBasis}
+                    onChange={(e) => setLwpBasis(e.target.value as any)}
+                    disabled={!canConfigureSalary}
+                    className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm"
+                  >
+                    <option value="CALENDAR_DAYS">Actual Calendar Days (28 / 29 / 30 / 31)</option>
+                    <option value="FIXED_30">Fixed 30-Day Standard Divisor</option>
+                    <option value="WORKING_DAYS">Scheduled Working Days Only</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Paid Weekly Off Day(s)</label>
+                <div className="flex flex-wrap gap-1.5">
+                  {WEEKDAYS.map((wd) => {
+                    const active = weeklyOffs.includes(wd.value);
+                    return (
+                      <button
+                        key={wd.value}
+                        type="button"
+                        disabled={!canConfigureSalary}
+                        onClick={() => toggleWeekday(wd.value)}
+                        className={`px-2.5 py-1 text-xs font-medium rounded-md border ${
+                          active
+                            ? "bg-[#091329] text-white border-[#091329]"
+                            : "bg-white text-slate-600 border-slate-300 hover:bg-slate-50"
+                        }`}
+                      >
+                        {wd.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Legal Name (Payslip)</label>
+                  <input
+                    type="text"
+                    value={companyLegalName}
+                    onChange={(e) => setCompanyLegalName(e.target.value)}
+                    disabled={!canConfigureSalary}
+                    className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Reply-To Email</label>
+                  <input
+                    type="email"
+                    value={contactEmail}
+                    onChange={(e) => setContactEmail(e.target.value)}
+                    disabled={!canConfigureSalary}
+                    className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Official Address</label>
+                <input
+                  type="text"
+                  value={companyAddress}
+                  onChange={(e) => setCompanyAddress(e.target.value)}
+                  disabled={!canConfigureSalary}
+                  className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm"
+                />
+              </div>
+
+              {canConfigureSalary && (
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-4 py-2 bg-[#091329] text-white text-xs font-semibold rounded-lg hover:bg-[#162850]"
+                >
+                  Save Policy Settings
+                </button>
+              )}
+            </form>
+
+            {/* Holidays sub-section */}
+            <div className="pt-4 border-t border-slate-200 space-y-3">
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Paid Public Holidays
+              </h4>
+              {canConfigureSalary && (
+                <form onSubmit={handleAddHoliday} className="flex flex-wrap gap-2">
+                  <input
+                    type="date"
+                    value={holidayDate}
+                    onChange={(e) => setHolidayDate(e.target.value)}
+                    required
+                    className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Holiday name"
+                    value={holidayName}
+                    onChange={(e) => setHolidayName(e.target.value)}
+                    required
+                    className="flex-1 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs"
+                  />
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="px-3 py-1.5 border border-[#091329] text-[#091329] text-xs font-medium rounded-lg hover:bg-slate-50"
+                  >
+                    + Add Holiday
+                  </button>
+                </form>
+              )}
+              <div className="max-h-36 overflow-y-auto divide-y divide-slate-100">
+                {holidays.length === 0 ? (
+                  <p className="text-xs text-slate-400">No holidays configured yet.</p>
+                ) : (
+                  holidays.map((h) => (
+                    <div key={h.id} className="py-1.5 flex items-center justify-between text-xs">
+                      <span>
+                        <strong>{h.name}</strong> ({formatShortDate(h.dateKey)})
+                      </span>
+                      {canConfigureSalary && (
+                        <button
+                          type="button"
+                          onClick={() => deletePayrollHolidayAction(h.id).then(() => onRefresh())}
+                          className="text-slate-400 hover:text-rose-600 p-1"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
             </div>
           </div>
         </div>

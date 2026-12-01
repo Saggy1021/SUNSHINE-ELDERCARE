@@ -60,6 +60,7 @@ export async function createEmployeeCore(
     contactNumber,
     email,
     dateOfBirth,
+    joiningDate,
     photoReference,
     publicBiography,
   } = parsed.data;
@@ -69,13 +70,22 @@ export async function createEmployeeCore(
     return { success: false, error: "Date of Birth must be a valid past date" };
   }
 
+  let parsedJoiningDate: Date | null = null;
+  if (joiningDate && joiningDate.trim()) {
+    const jd = new Date(`${joiningDate.trim()}T00:00:00.000+05:30`);
+    if (isNaN(jd.getTime())) {
+      return { success: false, error: "Invalid Joining Date format." };
+    }
+    parsedJoiningDate = jd;
+  }
+
   const digitsOnly = contactNumber.trim().replace(/\D/g, "");
   const normalizedContact =
     digitsOnly.length === 12 && digitsOnly.startsWith("91")
       ? digitsOnly.slice(2)
       : digitsOnly.length === 11 && digitsOnly.startsWith("0")
-      ? digitsOnly.slice(1)
-      : digitsOnly;
+        ? digitsOnly.slice(1)
+        : digitsOnly;
 
   const normalizedEmail = email.trim().toLowerCase();
 
@@ -110,6 +120,7 @@ export async function createEmployeeCore(
         lastName: lastName.trim(),
         designation: designation.trim(),
         dateOfBirth: dobDate,
+        joiningDate: parsedJoiningDate,
         contactNumber: normalizedContact,
         email: normalizedEmail,
         photoReference: photoReference || null,
@@ -137,7 +148,7 @@ export async function createEmployeeCore(
   };
 
   if (typeof database.$transaction === "function") {
-    return database.$transaction(runCreateTx, { maxWait: 10000, timeout: 15000 });
+    return database.$transaction(runCreateTx);
   }
   return runCreateTx(database);
 }
@@ -249,6 +260,20 @@ export async function updateEmployee(id: string, data: Partial<EmployeeInput>): 
       }
     }
 
+    let parsedJoiningDate: Date | null = current.joiningDate ?? null;
+    if (data.joiningDate !== undefined) {
+      const jdStr = data.joiningDate?.trim();
+      if (!jdStr) {
+        parsedJoiningDate = null;
+      } else {
+        const jd = new Date(`${jdStr}T00:00:00.000+05:30`);
+        if (isNaN(jd.getTime())) {
+          return { success: false, error: "Invalid Joining Date format." };
+        }
+        parsedJoiningDate = jd;
+      }
+    }
+
     // Employee ID must remain strictly read-only: do NOT allow changing employeeId
     const targetEmployeeId = current.employeeId;
 
@@ -260,6 +285,7 @@ export async function updateEmployee(id: string, data: Partial<EmployeeInput>): 
         lastName: data.lastName !== undefined ? data.lastName.trim() : current.lastName,
         designation: data.designation !== undefined ? data.designation.trim() : current.designation,
         dateOfBirth: dobDate,
+        joiningDate: parsedJoiningDate,
         contactNumber: sanitizedContact,
         email: sanitizedEmail,
         photoReference: data.photoReference !== undefined ? data.photoReference : current.photoReference,
@@ -274,6 +300,7 @@ export async function updateEmployee(id: string, data: Partial<EmployeeInput>): 
     });
 
     revalidatePath('/admin/employees');
+    revalidatePath('/admin/payroll');
     revalidatePath('/admin/schedule');
     revalidatePath('/admin/care');
 
@@ -312,8 +339,8 @@ export async function regenerateEmployeeIdCore(
     const dobDay = overrideDobDay
       ? overrideDobDay.padStart(2, "0")
       : current.dateOfBirth
-      ? EmployeeIdentityService.extractDobDay(current.dateOfBirth)
-      : null;
+        ? EmployeeIdentityService.extractDobDay(current.dateOfBirth)
+        : null;
 
     if (!dobDay || !/^\d{2}$/.test(dobDay)) {
       return {
@@ -426,6 +453,7 @@ export async function toggleEmployeeStatus(id: string): Promise<{ success: boole
     });
 
     revalidatePath('/admin/employees');
+    revalidatePath('/admin/payroll');
     revalidatePath('/admin/schedule');
     revalidatePath('/admin/care');
 
@@ -450,6 +478,7 @@ export async function activateEmployee(id: string): Promise<{ success: boolean; 
     });
 
     revalidatePath('/admin/employees');
+    revalidatePath('/admin/payroll');
     revalidatePath('/admin/schedule');
     revalidatePath('/admin/care');
 
@@ -474,6 +503,7 @@ export async function deactivateEmployee(id: string): Promise<{ success: boolean
     });
 
     revalidatePath('/admin/employees');
+    revalidatePath('/admin/payroll');
     revalidatePath('/admin/schedule');
     revalidatePath('/admin/care');
 

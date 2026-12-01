@@ -7,6 +7,10 @@ import { RateLimitService } from "@/lib/services/rate-limit";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { PayrollService } from "@/lib/services/payroll/payroll-service";
 import {
+  DesignationSalaryInput,
+  DesignationSalaryService,
+} from "@/lib/services/payroll/designation-service";
+import {
   AdjustmentCategory,
   AdjustmentType,
   LwpDeductionBasis,
@@ -33,19 +37,31 @@ function wrapActionError(error: any, fallback: string) {
 export async function getPayrollBootstrapAction() {
   try {
     await requirePayrollPermission(PERMISSIONS.PAYROLL_VIEW);
-    const [policy, holidays, employees, periods, reports] = await Promise.all([
+    const [policy, holidays, designationSalaries, employees, periods, reports] = await Promise.all([
       PayrollService.getOrCreatePolicy(),
       PayrollService.listHolidays(),
+      DesignationSalaryService.listDesignationSalaries(),
       PayrollService.listEmployeesWithSalaryStructures(),
       PayrollService.listPayrollPeriods(),
       PayrollService.getReportsOverview(),
     ]);
     return {
       success: true as const,
-      data: { policy, holidays, employees, periods, reports },
+      data: { policy, holidays, designationSalaries, employees, periods, reports },
     };
   } catch (error: any) {
     return wrapActionError(error, "Failed to load payroll data.");
+  }
+}
+
+export async function saveDesignationSalaryAction(input: DesignationSalaryInput) {
+  try {
+    const actor = await requirePayrollPermission(PERMISSIONS.PAYROLL_CONFIGURE_SALARY);
+    const saved = await DesignationSalaryService.saveDesignationSalary(input, actor);
+    revalidatePath("/admin/payroll");
+    return { success: true as const, designationSalary: saved };
+  } catch (error: any) {
+    return wrapActionError(error, "Failed to save designation salary.");
   }
 }
 
@@ -57,6 +73,7 @@ export async function updatePayrollPolicyAction(input: {
   senderEmail?: string;
   weeklyOffDays?: number[];
   lwpDeductionBasis?: LwpDeductionBasis;
+  attendanceTrackingStartDateKey?: string;
   defaultClPerYear?: number;
   defaultSlPerYear?: number;
   defaultElPerYear?: number;
@@ -99,10 +116,48 @@ export async function deletePayrollHolidayAction(holidayId: string) {
   }
 }
 
+/**
+ * Updates the canonical Employee.joiningDate on Employee Management directly
+ * when an employee record lacks a joining date. Strictly gated on EMPLOYEE_EDIT.
+ */
+export async function updateEmployeeJoiningDateFromPayrollAction(input: {
+  employeeId: string;
+  joiningDate: string;
+}) {
+  try {
+    const actor = await requirePayrollPermission(PERMISSIONS.EMPLOYEE_EDIT);
+    const jdStr = (input.joiningDate || "").trim();
+    if (!jdStr) {
+      throw new Error("Please select a valid Joining Date.");
+    }
+    const parsed = new Date(`${jdStr}T00:00:00.000+05:30`);
+    if (isNaN(parsed.getTime())) {
+      throw new Error("Invalid Joining Date format.");
+    }
+    await db.employee.update({
+      where: { id: input.employeeId },
+      data: { joiningDate: parsed },
+    });
+    await db.auditLog.create({
+      data: {
+        actorUserId: actor.userId,
+        action: "EMPLOYEE_UPDATED",
+        entityType: "Employee",
+        entityId: input.employeeId,
+        metadata: { updatedFields: ["joiningDate"], source: "payroll_missing_joining_date_fix" },
+      },
+    });
+    revalidatePath("/admin/employees");
+    revalidatePath("/admin/payroll");
+    return { success: true as const };
+  } catch (error: any) {
+    return wrapActionError(error, "Failed to update employee joining date.");
+  }
+}
+
 export async function saveEmployeeSalaryStructureAction(input: {
   employeeId: string;
   department?: string | null;
-  dateOfJoining?: string | null;
   bankName?: string | null;
   accountHolderName?: string | null;
   accountNumber?: string | null;
@@ -231,6 +286,60 @@ export async function removePayrollAdjustmentAction(adjustmentId: string) {
   }
 }
 
+export async function deleteOrVoidPayrollEntryAction(input: {
+  payrollEntryId: string;
+  reason: string;
+}) {
+  try {
+    const actor = await requirePayrollPermission(PERMISSIONS.PAYROLL_PREPARE);
+    const canApprove = await AuthorizationService.can(
+      actor.userId,
+      PERMISSIONS.PAYROLL_APPROVE,
+      actor.email
+    );
+    const res = await PayrollService.deleteOrVoidPayrollEntry(
+      { payrollEntryId: input.payrollEntryId, reason: input.reason, canApprove },
+      actor
+    );
+    revalidatePath("/admin/payroll");
+    return { success: true as const, mode: res.mode };
+  } catch (error: any) {
+    return wrapActionError(error, "Failed to delete or void payroll entry.");
+  }
+}
+
+export async function regenerateSingleEmployeeEntryAction(input: {
+  periodId: string;
+  employeeId: string;
+}) {
+  try {
+    const actor = await requirePayrollPermission(PERMISSIONS.PAYROLL_PREPARE);
+    const res = await PayrollService.regenerateSingleEmployeeEntry(input, actor);
+    revalidatePath("/admin/payroll");
+    return { success: true as const, entryId: res.entryId };
+  } catch (error: any) {
+    return wrapActionError(error, "Failed to generate individual payroll entry.");
+  }
+}
+
+export async function approveSinglePayrollEntryAction(input: {
+  payrollEntryId: string;
+  approvalNotes?: string | null;
+}) {
+  try {
+    const actor = await requirePayrollPermission(PERMISSIONS.PAYROLL_APPROVE);
+    await PayrollService.approveSinglePayrollEntry(
+      input.payrollEntryId,
+      input.approvalNotes || null,
+      actor
+    );
+    revalidatePath("/admin/payroll");
+    return { success: true as const };
+  } catch (error: any) {
+    return wrapActionError(error, "Failed to approve employee payroll entry.");
+  }
+}
+
 export async function submitPayrollForApprovalAction(periodId: string) {
   try {
     const actor = await requirePayrollPermission(PERMISSIONS.PAYROLL_PREPARE);
@@ -286,12 +395,24 @@ export async function sendBatchPayslipEmailsAction(payslipIds: string[]) {
   }
 }
 
+export async function sendMissingPayslipsForPeriodAction(periodId: string) {
+  try {
+    const actor = await requirePayrollPermission(PERMISSIONS.PAYROLL_EMAIL);
+    const res = await PayrollService.sendMissingPayslipsForPeriod(periodId, actor);
+    revalidatePath("/admin/payroll");
+    return { success: true as const, ...res };
+  } catch (error: any) {
+    return wrapActionError(error, "Failed to email missing payslips.");
+  }
+}
+
 export async function recordSalaryPaymentAction(input: {
   payrollEntryId: string;
   amount: number;
   paymentDate: string;
   paymentMode: string;
   referenceNumber?: string;
+  chequeNumber?: string;
   remarks?: string;
 }) {
   try {

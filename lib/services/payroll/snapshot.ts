@@ -40,12 +40,12 @@ export function buildPayslipSnapshot(params: {
     firstName: string;
     lastName: string;
     designation: string;
+    joiningDate?: Date | string | null;
     email?: string | null;
     contactNumber?: string | null;
   };
   salaryStructure: {
     department?: string | null;
-    dateOfJoining?: Date | string | null;
     panNumber?: string | null;
     paymentPreference?: string | null;
     bankName?: string | null;
@@ -137,8 +137,9 @@ export function buildPayslipSnapshot(params: {
   const totalDeductions = roundINR(toNumber(entry.totalDeductions));
   const netPay = roundINR(toNumber(entry.netPay));
 
-  const doj = salaryStructure?.dateOfJoining
-    ? new Date(salaryStructure.dateOfJoining).toISOString()
+  // Single source of truth: retrieve Date of Joining exclusively from Employee Management
+  const doj = employee.joiningDate
+    ? new Date(employee.joiningDate).toISOString()
     : null;
 
   return {
@@ -172,6 +173,7 @@ export function buildPayslipSnapshot(params: {
     attendance: {
       calendarDays: entry.calendarDays,
       presentDays: entry.presentDays,
+      preTrackingDays: entry.preTrackingDays || 0,
       weeklyOffDays: entry.weeklyOffDays,
       holidayDays: entry.holidayDays,
       paidLeaveDays: entry.paidLeaveDays,

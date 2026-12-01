@@ -47,6 +47,7 @@ export const employeeSchema = z.object({
       }
     ),
   photoReference: z.string().optional().or(z.literal("")),
+  joiningDate: z.string().optional().or(z.literal("")),
   status: z.enum(["ACTIVE", "INACTIVE"]).default("ACTIVE"),
   publicBiography: z.string().optional().or(z.literal("")),
 });
@@ -96,6 +97,7 @@ export const updateEmployeeSchema = z.object({
       }
     ),
   photoReference: z.string().optional().or(z.literal("")),
+  joiningDate: z.string().optional().or(z.literal("")),
   status: z.enum(["ACTIVE", "INACTIVE"]).optional(),
   publicBiography: z.string().optional().or(z.literal("")),
 });

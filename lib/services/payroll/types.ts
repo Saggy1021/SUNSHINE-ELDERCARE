@@ -54,6 +54,7 @@ export interface StatutoryFlagsInput {
 export interface AttendanceSummaryInput {
   calendarDays: number;
   presentDays: number;
+  preTrackingDays?: number;
   weeklyOffDays: number;
   holidayDays: number;
   paidLeaveDays: number;
@@ -148,6 +149,7 @@ export interface PayslipSnapshot {
   attendance: {
     calendarDays: number;
     presentDays: number;
+    preTrackingDays?: number;
     weeklyOffDays: number;
     holidayDays: number;
     paidLeaveDays: number;

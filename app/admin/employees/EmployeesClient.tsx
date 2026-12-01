@@ -30,6 +30,7 @@ interface EmployeesClientProps {
   roles?: any[];
   initialEmployees?: any[];
   employees?: any[];
+  initialEditEmployeeId?: string | null;
   permissions?: {
     isOwner?: boolean;
     canManageAdmins?: boolean;
@@ -63,6 +64,7 @@ export function EmployeesClient({
   roles = [],
   initialEmployees,
   employees: legacyEmployees,
+  initialEditEmployeeId = null,
   permissions = {},
 }: EmployeesClientProps) {
   const router = useRouter();
@@ -84,7 +86,11 @@ export function EmployeesClient({
   const [employeeSearch, setEmployeeSearch] = useState("");
   const [employeeStatusFilter, setEmployeeStatusFilter] = useState<string>("ALL");
   const [isCreatingEmployee, setIsCreatingEmployee] = useState(false);
-  const [editingEmployee, setEditingEmployee] = useState<any | null>(null);
+  const [editingEmployee, setEditingEmployee] = useState<any | null>(() => {
+    if (!initialEditEmployeeId) return null;
+    const list = initialEmployees || legacyEmployees || [];
+    return list.find((e) => e.id === initialEditEmployeeId) || null;
+  });
   const [employeeSubmitting, setEmployeeSubmitting] = useState(false);
   const [employeeError, setEmployeeError] = useState<string | null>(null);
   const [employeeSuccessMsg, setEmployeeSuccessMsg] = useState<string | null>(null);
@@ -183,6 +189,7 @@ export function EmployeesClient({
     const contactNumber = (formData.get("contactNumber") as string)?.trim();
     const email = (formData.get("email") as string)?.trim();
     const dateOfBirth = (formData.get("dateOfBirth") as string)?.trim();
+    const joiningDate = (formData.get("joiningDate") as string)?.trim() || undefined;
     const publicBiography = (formData.get("publicBiography") as string)?.trim() || undefined;
 
     try {
@@ -194,6 +201,7 @@ export function EmployeesClient({
         contactNumber,
         email,
         dateOfBirth,
+        joiningDate,
         status: "ACTIVE",
         publicBiography,
       });
@@ -232,6 +240,7 @@ export function EmployeesClient({
     const contactNumber = (formData.get("contactNumber") as string)?.trim();
     const email = (formData.get("email") as string)?.trim();
     const dateOfBirth = (formData.get("dateOfBirth") as string)?.trim();
+    const joiningDate = (formData.get("joiningDate") as string)?.trim() ?? "";
     const status = (formData.get("status") as "ACTIVE" | "INACTIVE") || editingEmployee.status;
     const publicBiography = (formData.get("publicBiography") as string)?.trim() || undefined;
 
@@ -243,6 +252,7 @@ export function EmployeesClient({
         contactNumber,
         email,
         dateOfBirth,
+        joiningDate,
         status,
         publicBiography,
       });
@@ -790,7 +800,15 @@ export function EmployeesClient({
                           <td className="px-6 py-4 text-xs text-slate-600">
                             <div className="flex items-center gap-1.5">
                               <Calendar className="h-3 w-3 text-slate-400 shrink-0" />
-                              <span suppressHydrationWarning>{formatDate(emp.createdAt)}</span>
+                              <span suppressHydrationWarning>
+                                {emp.joiningDate ? (
+                                  formatDate(emp.joiningDate)
+                                ) : (
+                                  <span className="text-amber-700" title="Joining date not explicitly set; showing portal creation date">
+                                    Not set ({formatDate(emp.createdAt)})
+                                  </span>
+                                )}
+                              </span>
                             </div>
                           </td>
 
@@ -1163,6 +1181,17 @@ export function EmployeesClient({
                 </p>
               </div>
 
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Date of Joining <span className="text-slate-400 font-normal">(Official employment start date)</span>
+                </label>
+                <input
+                  type="date"
+                  name="joiningDate"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-[#1A365D] outline-none"
+                />
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -1319,6 +1348,22 @@ export function EmployeesClient({
                 <p className="text-[11px] text-slate-400 mt-1">
                   Canonical Employee ID is immutable and strictly preserved across updates.
                 </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Date of Joining <span className="text-slate-400 font-normal">(Single source of truth for Payroll)</span>
+                </label>
+                <input
+                  type="date"
+                  name="joiningDate"
+                  defaultValue={
+                    editingEmployee.joiningDate
+                      ? new Date(editingEmployee.joiningDate).toISOString().split("T")[0]
+                      : ""
+                  }
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-[#1A365D] outline-none"
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
