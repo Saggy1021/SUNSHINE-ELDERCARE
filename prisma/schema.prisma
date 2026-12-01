@@ -674,7 +674,7 @@ model MemberSequence {
 model Employee {
   visitAssignments VisitAssignment[]
   id             String  @id @default(cuid())
-  employeeId     String  @unique // e.g. SEC101SAAR
+  employeeId     String  @unique // e.g. SE101RAJK01
   firstName      String
   lastName       String
   dateOfBirth    DateTime?

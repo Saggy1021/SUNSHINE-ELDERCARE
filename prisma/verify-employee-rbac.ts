@@ -60,19 +60,19 @@ async function runTests() {
 
     // 2. Test Employee ID Generation
     console.log("Testing Employee ID generation...");
-    const empId1 = await EmployeeIdentityService.generateEmployeeId("Sagnik", "Kar");
-    const empId2 = await EmployeeIdentityService.generateEmployeeId("John", "Doe");
+    const empId1 = await EmployeeIdentityService.generateEmployeeId("Raja", "Kar", "1968-04-01");
+    const empId2 = await EmployeeIdentityService.generateEmployeeId("John", "Doe", "1990-05-15");
     
-    // Test formatting SEC101SAAR (strictly NO slashes, First 2 + Last 2 rule)
-    if (!empId1.startsWith("SEC") || !empId1.endsWith("SAAR") || empId1.includes("/")) {
-      throw new Error(`Invalid employee ID format for Sagnik Kar: ${empId1}`);
+    // Test formatting SE101RAJK01 (strictly NO slashes, SE + 3-digit + First 3 + First 1 + DOB day)
+    if (!empId1.startsWith("SE") || !empId1.endsWith("RAJK01") || empId1.includes("/")) {
+      throw new Error(`Invalid employee ID format for Raja Kar: ${empId1}`);
     }
-    if (!empId2.startsWith("SEC") || !empId2.endsWith("JODE") || empId2.includes("/")) {
+    if (!empId2.startsWith("SE") || !empId2.endsWith("JOHD15") || empId2.includes("/")) {
       throw new Error(`Invalid employee ID format for John Doe: ${empId2}`);
     }
 
-    const match1 = empId1.match(/^SEC(\d+)[A-Z]{4}$/);
-    const match2 = empId2.match(/^SEC(\d+)[A-Z]{4}$/);
+    const match1 = empId1.match(/^SE(\d{3,})[A-Z]{4}\d{2}$/);
+    const match2 = empId2.match(/^SE(\d{3,})[A-Z]{4}\d{2}$/);
     if (!match1 || !match2) {
       throw new Error(`Generated employee IDs do not match canonical regex: ${empId1}, ${empId2}`);
     }
@@ -88,7 +88,7 @@ async function runTests() {
     console.log("Testing concurrent employee creation...");
     const promises = [];
     for (let i = 0; i < 10; i++) {
-      promises.push(EmployeeIdentityService.generateEmployeeId("Test", "User"));
+      promises.push(EmployeeIdentityService.generateEmployeeId("Test", "User", "1995-08-09"));
     }
     const results = await Promise.all(promises);
     

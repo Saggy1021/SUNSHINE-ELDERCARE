@@ -155,18 +155,18 @@ console.log("\n[TEST 1] Validation Schema - Mandatory First/Last Name, Role, Mob
 console.log("\n[TEST 2] Canonical Employee ID Generation & Initials Handling");
 
 {
-  // Test initials generation via authoritative EmployeeIdentityService
-  assert.strictEqual(EmployeeIdentityService.extractSuffix("Sagnik", "Kar"), "SAAR", "Initials for Sagnik Kar should be SAAR");
-  assert.strictEqual(EmployeeIdentityService.extractSuffix("Tanish", "Alam"), "TAAM", "Initials for Tanish Alam should be TAAM");
-  assert.strictEqual(EmployeeIdentityService.extractSuffix("Rahul", "Sharma"), "RAMA", "Initials for Rahul Sharma should be RAMA");
-  assert.strictEqual(EmployeeIdentityService.extractSuffix("Amit", "Mukherjee"), "AMEE", "Initials for Amit Mukherjee should be AMEE");
-  assert.strictEqual(EmployeeIdentityService.extractSuffix("Basudeb", "Kundu"), "BADU", "Initials for Basudeb Kundu should be BADU");
-  assert.strictEqual(EmployeeIdentityService.extractSuffix("A", "B"), "AXBX", "Short names should be padded safely with X to ensure 2 letters each");
+  // Test name code generation via authoritative EmployeeIdentityService
+  // Rule: First 3 letters of First Name + First 1 letter of Surname
+  assert.strictEqual(EmployeeIdentityService.extractNameCode("Tanish", "Alam"), "TANA", "Name code for Tanish Alam should be TANA");
+  assert.strictEqual(EmployeeIdentityService.extractNameCode("Sagnik", "Kar"), "SAGK", "Name code for Sagnik Kar should be SAGK");
+  assert.strictEqual(EmployeeIdentityService.extractNameCode("Maxi", "Kumar"), "MAXK", "Name code for Maxi Kumar should be MAXK");
+  assert.strictEqual(EmployeeIdentityService.extractNameCode("Raja", "Kar"), "RAJK", "Name code for Raja Kar should be RAJK");
+  assert.strictEqual(EmployeeIdentityService.extractNameCode("A", "B"), "AXXB", "Short names should be padded safely with X");
 
-  // Format check: SEC{number}{initials} with strictly NO slashes
-  const sampleId = `SEC173${EmployeeIdentityService.extractSuffix("Ananya", "Roy")}`;
-  assert.match(sampleId, /^SEC\d+[A-Z]{4}$/, "Canonical Employee ID must match SEC{number}{initials} pattern without slashes");
-  assert.strictEqual(sampleId, "SEC173ANOY", "Generated ID matches expected format");
+  // Format check: SE{3-digit}{nameCode}{dobDay} with strictly NO slashes
+  const sampleId = EmployeeIdentityService.buildEmployeeId(101, "Raja", "Kar", "1968-04-01");
+  assert.match(sampleId, /^SE\d{3,}[A-Z]{4}\d{2}$/, "Canonical Employee ID must match SE###NAME+DOBDAY pattern without slashes");
+  assert.strictEqual(sampleId, "SE101RAJK01", "Generated ID matches expected format");
   assert.strictEqual(sampleId.includes("/"), false, "Canonical Employee ID must contain zero slashes");
 
   console.log("✓ Employee ID format and initials extraction validated.");

@@ -37,23 +37,53 @@ export async function getEmployees() {
   })
 }
 
-export async function createEmployee(data: EmployeeInput): Promise<{ success: boolean; employee?: any; error?: string }> {
-  try {
-    const admin = await requirePermission("EMPLOYEE_CREATE")
+/**
+ * Transactional employee creation core: validates input, prevents duplicate emails,
+ * atomically allocates the next 101+ employee sequence number, constructs the canonical
+ * SE###NAME+DOBDAY Employee ID from actual DOB, and creates the record + audit entry.
+ */
+export async function createEmployeeCore(
+  data: EmployeeInput,
+  actorUserId: string,
+  database: any = db
+): Promise<{ success: boolean; employee?: any; error?: string }> {
+  const parsed = employeeSchema.safeParse(data);
+  if (!parsed.success) {
+    const firstErr = parsed.error.issues[0]?.message || "Invalid employee data";
+    return { success: false, error: firstErr };
+  }
 
-    const parsed = employeeSchema.safeParse(data);
-    if (!parsed.success) {
-      const firstErr = parsed.error.issues[0]?.message || "Invalid employee data";
-      return { success: false, error: firstErr };
-    }
-    
-    const { firstName, lastName, designation, contactNumber, email, dateOfBirth, photoReference, publicBiography } = parsed.data;
+  const {
+    firstName,
+    lastName,
+    designation,
+    contactNumber,
+    email,
+    dateOfBirth,
+    photoReference,
+    publicBiography,
+  } = parsed.data;
 
-    // Check for duplicate email across employees
-    const existingEmail = await db.employee.findFirst({
+  const dobDate = new Date(dateOfBirth);
+  if (isNaN(dobDate.getTime())) {
+    return { success: false, error: "Date of Birth must be a valid past date" };
+  }
+
+  const digitsOnly = contactNumber.trim().replace(/\D/g, "");
+  const normalizedContact =
+    digitsOnly.length === 12 && digitsOnly.startsWith("91")
+      ? digitsOnly.slice(2)
+      : digitsOnly.length === 11 && digitsOnly.startsWith("0")
+      ? digitsOnly.slice(1)
+      : digitsOnly;
+
+  const normalizedEmail = email.trim().toLowerCase();
+
+  const runCreateTx = async (tx: any): Promise<{ success: boolean; employee?: any; error?: string }> => {
+    const existingEmail = await tx.employee.findFirst({
       where: {
         email: {
-          equals: email.trim(),
+          equals: normalizedEmail,
           mode: "insensitive",
         },
       },
@@ -65,49 +95,65 @@ export async function createEmployee(data: EmployeeInput): Promise<{ success: bo
       };
     }
 
-    // Authoritative canonical Employee ID generation: strictly derived from first name, last name, and sequence
-    // Frontend input is not allowed to override the authoritative ID
-    const employeeId = await EmployeeIdentityService.generateEmployeeId(firstName, lastName);
+    // Authoritative canonical Employee ID generation: SE + 3-digit number + name code + DOB day
+    const employeeId = await EmployeeIdentityService.generateEmployeeId(
+      firstName,
+      lastName,
+      dobDate,
+      tx
+    );
 
-    const dobDate = new Date(dateOfBirth);
-    const digitsOnly = contactNumber.trim().replace(/\D/g, "");
-    const normalizedContact =
-      digitsOnly.length === 12 && digitsOnly.startsWith("91")
-        ? digitsOnly.slice(2)
-        : digitsOnly.length === 11 && digitsOnly.startsWith("0")
-        ? digitsOnly.slice(1)
-        : digitsOnly;
-
-    // Creating an employee MUST NEVER create an administrator account or user login
-    // Operational status is removed from registration and automatically set to default ACTIVE
-    const employee = await db.employee.create({
+    const employee = await tx.employee.create({
       data: {
         employeeId,
-        firstName,
-        lastName,
-        designation,
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
+        designation: designation.trim(),
         dateOfBirth: dobDate,
         contactNumber: normalizedContact,
-        email: email.trim().toLowerCase(),
+        email: normalizedEmail,
         photoReference: photoReference || null,
-        status: "ACTIVE", // Default ACTIVE status
+        status: "ACTIVE",
         publicBiography: publicBiography || null,
-        userId: null, // Zero dashboard access
-      }
+        userId: null,
+      },
     });
 
-    await logAudit(admin.userId, "EMPLOYEE_CREATED", "Employee", employee.id, {
-      employeeId: employee.employeeId,
-      name: `${employee.firstName} ${employee.lastName}`,
-      designation: employee.designation,
-      status: employee.status,
-    });
-
-    revalidatePath('/admin/employees');
-    revalidatePath('/admin/schedule');
-    revalidatePath('/admin/care');
+    await logAudit(
+      actorUserId,
+      "EMPLOYEE_CREATED",
+      "Employee",
+      employee.id,
+      {
+        employeeId: employee.employeeId,
+        name: `${employee.firstName} ${employee.lastName}`,
+        designation: employee.designation,
+        status: employee.status,
+      },
+      tx
+    );
 
     return { success: true, employee };
+  };
+
+  if (typeof database.$transaction === "function") {
+    return database.$transaction(runCreateTx, { maxWait: 10000, timeout: 15000 });
+  }
+  return runCreateTx(database);
+}
+
+export async function createEmployee(data: EmployeeInput): Promise<{ success: boolean; employee?: any; error?: string }> {
+  try {
+    const admin = await requirePermission("EMPLOYEE_CREATE")
+    const result = await createEmployeeCore(data, admin.userId, db);
+
+    if (result.success) {
+      revalidatePath('/admin/employees');
+      revalidatePath('/admin/schedule');
+      revalidatePath('/admin/care');
+    }
+
+    return result;
   } catch (err: any) {
     console.error("[createEmployee] Error:", err);
     return { success: false, error: err?.message || "Failed to create employee." };
@@ -178,25 +224,29 @@ export async function updateEmployee(id: string, data: Partial<EmployeeInput>): 
       sanitizedEmail = trimmedEmail;
     }
 
-    // Date of Birth validation
+    // Date of Birth validation (preserve existing null DOB if left empty on an existing record with null DOB)
     let dobDate: Date | null = current.dateOfBirth;
     if (data.dateOfBirth !== undefined) {
       const dobStr = data.dateOfBirth?.trim();
       if (!dobStr) {
-        return { success: false, error: "Date of Birth is required." };
+        if (current.dateOfBirth !== null) {
+          return { success: false, error: "Date of Birth is required." };
+        }
+        dobDate = null;
+      } else {
+        const parsedDob = new Date(dobStr);
+        if (isNaN(parsedDob.getTime())) {
+          return { success: false, error: "Invalid Date of Birth format." };
+        }
+        const now = new Date();
+        if (parsedDob > now) {
+          return { success: false, error: "Date of Birth cannot be in the future." };
+        }
+        if (parsedDob.getFullYear() < 1900) {
+          return { success: false, error: "Date of Birth year must be 1900 or later." };
+        }
+        dobDate = parsedDob;
       }
-      const parsedDob = new Date(dobStr);
-      if (isNaN(parsedDob.getTime())) {
-        return { success: false, error: "Invalid Date of Birth format." };
-      }
-      const now = new Date();
-      if (parsedDob > now) {
-        return { success: false, error: "Date of Birth cannot be in the future." };
-      }
-      if (parsedDob.getFullYear() < 1900) {
-        return { success: false, error: "Date of Birth year must be 1900 or later." };
-      }
-      dobDate = parsedDob;
     }
 
     // Employee ID must remain strictly read-only: do NOT allow changing employeeId
@@ -231,6 +281,126 @@ export async function updateEmployee(id: string, data: Partial<EmployeeInput>): 
   } catch (err: any) {
     console.error("[updateEmployee] Error:", err);
     return { success: false, error: err?.message || "Failed to update employee." };
+  }
+}
+
+/**
+ * Controlled Employee ID regeneration preserving the employee's already-allocated
+ * 3-digit employee number (never allocates a new number from EMP_SEQ) and updating
+ * any string Employee ID references transactionally.
+ */
+export async function regenerateEmployeeIdCore(
+  id: string,
+  actorUserId: string,
+  database: any = db,
+  overrideDobDay?: string
+): Promise<{ success: boolean; employee?: any; previousEmployeeId?: string; error?: string }> {
+  const runRegenTx = async (tx: any) => {
+    const current = await tx.employee.findUnique({ where: { id } });
+    if (!current) {
+      return { success: false, error: "Employee not found." };
+    }
+
+    const allocatedNumber = EmployeeIdentityService.extractEmployeeNumber(current.employeeId);
+    if (!allocatedNumber) {
+      return {
+        success: false,
+        error: `Cannot determine allocated employee number from "${current.employeeId}".`,
+      };
+    }
+
+    const dobDay = overrideDobDay
+      ? overrideDobDay.padStart(2, "0")
+      : current.dateOfBirth
+      ? EmployeeIdentityService.extractDobDay(current.dateOfBirth)
+      : null;
+
+    if (!dobDay || !/^\d{2}$/.test(dobDay)) {
+      return {
+        success: false,
+        error: "Date of Birth is required to regenerate Employee ID.",
+      };
+    }
+
+    const previousEmployeeId = current.employeeId;
+    const paddedNumber = EmployeeIdentityService.formatEmployeeNumber(allocatedNumber);
+    const nameCode = EmployeeIdentityService.extractNameCode(current.firstName, current.lastName);
+    const nextEmployeeId = `SE${paddedNumber}${nameCode}${dobDay}`;
+
+    if (nextEmployeeId === previousEmployeeId) {
+      return { success: true, employee: current, previousEmployeeId };
+    }
+
+    const conflict = await tx.employee.findFirst({
+      where: {
+        employeeId: nextEmployeeId,
+        id: { not: current.id },
+      },
+      select: { id: true },
+    });
+    if (conflict) {
+      return {
+        success: false,
+        error: `Cannot regenerate Employee ID: "${nextEmployeeId}" is already assigned to another employee.`,
+      };
+    }
+
+    const updated = await tx.employee.update({
+      where: { id: current.id },
+      data: { employeeId: nextEmployeeId },
+    });
+
+    if (tx.adminInvitation) {
+      await tx.adminInvitation.updateMany({
+        where: { employeeId: previousEmployeeId },
+        data: { employeeId: nextEmployeeId },
+      });
+    }
+
+    await logAudit(
+      actorUserId,
+      "EMPLOYEE_ID_REGENERATED",
+      "Employee",
+      updated.id,
+      {
+        previousEmployeeId,
+        newEmployeeId: nextEmployeeId,
+        preservedNumber: allocatedNumber,
+      },
+      tx
+    );
+
+    return {
+      success: true,
+      employee: updated,
+      previousEmployeeId,
+    };
+  };
+
+  if (typeof database.$transaction === "function") {
+    return database.$transaction(runRegenTx);
+  }
+  return runRegenTx(database);
+}
+
+export async function regenerateEmployeeId(id: string): Promise<{
+  success: boolean;
+  employee?: any;
+  previousEmployeeId?: string;
+  error?: string;
+}> {
+  try {
+    const admin = await requirePermission("EMPLOYEE_EDIT");
+    const result = await regenerateEmployeeIdCore(id, admin.userId, db);
+    if (result.success) {
+      revalidatePath('/admin/employees');
+      revalidatePath('/admin/schedule');
+      revalidatePath('/admin/care');
+    }
+    return result;
+  } catch (err: any) {
+    console.error("[regenerateEmployeeId] Error:", err);
+    return { success: false, error: err?.message || "Failed to regenerate employee ID." };
   }
 }
 

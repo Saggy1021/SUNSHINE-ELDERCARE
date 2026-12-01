@@ -9,13 +9,13 @@ async function main() {
   console.log("SUNSHINE ELDERCARE — EMPLOYEE APP E2E TEST SUITE");
   console.log("=================================================");
 
-  // 1. Locate employee Tanish Alam (SEC185TAAM)
+  // 1. Locate employee Tanish Alam (SE098TANA13)
   const employee = await prisma.employee.findUnique({
-    where: { employeeId: "SEC185TAAM" },
+    where: { employeeId: "SE098TANA13" },
   });
 
   if (!employee) {
-    throw new Error("Employee SEC185TAAM not found in database!");
+    throw new Error("Employee SE098TANA13 not found in database!");
   }
 
   console.log(`✓ Located employee: ${employee.firstName} ${employee.lastName} (${employee.employeeId})`);
