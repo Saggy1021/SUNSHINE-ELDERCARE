@@ -746,6 +746,98 @@ async function runPayrollTests() {
   assert.ok(PERMISSIONS.PAYROLL_VIEW && PERMISSIONS.PAYROLL_APPROVE);
   console.log("PASS: 8. Valid A4 PDF, 4-section navigation structure, & RBAC checks");
 
+  // 9. Regression checks: Server Action timeout prevention, Joining Date safety, & UI try/catch/finally guards
+  const payrollActionsSrc = fs.readFileSync(
+    path.join(process.cwd(), "app/actions/payroll.ts"),
+    "utf-8"
+  );
+  assert.ok(
+    !payrollActionsSrc.includes("revalidatePath("),
+    "Payroll mutations must not block Server Actions with synchronous revalidatePath re-renders"
+  );
+  assert.ok(
+    payrollActionsSrc.includes("export async function getPayrollBootstrapAction"),
+    "Single-roundtrip getPayrollBootstrapAction must be exported"
+  );
+  assert.ok(
+    payrollActionsSrc.includes("export async function updateEmployeeJoiningDateFromPayrollAction"),
+    "Joining date persistence Server Action must be exported"
+  );
+
+  for (const relPath of [
+    "app/admin/payroll/page.tsx",
+    "app/admin/employees/page.tsx",
+  ]) {
+    const pageSrc = fs.readFileSync(path.join(process.cwd(), relPath), "utf-8");
+    assert.ok(
+      pageSrc.includes("export const maxDuration = 60"),
+      `${relPath} must configure maxDuration = 60 for cold Supabase pooler resilience`
+    );
+  }
+
+  for (const tabRel of [
+    "components/admin/payroll/SalarySetupTab.tsx",
+    "components/admin/payroll/DesignationSalaryTab.tsx",
+    "components/admin/payroll/PayrollPrepareTab.tsx",
+    "components/admin/payroll/PayslipsPaymentsTab.tsx",
+  ]) {
+    const tabSrc = fs.readFileSync(path.join(process.cwd(), tabRel), "utf-8");
+    assert.ok(
+      tabSrc.includes("try {") && tabSrc.includes("} finally {"),
+      `${tabRel} must use try/finally around async handlers so buttons cannot stay stuck loading`
+    );
+  }
+
+  const salarySetupSrc = fs.readFileSync(
+    path.join(process.cwd(), "components/admin/payroll/SalarySetupTab.tsx"),
+    "utf-8"
+  );
+  assert.ok(
+    salarySetupSrc.includes("joiningSaving") && salarySetupSrc.includes("setSaving(false)"),
+    "SalarySetupTab must isolate joiningSaving state and reset saving on modal open/finally"
+  );
+
+  // Verify cached getPayrollPeriodDetails + joiningDate preservation across salary revision updates
+  const emp1Before = store.employee.find((e) => e.id === "emp_1");
+  const originalEmp1Joining = emp1Before.joiningDate?.toISOString();
+  await PayrollService.saveEmployeeSalaryStructure(
+    {
+      employeeId: "emp_1",
+      basicSalary: 16000,
+      hra: 0,
+      conveyanceAllowance: 10000,
+      medicalAllowance: 0,
+      specialAllowance: 0,
+      otherAllowance: 0,
+      pfApplicable: false,
+      pfEmployeeAmount: 0,
+      esiApplicable: false,
+      esiEmployeeAmount: 0,
+      ptApplicable: false,
+      ptAmount: 0,
+      paymentPreference: "BANK_TRANSFER",
+      effectiveFrom: "2026-12-01",
+      revisionReason: "Regression check: salary revision preserves Employee.joiningDate",
+    },
+    actor
+  );
+  const emp1After = store.employee.find((e) => e.id === "emp_1");
+  assert.strictEqual(
+    emp1After.joiningDate?.toISOString(),
+    originalEmp1Joining,
+    "Saving employee salary structure must never alter or clear Employee.joiningDate"
+  );
+
+  const cachedNov = await PayrollService.getPayrollPeriodDetails(novPrepared.id, {
+    policy: store.payrollPolicy[0],
+    holidays: store.payrollHoliday,
+    activeEmployees: store.employee,
+  });
+  assert.strictEqual(cachedNov.id, novPrepared.id);
+  const recentEmailLogs = await PayrollService.getRecentEmailLogs(40);
+  assert.ok(Array.isArray(recentEmailLogs));
+  console.log("PASS: 9. Server Action timeout prevention, Joining Date preservation, cached details, & UI safety regressions");
+
   setPayrollDb(undefined);
   setDesignationSalaryDb(undefined);
   console.log("\nALL REDESIGNED PAYROLL TESTS PASSED SUCCESSFULLY!");

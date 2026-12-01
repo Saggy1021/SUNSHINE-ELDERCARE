@@ -89,29 +89,34 @@ export function DesignationSalaryTab({
     e.preventDefault();
     setSaving(true);
     setErrorMsg(null);
-    const res = await saveDesignationSalaryAction({
-      designation,
-      basicSalary: Number(basicSalary) || 0,
-      hra: Number(hra) || 0,
-      conveyanceAllowance: Number(conveyanceAllowance) || 0,
-      medicalAllowance: Number(medicalAllowance) || 0,
-      specialAllowance: Number(specialAllowance) || 0,
-      otherAllowance: Number(otherAllowance) || 0,
-      pfApplicable,
-      pfEmployeeAmount: Number(pfEmployeeAmount) || 0,
-      esiApplicable,
-      esiEmployeeAmount: Number(esiEmployeeAmount) || 0,
-      ptApplicable,
-      ptAmount: Number(ptAmount) || 0,
-      notes,
-    });
-    setSaving(false);
-    if (!res.success) {
-      setErrorMsg(res.error);
-    } else {
-      setModalOpen(false);
-      setSuccessMsg(`Standard reference salary saved for designation "${designation}". Individual employee salaries were not overwritten.`);
-      await onRefresh();
+    try {
+      const res = await saveDesignationSalaryAction({
+        designation,
+        basicSalary: Number(basicSalary) || 0,
+        hra: Number(hra) || 0,
+        conveyanceAllowance: Number(conveyanceAllowance) || 0,
+        medicalAllowance: Number(medicalAllowance) || 0,
+        specialAllowance: Number(specialAllowance) || 0,
+        otherAllowance: Number(otherAllowance) || 0,
+        pfApplicable,
+        pfEmployeeAmount: Number(pfEmployeeAmount) || 0,
+        esiApplicable,
+        esiEmployeeAmount: Number(esiEmployeeAmount) || 0,
+        ptApplicable,
+        ptAmount: Number(ptAmount) || 0,
+        notes,
+      });
+      if (!res.success) {
+        setErrorMsg(res.error);
+      } else {
+        setModalOpen(false);
+        setSuccessMsg(`Standard reference salary saved for designation "${designation}". Individual employee salaries were not overwritten.`);
+        await onRefresh();
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Failed to save designation reference salary. Please try again.");
+    } finally {
+      setSaving(false);
     }
   };
 

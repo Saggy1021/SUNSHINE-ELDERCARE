@@ -7,6 +7,7 @@ import { DesignationSalaryService } from "@/lib/services/payroll/designation-ser
 import { PayrollClient } from "@/components/admin/payroll/PayrollClient";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 export const metadata = {
   title: "Payroll & Payslips - Sunshine Eldercare",
@@ -43,18 +44,23 @@ export default async function AdminPayrollPage() {
     redirect("/admin");
   }
 
-  const [policy, holidays, designationSalaries, employees, periods, reports] = await Promise.all([
+  const [policy, holidays, designationSalaries, employees, periods, recentEmailLogs] = await Promise.all([
     PayrollService.getOrCreatePolicy(),
     PayrollService.listHolidays(),
     DesignationSalaryService.listDesignationSalaries(),
     PayrollService.listEmployeesWithSalaryStructures(),
     PayrollService.listPayrollPeriods(),
-    PayrollService.getReportsOverview(),
+    PayrollService.getRecentEmailLogs(40),
   ]);
 
   const selectedPeriod = periods[0]?.id
-    ? await PayrollService.getPayrollPeriodDetails(periods[0].id)
+    ? await PayrollService.getPayrollPeriodDetails(periods[0].id, {
+        policy,
+        holidays,
+        activeEmployees: employees,
+      })
     : null;
+  const reports = { recentEmailLogs };
 
   return (
     <div className="space-y-6">

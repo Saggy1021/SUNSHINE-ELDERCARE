@@ -58,7 +58,9 @@ export function SalarySetupTab({
   const [editingEmployee, setEditingEmployee] = useState<any | null>(null);
   const [historyEmployee, setHistoryEmployee] = useState<any | null>(null);
   const [saving, setSaving] = useState(false);
+  const [joiningSaving, setJoiningSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [tableFeedback, setTableFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   // Joining date quick correction on original Employee record (when missing)
   const [fixingJoiningDate, setFixingJoiningDate] = useState(false);
@@ -127,6 +129,8 @@ export function SalarySetupTab({
   const openEditor = (emp: any) => {
     const s = emp.salaryStructure;
     setEditingEmployee(emp);
+    setSaving(false);
+    setJoiningSaving(false);
     setErrorMsg(null);
     setFixingJoiningDate(false);
     setJoiningDateFixValue("");
@@ -182,22 +186,41 @@ export function SalarySetupTab({
   };
 
   const handleCorrectEmployeeJoiningDate = async () => {
-    if (!editingEmployee || !joiningDateFixValue) return;
-    setSaving(true);
+    if (!editingEmployee) return;
+    if (!joiningDateFixValue.trim()) {
+      setErrorMsg("Please select a valid Date of Joining before saving.");
+      return;
+    }
+    setJoiningSaving(true);
+    setErrorMsg(null);
     setJoiningDateFixMsg(null);
-    const res = await updateEmployeeJoiningDateFromPayrollAction({
-      employeeId: editingEmployee.id,
-      joiningDate: joiningDateFixValue,
-    });
-    setSaving(false);
-    if (!res.success) {
-      setErrorMsg(res.error);
-    } else {
-      const updatedISO = new Date(`${joiningDateFixValue}T00:00:00.000+05:30`).toISOString();
-      setEditingEmployee({ ...editingEmployee, joiningDate: updatedISO });
+    try {
+      const res = await updateEmployeeJoiningDateFromPayrollAction({
+        employeeId: editingEmployee.id,
+        joiningDate: joiningDateFixValue.trim(),
+      });
+      if (!res || !res.success) {
+        setErrorMsg(res?.error || "Failed to save official Date of Joining.");
+        return;
+      }
+      const persistedJoiningISO =
+        res.employee?.joiningDate ||
+        new Date(`${joiningDateFixValue.trim()}T00:00:00.000+05:30`).toISOString();
+      setEditingEmployee((prev: any) =>
+        prev ? { ...prev, joiningDate: persistedJoiningISO } : prev
+      );
       setFixingJoiningDate(false);
-      setJoiningDateFixMsg("Official Employee Management joining date updated.");
+      setJoiningDateFixValue("");
+      setJoiningDateFixMsg("Official Employee Management joining date saved to database.");
+      setTableFeedback({
+        type: "ok",
+        text: `Date of Joining updated in Employee Management for ${editingEmployee.name} (${editingEmployee.employeeId}).`,
+      });
       await onRefresh();
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Unexpected error while saving Date of Joining. Please retry.");
+    } finally {
+      setJoiningSaving(false);
     }
   };
 
@@ -212,45 +235,70 @@ export function SalarySetupTab({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingEmployee) return;
+    const targetEmp = editingEmployee;
     setSaving(true);
     setErrorMsg(null);
-    const res = await saveEmployeeSalaryStructureAction({
-      employeeId: editingEmployee.id,
-      department,
-      paymentPreference,
-      bankName,
-      accountHolderName,
-      accountNumber,
-      ifscCode,
-      upiId,
-      panNumber,
-      basicSalary: Number(basicSalary) || 0,
-      hra: Number(hra) || 0,
-      conveyanceAllowance: Number(conveyanceAllowance) || 0,
-      medicalAllowance: Number(medicalAllowance) || 0,
-      specialAllowance: Number(specialAllowance) || 0,
-      otherAllowance: Number(otherAllowance) || 0,
-      pfApplicable,
-      pfEmployeeAmount: Number(pfEmployeeAmount) || 0,
-      pfEmployerAmount: Number(pfEmployerAmount) || 0,
-      esiApplicable,
-      esiEmployeeAmount: Number(esiEmployeeAmount) || 0,
-      esiEmployerAmount: Number(esiEmployerAmount) || 0,
-      ptApplicable,
-      ptAmount: Number(ptAmount) || 0,
-      tdsApplicable,
-      tdsAmount: Number(tdsAmount) || 0,
-      paidLeaveQuotaAnnual: Number(paidLeaveQuotaAnnual) || 24,
-      effectiveFrom,
-      revisionReason,
-      isActive: true,
-    });
-    setSaving(false);
-    if (!res.success) {
-      setErrorMsg(res.error);
-    } else {
-      setEditingEmployee(null);
+    try {
+      // If user opened the missing joining date input and chose a date without clicking
+      // the inline "Save to Employee Record" button first, persist it cleanly too.
+      if (!targetEmp.joiningDate && fixingJoiningDate && joiningDateFixValue.trim() && canEditEmployee) {
+        const jdRes = await updateEmployeeJoiningDateFromPayrollAction({
+          employeeId: targetEmp.id,
+          joiningDate: joiningDateFixValue.trim(),
+        });
+        if (!jdRes || !jdRes.success) {
+          setErrorMsg(jdRes?.error || "Failed to update employee Date of Joining.");
+          return;
+        }
+      }
+
+      const res = await saveEmployeeSalaryStructureAction({
+        employeeId: targetEmp.id,
+        department,
+        paymentPreference,
+        bankName,
+        accountHolderName,
+        accountNumber,
+        ifscCode,
+        upiId,
+        panNumber,
+        basicSalary: Number(basicSalary) || 0,
+        hra: Number(hra) || 0,
+        conveyanceAllowance: Number(conveyanceAllowance) || 0,
+        medicalAllowance: Number(medicalAllowance) || 0,
+        specialAllowance: Number(specialAllowance) || 0,
+        otherAllowance: Number(otherAllowance) || 0,
+        pfApplicable,
+        pfEmployeeAmount: Number(pfEmployeeAmount) || 0,
+        pfEmployerAmount: Number(pfEmployerAmount) || 0,
+        esiApplicable,
+        esiEmployeeAmount: Number(esiEmployeeAmount) || 0,
+        esiEmployerAmount: Number(esiEmployerAmount) || 0,
+        ptApplicable,
+        ptAmount: Number(ptAmount) || 0,
+        tdsApplicable,
+        tdsAmount: Number(tdsAmount) || 0,
+        paidLeaveQuotaAnnual: Number(paidLeaveQuotaAnnual) || 24,
+        effectiveFrom,
+        revisionReason,
+        isActive: true,
+      });
+
+      if (!res || !res.success) {
+        setErrorMsg(res?.error || "Failed to save salary structure.");
+        return;
+      }
+
       await onRefresh();
+      setEditingEmployee(null);
+      setTableFeedback({
+        type: "ok",
+        text: `Salary structure saved for ${targetEmp.name} (${targetEmp.employeeId}).`,
+      });
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Unexpected error while saving salary structure. Please try again.");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -264,20 +312,25 @@ export function SalarySetupTab({
     e.preventDefault();
     setSaving(true);
     setPolicyFeedback(null);
-    const res = await updatePayrollPolicyAction({
-      companyLegalName,
-      companyAddress,
-      contactEmail,
-      lwpDeductionBasis: lwpBasis,
-      attendanceTrackingStartDateKey: trackingStartKey,
-      weeklyOffDays: weeklyOffs,
-    });
-    setSaving(false);
-    if (!res.success) {
-      setPolicyFeedback(res.error);
-    } else {
-      setPolicyFeedback("Payroll & Attendance Tracking policy saved.");
-      await onRefresh();
+    try {
+      const res = await updatePayrollPolicyAction({
+        companyLegalName,
+        companyAddress,
+        contactEmail,
+        lwpDeductionBasis: lwpBasis,
+        attendanceTrackingStartDateKey: trackingStartKey,
+        weeklyOffDays: weeklyOffs,
+      });
+      if (!res || !res.success) {
+        setPolicyFeedback(res?.error || "Failed to save policy settings.");
+      } else {
+        setPolicyFeedback("Payroll & Attendance Tracking policy saved.");
+        await onRefresh();
+      }
+    } catch (err: any) {
+      setPolicyFeedback(err?.message || "Unexpected error saving policy settings.");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -285,16 +338,23 @@ export function SalarySetupTab({
     e.preventDefault();
     if (!holidayDate || !holidayName.trim()) return;
     setSaving(true);
-    const res = await upsertPayrollHolidayAction({
-      dateKey: holidayDate,
-      name: holidayName.trim(),
-      isPaid: true,
-    });
-    setSaving(false);
-    if (res.success) {
-      setHolidayDate("");
-      setHolidayName("");
-      await onRefresh();
+    try {
+      const res = await upsertPayrollHolidayAction({
+        dateKey: holidayDate,
+        name: holidayName.trim(),
+        isPaid: true,
+      });
+      if (res && res.success) {
+        setHolidayDate("");
+        setHolidayName("");
+        await onRefresh();
+      } else {
+        setPolicyFeedback(res?.error || "Failed to add holiday.");
+      }
+    } catch (err: any) {
+      setPolicyFeedback(err?.message || "Unexpected error adding holiday.");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -340,6 +400,25 @@ export function SalarySetupTab({
           </button>
         </div>
       </div>
+
+      {tableFeedback && (
+        <div
+          className={`p-3 rounded-xl border text-xs flex items-center justify-between ${
+            tableFeedback.type === "ok"
+              ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+              : "bg-rose-50 border-rose-200 text-rose-800"
+          }`}
+        >
+          <span>{tableFeedback.text}</span>
+          <button
+            type="button"
+            onClick={() => setTableFeedback(null)}
+            className="p-0.5 hover:opacity-75"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-x-auto">
         <table className="w-full text-sm text-left">
@@ -573,11 +652,11 @@ export function SalarySetupTab({
                             />
                             <button
                               type="button"
-                              disabled={!joiningDateFixValue || saving}
+                              disabled={!joiningDateFixValue || joiningSaving || saving}
                               onClick={handleCorrectEmployeeJoiningDate}
-                              className="px-2.5 py-1 bg-[#091329] text-white rounded text-xs font-medium"
+                              className="px-2.5 py-1 bg-[#091329] text-white rounded text-xs font-medium disabled:opacity-50"
                             >
-                              Save to Employee Record
+                              {joiningSaving ? "Saving Date..." : "Save to Employee Record"}
                             </button>
                             <button
                               type="button"

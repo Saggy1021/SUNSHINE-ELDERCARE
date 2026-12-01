@@ -99,63 +99,78 @@ export function PayslipsPaymentsTab({
   const handleBulkGenerateMissing = async () => {
     setBusy(true);
     setFeedback(null);
-    const res = await generatePayslipsAction(selectedPeriod.id);
-    setBusy(false);
-    if (!res.success) {
-      setFeedback({ type: "err", text: res.error });
-    } else {
-      const failures = (res.items || [])
-        .filter((i: any) => i.status === "FAILED")
-        .map((i: any) => `${i.employeeCode}: ${i.error}`);
-      setFeedback({
-        type: failures.length > 0 ? "err" : "ok",
-        text: `Generate Missing Payslips finished: ${res.createdCount} generated, ${res.skippedExistingCount} already existed${
-          res.failedCount ? `, ${res.failedCount} could not be generated` : ""
-        }.`,
-        details: failures,
-      });
-      await onRefresh(selectedPeriod.id);
+    try {
+      const res = await generatePayslipsAction(selectedPeriod.id);
+      if (!res.success) {
+        setFeedback({ type: "err", text: res.error });
+      } else {
+        const failures = (res.items || [])
+          .filter((i: any) => i.status === "FAILED")
+          .map((i: any) => `${i.employeeCode}: ${i.error}`);
+        setFeedback({
+          type: failures.length > 0 ? "err" : "ok",
+          text: `Generate Missing Payslips finished: ${res.createdCount} generated, ${res.skippedExistingCount} already existed${
+            res.failedCount ? `, ${res.failedCount} could not be generated` : ""
+          }.`,
+          details: failures,
+        });
+        await onRefresh(selectedPeriod.id);
+      }
+    } catch (err: any) {
+      setFeedback({ type: "err", text: err?.message || "Failed to generate payslips." });
+    } finally {
+      setBusy(false);
     }
   };
 
   const handleGenerateSingle = async (entry: any) => {
     setRowBusyId(entry.id);
     setFeedback(null);
-    const res = await generatePayslipsAction(selectedPeriod.id, [entry.employeeId]);
-    setRowBusyId(null);
-    if (!res.success) {
-      setFeedback({ type: "err", text: res.error });
-    } else {
-      setFeedback({
-        type: "ok",
-        text: `Generated individual PDF payslip for ${entry.employeeName} (${entry.employeeCode}). Payment status remains unchanged until recorded.`,
-      });
-      await onRefresh(selectedPeriod.id);
+    try {
+      const res = await generatePayslipsAction(selectedPeriod.id, [entry.employeeId]);
+      if (!res.success) {
+        setFeedback({ type: "err", text: res.error });
+      } else {
+        setFeedback({
+          type: "ok",
+          text: `Generated individual PDF payslip for ${entry.employeeName} (${entry.employeeCode}). Payment status remains unchanged until recorded.`,
+        });
+        await onRefresh(selectedPeriod.id);
+      }
+    } catch (err: any) {
+      setFeedback({ type: "err", text: err?.message || "Failed to generate PDF payslip." });
+    } finally {
+      setRowBusyId(null);
     }
   };
 
   const handleBulkEmailMissing = async () => {
     setBusy(true);
     setFeedback(null);
-    const res = await sendMissingPayslipsForPeriodAction(selectedPeriod.id);
-    setBusy(false);
-    if (!res.success) {
-      setFeedback({ type: "err", text: res.error });
-    } else if (res.total === 0) {
-      setFeedback({
-        type: "ok",
-        text: "All generated payslips have already been emailed.",
-      });
-    } else {
-      const failDetails = (res.results || [])
-        .filter((r: any) => !r.success && r.error)
-        .map((r: any) => `${r.payslipId}: ${r.error}`);
-      setFeedback({
-        type: res.failed > 0 ? "err" : "ok",
-        text: `Email Missing Payslips completed: ${res.sent} sent, ${res.failed} failed.`,
-        details: failDetails,
-      });
-      await onRefresh(selectedPeriod.id);
+    try {
+      const res = await sendMissingPayslipsForPeriodAction(selectedPeriod.id);
+      if (!res.success) {
+        setFeedback({ type: "err", text: res.error });
+      } else if (res.total === 0) {
+        setFeedback({
+          type: "ok",
+          text: "All generated payslips have already been emailed.",
+        });
+      } else {
+        const failDetails = (res.results || [])
+          .filter((r: any) => !r.success && r.error)
+          .map((r: any) => `${r.payslipId}: ${r.error}`);
+        setFeedback({
+          type: res.failed > 0 ? "err" : "ok",
+          text: `Email Missing Payslips completed: ${res.sent} sent, ${res.failed} failed.`,
+          details: failDetails,
+        });
+        await onRefresh(selectedPeriod.id);
+      }
+    } catch (err: any) {
+      setFeedback({ type: "err", text: err?.message || "Failed to send payslip emails." });
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -163,17 +178,22 @@ export function PayslipsPaymentsTab({
     if (!entry.payslip) return;
     setRowBusyId(entry.id);
     setFeedback(null);
-    const res = await sendPayslipEmailAction(entry.payslip.id);
-    setRowBusyId(null);
-    if (!res.success) {
-      setFeedback({ type: "err", text: res.error || "Email delivery failed." });
-    } else {
-      setFeedback({
-        type: "ok",
-        text: `Payslip PDF emailed to ${entry.employee?.email || entry.employeeName}.`,
-      });
+    try {
+      const res = await sendPayslipEmailAction(entry.payslip.id);
+      if (!res.success) {
+        setFeedback({ type: "err", text: res.error || "Email delivery failed." });
+      } else {
+        setFeedback({
+          type: "ok",
+          text: `Payslip PDF emailed to ${entry.employee?.email || entry.employeeName}.`,
+        });
+        await onRefresh(selectedPeriod.id);
+      }
+    } catch (err: any) {
+      setFeedback({ type: "err", text: err?.message || "Failed to email payslip." });
+    } finally {
+      setRowBusyId(null);
     }
-    await onRefresh(selectedPeriod.id);
   };
 
   const openPaymentModal = (entry: any) => {
@@ -192,22 +212,27 @@ export function PayslipsPaymentsTab({
     if (!paymentTarget) return;
     setBusy(true);
     setFeedback(null);
-    const res = await recordSalaryPaymentAction({
-      payrollEntryId: paymentTarget.id,
-      amount: Number(amount) || 0,
-      paymentDate,
-      paymentMode,
-      referenceNumber,
-      chequeNumber,
-      remarks,
-    });
-    setBusy(false);
-    if (!res.success) {
-      setFeedback({ type: "err", text: res.error });
-    } else {
-      setPaymentTarget(null);
-      setFeedback({ type: "ok", text: "Salary payment recorded and balance updated." });
-      await onRefresh(selectedPeriod.id);
+    try {
+      const res = await recordSalaryPaymentAction({
+        payrollEntryId: paymentTarget.id,
+        amount: Number(amount) || 0,
+        paymentDate,
+        paymentMode,
+        referenceNumber,
+        chequeNumber,
+        remarks,
+      });
+      if (!res.success) {
+        setFeedback({ type: "err", text: res.error });
+      } else {
+        setPaymentTarget(null);
+        setFeedback({ type: "ok", text: "Salary payment recorded and balance updated." });
+        await onRefresh(selectedPeriod.id);
+      }
+    } catch (err: any) {
+      setFeedback({ type: "err", text: err?.message || "Failed to record salary payment." });
+    } finally {
+      setBusy(false);
     }
   };
 

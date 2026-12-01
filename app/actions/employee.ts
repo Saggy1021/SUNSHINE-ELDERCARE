@@ -140,6 +140,7 @@ export async function createEmployeeCore(
         name: `${employee.firstName} ${employee.lastName}`,
         designation: employee.designation,
         status: employee.status,
+        joiningDate: employee.joiningDate ? employee.joiningDate.toISOString() : null,
       },
       tx
     );

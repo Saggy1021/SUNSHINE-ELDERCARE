@@ -504,7 +504,10 @@ export class PayrollService {
     }));
   }
 
-  static async getPayrollPeriodDetails(periodId: string) {
+  static async getPayrollPeriodDetails(
+    periodId: string,
+    cached?: { policy?: any; holidays?: any[]; activeEmployees?: any[] }
+  ) {
     const period = await activeDb.payrollPeriod.findUnique({
       where: { id: periodId },
       include: {
@@ -544,22 +547,30 @@ export class PayrollService {
     if (!period) return null;
 
     const [policy, holidays, activeSalariedEmployees] = await Promise.all([
-      this.getOrCreatePolicy(),
-      this.listHolidays(period.year, period.month),
-      activeDb.employee.findMany({
-        where: {
-          status: "ACTIVE",
-          salaryStructure: { is: { isActive: true } },
-        },
-        select: {
-          id: true,
-          employeeId: true,
-          firstName: true,
-          lastName: true,
-          designation: true,
-        },
-        orderBy: [{ designation: "asc" }, { employeeId: "asc" }],
-      }),
+      cached?.policy ? Promise.resolve(cached.policy) : this.getOrCreatePolicy(),
+      cached?.holidays
+        ? Promise.resolve(
+            cached.holidays.filter((h: any) => h.year === period.year && h.month === period.month)
+          )
+        : this.listHolidays(period.year, period.month),
+      cached?.activeEmployees
+        ? Promise.resolve(
+            cached.activeEmployees.filter((emp: any) => emp.status === "ACTIVE" && emp.salaryStructure?.isActive)
+          )
+        : activeDb.employee.findMany({
+            where: {
+              status: "ACTIVE",
+              salaryStructure: { is: { isActive: true } },
+            },
+            select: {
+              id: true,
+              employeeId: true,
+              firstName: true,
+              lastName: true,
+              designation: true,
+            },
+            orderBy: [{ designation: "asc" }, { employeeId: "asc" }],
+          }),
     ]);
 
     const formatEntry = (entry: any) => ({
@@ -2382,5 +2393,26 @@ export class PayrollService {
       employeeHistoryRows,
       recentEmailLogs,
     };
+  }
+
+  /**
+   * Lightweight email delivery log query used for fast initial page & refresh loads.
+   */
+  static async getRecentEmailLogs(limit = 40) {
+    return activeDb.payslipEmailLog.findMany({
+      orderBy: { createdAt: "desc" },
+      take: limit,
+      include: {
+        payslip: {
+          select: {
+            referenceNumber: true,
+            monthKey: true,
+            employee: {
+              select: { employeeId: true, firstName: true, lastName: true },
+            },
+          },
+        },
+      },
+    });
   }
 }

@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
-import { Briefcase, Calculator, FileText, Users } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { AlertCircle, Briefcase, Calculator, FileText, Users } from "lucide-react";
 import {
   getPayrollBootstrapAction,
   getPayrollPeriodDetailsAction,
@@ -45,35 +45,53 @@ export function PayrollClient({ initialData, permissions }: PayrollClientProps) 
   const [periods, setPeriods] = useState(initialData.periods);
   const [reports, setReports] = useState(initialData.reports);
   const [selectedPeriod, setSelectedPeriod] = useState<any | null>(initialData.selectedPeriod);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
 
-  const handleRefreshAll = async (periodIdOverride?: string) => {
-    const boot = await getPayrollBootstrapAction();
-    if (boot.success) {
+  useEffect(() => {
+    setPolicy(initialData.policy);
+    setHolidays(initialData.holidays);
+    setDesignationSalaries(initialData.designationSalaries);
+    setEmployees(initialData.employees);
+    setPeriods(initialData.periods);
+    setReports(initialData.reports);
+    setSelectedPeriod(initialData.selectedPeriod);
+  }, [initialData]);
+
+  const handleRefreshAll = async (periodIdOverride?: string): Promise<void> => {
+    setRefreshError(null);
+    try {
+      const targetId = periodIdOverride || selectedPeriod?.id || undefined;
+      const boot = await getPayrollBootstrapAction(targetId);
+      if (!boot || !boot.success) {
+        const msg = boot?.error || "Failed to refresh payroll data.";
+        setRefreshError(msg);
+        throw new Error(msg);
+      }
       setPolicy(boot.data.policy);
       setHolidays(boot.data.holidays);
       setDesignationSalaries(boot.data.designationSalaries);
       setEmployees(boot.data.employees);
       setPeriods(boot.data.periods);
       setReports(boot.data.reports);
-
-      const targetId = periodIdOverride || selectedPeriod?.id || boot.data.periods[0]?.id;
-      if (targetId) {
-        const detail = await getPayrollPeriodDetailsAction(targetId);
-        if (detail.success) {
-          setSelectedPeriod(detail.period);
-        } else {
-          setSelectedPeriod(null);
-        }
-      } else {
-        setSelectedPeriod(null);
-      }
+      setSelectedPeriod(boot.data.selectedPeriod || null);
+    } catch (err: any) {
+      const msg = err?.message || "Failed to refresh payroll data from server.";
+      setRefreshError(msg);
+      throw new Error(msg);
     }
   };
 
   const handleSelectPeriod = async (periodId: string) => {
-    const detail = await getPayrollPeriodDetailsAction(periodId);
-    if (detail.success) {
-      setSelectedPeriod(detail.period);
+    setRefreshError(null);
+    try {
+      const detail = await getPayrollPeriodDetailsAction(periodId);
+      if (detail.success) {
+        setSelectedPeriod(detail.period);
+      } else {
+        setRefreshError(detail.error || "Failed to load selected period.");
+      }
+    } catch (err: any) {
+      setRefreshError(err?.message || "Failed to load selected period.");
     }
   };
 
@@ -113,6 +131,13 @@ export function PayrollClient({ initialData, permissions }: PayrollClientProps) 
           })}
         </nav>
       </div>
+
+      {refreshError && (
+        <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 text-xs rounded-xl flex items-center gap-2">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{refreshError}</span>
+        </div>
+      )}
 
       {activeTab === "designation" && (
         <DesignationSalaryTab

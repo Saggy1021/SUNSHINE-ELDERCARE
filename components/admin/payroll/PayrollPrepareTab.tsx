@@ -113,13 +113,18 @@ export function PayrollPrepareTab({
   const handlePrepareOrRefresh = async () => {
     setBusy(true);
     setFeedback(null);
-    const res = await prepareOrRefreshPayrollPeriodAction(year, month);
-    setBusy(false);
-    if (!res.success) {
-      setFeedback({ type: "err", text: res.error });
-    } else {
-      setFeedback({ type: "ok", text: `${res.period.periodLabel} payroll calculated successfully.` });
-      await onRefresh(res.period.id);
+    try {
+      const res = await prepareOrRefreshPayrollPeriodAction(year, month);
+      if (!res.success) {
+        setFeedback({ type: "err", text: res.error });
+      } else {
+        setFeedback({ type: "ok", text: `${res.period.periodLabel} payroll calculated successfully.` });
+        await onRefresh(res.period.id);
+      }
+    } catch (err: any) {
+      setFeedback({ type: "err", text: err?.message || "Failed to prepare payroll period." });
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -127,38 +132,48 @@ export function PayrollPrepareTab({
     if (!selectedPeriod) return;
     setBusy(true);
     setFeedback(null);
-    const res = await regenerateSingleEmployeeEntryAction({
-      periodId: selectedPeriod.id,
-      employeeId: emp.id,
-    });
-    setBusy(false);
-    if (!res.success) {
-      setFeedback({ type: "err", text: res.error });
-    } else {
-      setFeedback({
-        type: "ok",
-        text: `Generated payroll entry for ${emp.name} (${emp.employeeId}). Review and approve when ready.`,
+    try {
+      const res = await regenerateSingleEmployeeEntryAction({
+        periodId: selectedPeriod.id,
+        employeeId: emp.id,
       });
-      await onRefresh(selectedPeriod.id);
+      if (!res.success) {
+        setFeedback({ type: "err", text: res.error });
+      } else {
+        setFeedback({
+          type: "ok",
+          text: `Generated payroll entry for ${emp.name} (${emp.employeeId}). Review and approve when ready.`,
+        });
+        await onRefresh(selectedPeriod.id);
+      }
+    } catch (err: any) {
+      setFeedback({ type: "err", text: err?.message || "Failed to regenerate payroll entry." });
+    } finally {
+      setBusy(false);
     }
   };
 
   const handleApproveSingleEntry = async (entry: any) => {
     setBusy(true);
     setFeedback(null);
-    const res = await approveSinglePayrollEntryAction({
-      payrollEntryId: entry.id,
-      approvalNotes: "Individual entry approved",
-    });
-    setBusy(false);
-    if (!res.success) {
-      setFeedback({ type: "err", text: res.error });
-    } else {
-      setFeedback({
-        type: "ok",
-        text: `Approved & locked payroll entry for ${entry.employeeName} (${entry.employeeCode}).`,
+    try {
+      const res = await approveSinglePayrollEntryAction({
+        payrollEntryId: entry.id,
+        approvalNotes: "Individual entry approved",
       });
-      await onRefresh(selectedPeriod?.id);
+      if (!res.success) {
+        setFeedback({ type: "err", text: res.error });
+      } else {
+        setFeedback({
+          type: "ok",
+          text: `Approved & locked payroll entry for ${entry.employeeName} (${entry.employeeCode}).`,
+        });
+        await onRefresh(selectedPeriod?.id);
+      }
+    } catch (err: any) {
+      setFeedback({ type: "err", text: err?.message || "Failed to approve payroll entry." });
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -167,17 +182,22 @@ export function PayrollPrepareTab({
     if (!reviewTarget) return;
     setBusy(true);
     setFeedback(null);
-    const res = await reviewEntryAttendanceAction({
-      payrollEntryId: reviewTarget.id,
-      reviewedUnapprovedDeductDays: Number(deductDaysInput) || 0,
-      attendanceReviewNotes: reviewNotes,
-    });
-    setBusy(false);
-    if (!res.success) {
-      setFeedback({ type: "err", text: res.error });
-    } else {
-      setReviewTarget(null);
-      await onRefresh(selectedPeriod?.id);
+    try {
+      const res = await reviewEntryAttendanceAction({
+        payrollEntryId: reviewTarget.id,
+        reviewedUnapprovedDeductDays: Number(deductDaysInput) || 0,
+        attendanceReviewNotes: reviewNotes,
+      });
+      if (!res.success) {
+        setFeedback({ type: "err", text: res.error });
+      } else {
+        setReviewTarget(null);
+        await onRefresh(selectedPeriod?.id);
+      }
+    } catch (err: any) {
+      setFeedback({ type: "err", text: err?.message || "Failed to save attendance review." });
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -186,35 +206,45 @@ export function PayrollPrepareTab({
     if (!adjTarget) return;
     setBusy(true);
     setFeedback(null);
-    const res = await addPayrollAdjustmentAction({
-      payrollEntryId: adjTarget.id,
-      type: adjType,
-      category: adjCategory,
-      title: adjTitle,
-      amount: Number(adjAmount) || 0,
-      reason: adjReason,
-      allowPostApproval: adjPostApproval,
-    });
-    setBusy(false);
-    if (!res.success) {
-      setFeedback({ type: "err", text: res.error });
-    } else {
-      setAdjTitle("");
-      setAdjAmount("");
-      setAdjReason("");
-      setAdjTarget(null);
-      await onRefresh(selectedPeriod?.id);
+    try {
+      const res = await addPayrollAdjustmentAction({
+        payrollEntryId: adjTarget.id,
+        type: adjType,
+        category: adjCategory,
+        title: adjTitle,
+        amount: Number(adjAmount) || 0,
+        reason: adjReason,
+        allowPostApproval: adjPostApproval,
+      });
+      if (!res.success) {
+        setFeedback({ type: "err", text: res.error });
+      } else {
+        setAdjTitle("");
+        setAdjAmount("");
+        setAdjReason("");
+        setAdjTarget(null);
+        await onRefresh(selectedPeriod?.id);
+      }
+    } catch (err: any) {
+      setFeedback({ type: "err", text: err?.message || "Failed to add payroll adjustment." });
+    } finally {
+      setBusy(false);
     }
   };
 
   const handleRemoveAdjustment = async (adjustmentId: string) => {
     setBusy(true);
-    const res = await removePayrollAdjustmentAction(adjustmentId);
-    setBusy(false);
-    if (!res.success) {
-      setFeedback({ type: "err", text: res.error });
-    } else {
-      await onRefresh(selectedPeriod?.id);
+    try {
+      const res = await removePayrollAdjustmentAction(adjustmentId);
+      if (!res.success) {
+        setFeedback({ type: "err", text: res.error });
+      } else {
+        await onRefresh(selectedPeriod?.id);
+      }
+    } catch (err: any) {
+      setFeedback({ type: "err", text: err?.message || "Failed to remove payroll adjustment." });
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -223,24 +253,29 @@ export function PayrollPrepareTab({
     if (!deleteTarget) return;
     setBusy(true);
     setFeedback(null);
-    const res = await deleteOrVoidPayrollEntryAction({
-      payrollEntryId: deleteTarget.id,
-      reason: deleteReason,
-    });
-    setBusy(false);
-    if (!res.success) {
-      setFeedback({ type: "err", text: res.error });
-    } else {
-      setFeedback({
-        type: "ok",
-        text:
-          res.mode === "VOIDED"
-            ? `Authorised void/reversal completed for ${deleteTarget.employeeName} (${deleteTarget.employeeCode}). Financial history preserved in audit trail.`
-            : `Deleted payroll entry for ${deleteTarget.employeeName} (${deleteTarget.employeeCode}). You can regenerate this employee individually anytime.`,
+    try {
+      const res = await deleteOrVoidPayrollEntryAction({
+        payrollEntryId: deleteTarget.id,
+        reason: deleteReason,
       });
-      setDeleteTarget(null);
-      setDeleteReason("");
-      await onRefresh(selectedPeriod?.id);
+      if (!res.success) {
+        setFeedback({ type: "err", text: res.error });
+      } else {
+        setFeedback({
+          type: "ok",
+          text:
+            res.mode === "VOIDED"
+              ? `Authorised void/reversal completed for ${deleteTarget.employeeName} (${deleteTarget.employeeCode}). Financial history preserved in audit trail.`
+              : `Deleted payroll entry for ${deleteTarget.employeeName} (${deleteTarget.employeeCode}). You can regenerate this employee individually anytime.`,
+        });
+        setDeleteTarget(null);
+        setDeleteReason("");
+        await onRefresh(selectedPeriod?.id);
+      }
+    } catch (err: any) {
+      setFeedback({ type: "err", text: err?.message || "Failed to delete or void payroll entry." });
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -248,13 +283,18 @@ export function PayrollPrepareTab({
     if (!selectedPeriod) return;
     setBusy(true);
     setFeedback(null);
-    const res = await submitPayrollForApprovalAction(selectedPeriod.id);
-    setBusy(false);
-    if (!res.success) {
-      setFeedback({ type: "err", text: res.error });
-    } else {
-      setFeedback({ type: "ok", text: "Payroll submitted for final approval." });
-      await onRefresh(selectedPeriod.id);
+    try {
+      const res = await submitPayrollForApprovalAction(selectedPeriod.id);
+      if (!res.success) {
+        setFeedback({ type: "err", text: res.error });
+      } else {
+        setFeedback({ type: "ok", text: "Payroll submitted for final approval." });
+        await onRefresh(selectedPeriod.id);
+      }
+    } catch (err: any) {
+      setFeedback({ type: "err", text: err?.message || "Failed to submit payroll for approval." });
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -262,18 +302,23 @@ export function PayrollPrepareTab({
     if (!selectedPeriod) return;
     setBusy(true);
     setFeedback(null);
-    const res = await approvePayrollPeriodAction(selectedPeriod.id, approvalNotes);
-    setBusy(false);
-    if (!res.success) {
-      setFeedback({ type: "err", text: res.error });
-    } else {
-      setApproveModalOpen(false);
-      setApprovalNotes("");
-      setFeedback({
-        type: "ok",
-        text: "Payroll approved and locked. Proceed to Payslips, Emails & Salary Payments.",
-      });
-      await onRefresh(selectedPeriod.id);
+    try {
+      const res = await approvePayrollPeriodAction(selectedPeriod.id, approvalNotes);
+      if (!res.success) {
+        setFeedback({ type: "err", text: res.error });
+      } else {
+        setApproveModalOpen(false);
+        setApprovalNotes("");
+        setFeedback({
+          type: "ok",
+          text: "Payroll approved and locked. Proceed to Payslips, Emails & Salary Payments.",
+        });
+        await onRefresh(selectedPeriod.id);
+      }
+    } catch (err: any) {
+      setFeedback({ type: "err", text: err?.message || "Failed to approve payroll period." });
+    } finally {
+      setBusy(false);
     }
   };
 

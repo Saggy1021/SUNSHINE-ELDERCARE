@@ -6,6 +6,7 @@ import { AuthorizationService } from "@/lib/services/authorization";
 import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 export const metadata = {
   title: "Employee & Admin Management - Sunshine Eldercare",
