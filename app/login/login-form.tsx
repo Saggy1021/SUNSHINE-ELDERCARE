@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useSearchParams } from 'next/navigation'
 import { signIn } from 'next-auth/react'
 import Link from 'next/link'
 import { Loader2, Eye, EyeOff } from 'lucide-react'
@@ -9,8 +9,25 @@ import { requestLoginOtp } from '@/app/actions/auth'
 
 type AuthState = 'idle' | 'submitting' | 'authenticating' | 'redirecting' | 'completed'
 
+async function executeCredentialsSignIn(payload: Record<string, string>) {
+  let result = await signIn('credentials', {
+    redirect: false,
+    ...payload,
+  });
+
+  // Recover transparently once if a stale/rotated CSRF cookie caused MissingCSRF on first submit
+  if (result?.error === 'MissingCSRF' || result?.code === 'MissingCSRF') {
+    await fetch('/api/auth/csrf', { cache: 'no-store' }).catch(() => null);
+    result = await signIn('credentials', {
+      redirect: false,
+      ...payload,
+    });
+  }
+
+  return result;
+}
+
 export function LoginForm() {
-  const router = useRouter()
   const searchParams = useSearchParams()
   const [authMode, setAuthMode] = useState<'password' | 'otp'>('password')
   const [error, setError] = useState<string | null>(null)
@@ -61,8 +78,7 @@ export function LoginForm() {
 
     try {
       setState('authenticating')
-      const result = await signIn('credentials', {
-        redirect: false,
+      const result = await executeCredentialsSignIn({
         email,
         password,
         authType: 'password',
@@ -71,21 +87,22 @@ export function LoginForm() {
       if (result?.error || !result?.ok) {
         if (result?.error?.includes('Too many login attempts')) {
           setError("Too many login attempts. Please try again later.")
+        } else if (result?.error === 'Configuration' || result?.error === 'Default') {
+          setError("Unable to complete sign-in right now. Please try again.")
         } else {
           setError("Invalid email or password.")
         }
         setState('idle')
       } else {
         setState('redirecting')
-        router.push(callbackUrl)
-        router.refresh()
+        window.location.assign(callbackUrl)
       }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : ''
       if (message.includes('Too many login attempts')) {
         setError("Too many login attempts. Please try again later.")
       } else {
-        setError("Invalid email or password.")
+        setError("Unable to connect to authentication service. Please try again.")
       }
       setState('idle')
     }
@@ -126,8 +143,7 @@ export function LoginForm() {
     setSuccess(null)
 
     try {
-      const result = await signIn('credentials', {
-        redirect: false,
+      const result = await executeCredentialsSignIn({
         email: otpEmail,
         otp: otpCode,
         authType: 'otp',
@@ -138,14 +154,15 @@ export function LoginForm() {
           setError("Your login code has expired. Please request a new code.")
         } else if (result?.error?.includes('Too many')) {
           setError("Too many attempts. Your code was invalidated. Please request a new code.")
+        } else if (result?.error === 'Configuration' || result?.error === 'Default') {
+          setError("Unable to complete verification right now. Please try again.")
         } else {
           setError("Invalid login code. Please verify the 6-digit code and try again.")
         }
         setState('idle')
       } else {
         setState('redirecting')
-        router.push(callbackUrl)
-        router.refresh()
+        window.location.assign(callbackUrl)
       }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : ''
@@ -154,7 +171,7 @@ export function LoginForm() {
       } else if (message.includes('Too many')) {
         setError("Too many attempts. Your code was invalidated. Please request a new code.")
       } else {
-        setError("Invalid login code. Please verify and try again.")
+        setError("Unable to connect to authentication service. Please try again.")
       }
       setState('idle')
     }

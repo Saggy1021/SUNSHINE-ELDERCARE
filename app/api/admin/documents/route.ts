@@ -27,7 +27,8 @@ export async function GET(request: Request) {
     orderBy: { createdAt: "desc" },
     include: {
       user: { select: { name: true, email: true } },
-    }
+    },
+    take: 200,
   });
 
   return NextResponse.json(documents);

@@ -7,14 +7,27 @@ export class AuthorizationService {
    * Memoized per request lifecycle to prevent duplicate N+1 queries.
    */
   static getUserPermissions = cache(async (userId: string): Promise<Set<string>> => {
+    if (typeof (db as any).$queryRaw === "function") {
+      const rows = await db.$queryRaw<Array<{ code: string }>>`
+        SELECT DISTINCT p.code
+        FROM "UserRole" ur
+        JOIN "RolePermission" rp ON ur."roleId" = rp."roleId"
+        JOIN "Permission" p ON rp."permissionId" = p.id
+        WHERE ur."userId" = ${userId}
+      `;
+      return new Set(rows.map((r) => r.code));
+    }
+
     const userRoles = await db.userRole.findMany({
       where: { userId },
-      include: {
+      select: {
         role: {
-          include: {
+          select: {
             permissions: {
-              include: {
-                permission: true
+              select: {
+                permission: {
+                  select: { code: true }
+                }
               }
             }
           }
@@ -41,7 +54,7 @@ export class AuthorizationService {
     } else {
       if (await this.isOwner(userId)) return true;
     }
-    
+
     const permissions = await this.getUserPermissions(userId);
     return permissions.has(permissionCode);
   }
@@ -123,15 +136,15 @@ export class AuthorizationService {
     } else {
       if (await this.isOwner(userId)) return true;
     }
-    
+
     // Core permissions that justify access to /admin
     const adminPerms = [
-      'MEMBER_VIEW', 'EMPLOYEE_VIEW', 'ADMIN_USER_MANAGE', 'ROLE_MANAGE', 
+      'MEMBER_VIEW', 'EMPLOYEE_VIEW', 'ADMIN_USER_MANAGE', 'ROLE_MANAGE',
       'CONTENT_VIEW', 'PAYMENT_VIEW', 'INVOICE_VIEW', 'DOCUMENT_VIEW',
       'INQUIRY_VIEW', 'FEEDBACK_VIEW', 'CARE_CASE_VIEW', 'PLAN_VIEW',
       'PAYROLL_VIEW'
     ];
-    
+
     const permissions = await this.getUserPermissions(userId);
     return adminPerms.some(p => permissions.has(p));
   }

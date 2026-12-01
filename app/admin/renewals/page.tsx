@@ -3,6 +3,9 @@ import RenewalActions from "@/components/yoga/admin/renewal-actions"
 import { RefreshCw, CalendarDays } from "lucide-react"
 import { formatFullMembershipName } from "@/lib/utils/format-membership"
 
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
 export default async function AdminRenewalsPage() {
   const requests = await getRenewalRequests()
 

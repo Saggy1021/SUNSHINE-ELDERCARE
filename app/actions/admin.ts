@@ -1066,7 +1066,6 @@ export async function updateMembershipDates(
   const sessionUserId = await requirePermission("MEMBER_MANAGE");
   const result = await updateMembershipDatesCore(subscriptionId, newStartDateStr, newEndDateStr, sessionUserId, db);
   if (result.success) {
-    revalidatePath("/admin");
     revalidatePath("/admin/members");
     const sub = await db.subscription.findUnique({ where: { id: subscriptionId }, select: { userId: true } });
     if (sub?.userId) {
@@ -1663,11 +1662,8 @@ export async function adminUpdateMember(formData: FormData) {
 
   const result = await adminUpdateMemberCore(input, sessionUser, db, hasSensitiveView);
   if (result.success && result.userId) {
-    revalidatePath("/admin");
     revalidatePath("/admin/members");
     revalidatePath(`/admin/members/${result.userId}`);
-    revalidatePath(`/admin/members/${result.userId}/edit`);
-    revalidatePath("/admin/schedule");
   }
   return result;
 }
@@ -1777,7 +1773,8 @@ export async function getRenewalRequests() {
 
   return db.renewalRequest.findMany({
     include: { user: { select: { name: true, email: true } } },
-    orderBy: { createdAt: 'desc' }
+    orderBy: { createdAt: 'desc' },
+    take: 200,
   })
 }
 
@@ -1876,14 +1873,13 @@ export async function rejectRenewalRequest(requestId: string) {
 // --- Inquiries ---
 export async function getInquiries() {
   await requirePermission("INQUIRY_VIEW")
-  return db.inquiry.findMany({ orderBy: { createdAt: 'desc' } })
+  return db.inquiry.findMany({ orderBy: { createdAt: 'desc' }, take: 200 })
 }
 
 export async function updateInquiryStatus(id: string, status: string) {
   const adminId = await requirePermission("INQUIRY_MANAGE")
   await db.inquiry.update({ where: { id }, data: { status } })
   await logAudit(adminId, "INQUIRY_STATUS_CHANGED", "Inquiry", id, { status })
-  revalidatePath('/admin')
   revalidatePath('/admin/inquiries')
 }
 
@@ -1892,7 +1888,8 @@ export async function getFeedback() {
   await requirePermission("FEEDBACK_VIEW")
   return db.feedback.findMany({
     include: { user: { select: { name: true, email: true } } },
-    orderBy: { createdAt: 'desc' }
+    orderBy: { createdAt: 'desc' },
+    take: 200,
   })
 }
 
@@ -1900,7 +1897,6 @@ export async function updateFeedbackStatus(id: string, status: string) {
   const adminId = await requirePermission("FEEDBACK_MANAGE")
   await db.feedback.update({ where: { id }, data: { status } })
   await logAudit(adminId, "FEEDBACK_STATUS_CHANGED", "Feedback", id, { status })
-  revalidatePath('/admin')
   revalidatePath('/admin/feedback')
 }
 

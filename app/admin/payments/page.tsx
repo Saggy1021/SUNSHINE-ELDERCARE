@@ -3,6 +3,9 @@ import PaymentVerificationActions from "@/components/yoga/admin/payment-verifica
 import { ShieldCheck, Receipt } from "lucide-react"
 import { formatFullMembershipName } from "@/lib/utils/format-membership"
 
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
 export default async function AdminPaymentsPage() {
   const payments = await getPendingPayments()
 

@@ -9,6 +9,9 @@ import { auth } from "@/auth"
 import { AuthorizationService } from "@/lib/services/authorization"
 import { MemberLifecycleActions } from "@/components/admin/member-lifecycle-actions"
 
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
 export default async function MemberDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await auth();

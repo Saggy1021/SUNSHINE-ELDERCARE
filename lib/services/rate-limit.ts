@@ -32,13 +32,13 @@ const CATEGORY_CONFIG: Record<RateLimitCategory, RateLimitConfig> = {
   OTP_RESEND_COOLDOWN: { maxRequests: 1, windowMs: 60 * 1000 },   // 60-second server-side cooldown
 };
 
-const SECURITY_CRITICAL_CATEGORIES = new Set<RateLimitCategory>([
+const UNAUTHENTICATED_CATEGORIES = new Set<RateLimitCategory>([
   'AUTHENTICATION',
-  'FINANCIAL',
-  'ADMINISTRATIVE',
-  'SENSITIVE_FILES',
+  'PUBLIC_FORMS',
+  'PUBLIC_PRICING',
   'OTP_VERIFICATION',
-  'OTP_RESEND'
+  'OTP_RESEND',
+  'OTP_RESEND_COOLDOWN',
 ]);
 
 interface RateLimitRecord {
@@ -163,7 +163,8 @@ export class RateLimitService {
       return; 
     }
 
-    const identifier = customIdentifier || await this.getIdentifier();
+    const skipAuth = UNAUTHENTICATED_CATEGORIES.has(category);
+    const identifier = customIdentifier || await this.getIdentifier(skipAuth);
     const key = `${category}:${identifier}`;
     const config = CATEGORY_CONFIG[category];
 
@@ -191,7 +192,7 @@ export class RateLimitService {
    * Resets the limit for a specific category/identifier. Useful on successful auth.
    */
   static async resetLimit(category: RateLimitCategory): Promise<void> {
-     const identifier = await this.getIdentifier();
+     const identifier = await this.getIdentifier(UNAUTHENTICATED_CATEGORIES.has(category));
      const key = `${category}:${identifier}`;
      const store = this.getStore();
      
@@ -202,7 +203,7 @@ export class RateLimitService {
      }
   }
 
-  private static async getIdentifier(): Promise<string> {
+  private static async getIdentifier(skipAuth: boolean = false): Promise<string> {
     let ip = 'unknown-ip';
     
     try {
@@ -219,13 +220,15 @@ export class RateLimitService {
       // Ignored outside request context (e.g. scripts)
     }
 
-    try {
-      const session = await auth();
-      if (session?.user?.id) {
-        return `user:${session.user.id}:${ip}`;
+    if (!skipAuth) {
+      try {
+        const session = await auth();
+        if (session?.user?.id) {
+          return `user:${session.user.id}:${ip}`;
+        }
+      } catch {
+        // Ignored
       }
-    } catch {
-      // Ignored
     }
 
     return `ip:${ip}`;

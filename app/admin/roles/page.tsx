@@ -4,19 +4,24 @@ import { requireAuth } from "@/lib/auth/utils";
 import { AuthorizationService } from "@/lib/services/authorization";
 import { redirect } from "next/navigation";
 
+export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
+
 export const metadata = {
   title: "Roles - Sunshine Eldercare",
 };
 
 export default async function RolesPage() {
   const user = await requireAuth();
-  const canManage = await AuthorizationService.can(user.id, 'ROLE_MANAGE');
+  const canManage = await AuthorizationService.can(user.id, 'ROLE_MANAGE', user.email);
   if (!canManage) {
     redirect("/admin");
   }
 
-  const roles = await RoleService.getRoles(user.id);
-  const permissions = await RoleService.getPermissions(user.id);
+  const [roles, permissions] = await Promise.all([
+    RoleService.getRoles(user.id),
+    RoleService.getPermissions(user.id),
+  ]);
 
   return (
     <div className="space-y-6">

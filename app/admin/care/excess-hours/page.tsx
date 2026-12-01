@@ -6,6 +6,9 @@ import { MonthlyExcessHoursService } from "@/lib/services/monthly-excess-hours";
 import { MonthlyExcessHoursClient } from "@/components/admin/reports/MonthlyExcessHoursClient";
 import { getKolkataDateParts } from "@/components/admin/schedule/schedule-date-utils";
 
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
 export const metadata = {
   title: "Monthly Excess Care Hours Statement — Sunshine Eldercare",
   description: "Consolidated monthly care hours entitlement and completed visit duration audit statement.",
@@ -19,9 +22,9 @@ export default async function MonthlyExcessCareHoursPage() {
 
   const isOwner = session.user.email === "info.sunshineeldercare@gmail.com";
   const isAdmin = isOwner || session.user.role === "ADMIN";
-
-  const canViewCase = await AuthorizationService.can(session.user.id, PERMISSIONS.CARE_CASE_VIEW, session.user.email);
-  const canViewVisit = await AuthorizationService.can(session.user.id, PERMISSIONS.CARE_VISIT_VIEW, session.user.email);
+  const userPerms = isAdmin ? null : await AuthorizationService.getUserPermissions(session.user.id);
+  const canViewCase = Boolean(userPerms?.has(PERMISSIONS.CARE_CASE_VIEW));
+  const canViewVisit = Boolean(userPerms?.has(PERMISSIONS.CARE_VISIT_VIEW));
 
   if (!isAdmin && !canViewCase && !canViewVisit) {
     redirect("/admin");

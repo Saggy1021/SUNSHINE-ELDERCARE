@@ -6,6 +6,7 @@ import { Prisma } from "@prisma/client";
 import { AuthorizationService } from "@/lib/services/authorization";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import {
   parseISTDateTimeToUTC,
   formatTimeIST,
@@ -390,11 +391,20 @@ export async function getScheduleVisits(filters: {
 }): Promise<ScheduleVisitDTO[]> {
   await requireSchedulePermission(false);
 
-  // Automatically reconcile and backfill any missing recurring visits for active eligible members
+  // Schedule non-blocking recurring visit backfill after response so calendar rendering never stalls on cold containers
   try {
-    await RecurringSchedulerService.reconcileAllEligibleMembers();
-  } catch (reconcileErr) {
-    console.warn("[getScheduleVisits] Background recurrence reconciliation warning:", reconcileErr);
+    after(async () => {
+      try {
+        await RecurringSchedulerService.reconcileAllEligibleMembers();
+      } catch (reconcileErr) {
+        console.warn("[getScheduleVisits] Background recurrence reconciliation warning:", reconcileErr);
+      }
+    });
+  } catch {
+    // Fallback outside Next.js request context (e.g., CLI/unit tests): fire-and-forget
+    RecurringSchedulerService.reconcileAllEligibleMembers().catch((reconcileErr) => {
+      console.warn("[getScheduleVisits] Background recurrence reconciliation warning:", reconcileErr);
+    });
   }
 
   const startUtc = new Date(filters.startDate);

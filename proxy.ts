@@ -20,17 +20,9 @@ export default auth((req) => {
   return NextResponse.next()
 })
 
-// Specify paths where the middleware should run
+// Only run Auth.js proxy on routes enforced here (/dashboard/*).
+// Admin (/admin/*) and Employee (/employee/*) enforce auth in their own server layouts,
+// avoiding redundant Proxy JWT DB lookups and login CSRF cookie interference.
 export const config = {
-  matcher: [
-    /*
-     * Match all request paths except for the ones starting with:
-     * - api (API routes)
-     * - downloads (public APK downloads)
-     * - _next/static (static files)
-     * - _next/image (image optimization files)
-     * - favicon.ico, sitemap.xml, robots.txt (metadata files)
-     */
-    '/((?!api|downloads|_next/static|_next/image|favicon.ico|sitemap.xml|robots.txt).*)',
-  ],
+  matcher: ['/dashboard/:path*'],
 }

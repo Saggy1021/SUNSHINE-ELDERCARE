@@ -146,11 +146,13 @@ const nextAuthResult = NextAuth({
     },
     async jwt({ token, user }) {
       if (user) {
+        // Initial sign-in: authorize() already verified active status and loaded role/sessionVersion
         token.role = user.role
         token.sessionVersion = (user as any).sessionVersion
+        return token
       }
 
-      // Authoritative DB lookup to prevent stale roles and enforce password-reset invalidation
+      // Authoritative DB lookup on subsequent requests to prevent stale roles and enforce password-reset invalidation
       if (token.sub) {
         const dbUser = await db.user.findUnique({
           where: { id: token.sub },

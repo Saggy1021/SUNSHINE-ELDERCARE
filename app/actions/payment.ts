@@ -10,9 +10,9 @@ import { PERMISSIONS } from "@/lib/auth/permissions"
 import { RateLimitService } from '@/lib/services/rate-limit'
 
 export async function processOfflinePayment(
-  invoiceId: string, 
-  renewalRequestId: string, 
-  amount: number, 
+  invoiceId: string,
+  renewalRequestId: string,
+  amount: number,
   reference: string
 ) {
   const session = await auth()
@@ -58,10 +58,19 @@ export async function getPendingPayments() {
           memberProfile: { select: { memberId: true } },
         },
       },
-      invoice: true,
+      invoice: {
+        select: {
+          id: true,
+          invoiceNumber: true,
+          referenceNumber: true,
+          status: true,
+          issueDate: true,
+        },
+      },
       renewalRequest: { select: { planName: true, variantType: true, durationMonths: true } }
     },
-    orderBy: { createdAt: 'desc' }
+    orderBy: { createdAt: 'desc' },
+    take: 200,
   })
 }
 

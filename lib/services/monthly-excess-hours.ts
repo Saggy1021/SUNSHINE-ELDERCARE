@@ -17,6 +17,7 @@
  */
 
 import { db as defaultDb } from "@/lib/db";
+import { after } from "next/server";
 import { parseISTDateTimeToUTC, formatDateKey, formatTimeIST, getKolkataDateParts } from "@/components/admin/schedule/schedule-date-utils";
 
 let activeDb: any = defaultDb;
@@ -259,41 +260,94 @@ export class MonthlyExcessHoursService {
     const db = getMonthlyHoursDb();
     const { startUTC, endUTC, year, month, monthLabel } = getMonthBoundsIST(monthKey);
 
-    // 1. Fetch all completed visits within the month window
-    const completedVisits = await db.careVisit.findMany({
-      where: {
-        status: { in: ["COMPLETED", "RESOLVED"] },
-        OR: [
-          { scheduledStart: { gte: startUTC, lte: endUTC } },
-          { actualStart: { gte: startUTC, lte: endUTC } },
-          { completedAt: { gte: startUTC, lte: endUTC } },
-        ],
-      },
-      include: {
-        assignedEmp: true,
-        careCase: {
-          include: {
-            elder: {
-              include: {
-                user: {
-                  include: { memberProfile: true },
+    // 1 & 2. Fetch completed visits within the month window and enrolled members in parallel
+    const [completedVisits, members] = await Promise.all([
+      db.careVisit.findMany({
+        where: {
+          status: { in: ["COMPLETED", "RESOLVED"] },
+          OR: [
+            { scheduledStart: { gte: startUTC, lte: endUTC } },
+            { actualStart: { gte: startUTC, lte: endUTC } },
+            { completedAt: { gte: startUTC, lte: endUTC } },
+          ],
+        },
+        include: {
+          assignedEmp: true,
+          careCase: {
+            include: {
+              elder: {
+                include: {
+                  user: {
+                    include: { memberProfile: true },
+                  },
                 },
               },
-            },
-            subscription: {
-              include: {
-                user: {
-                  include: { memberProfile: true },
+              subscription: {
+                include: {
+                  user: {
+                    include: { memberProfile: true },
+                  },
                 },
               },
             },
           },
         },
-      },
-      orderBy: { scheduledStart: "asc" },
-    });
+        orderBy: { scheduledStart: "asc" },
+      }),
+      db.memberProfile.findMany({
+        include: {
+          user: {
+            include: {
+              elders: {
+                include: {
+                  cases: {
+                    include: {
+                      subscription: {
+                        include: {
+                          carePlan: {
+                            include: {
+                              variants: {
+                                include: { services: true },
+                              },
+                            },
+                          },
+                          plan: true,
+                          customPlan: true,
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+              subscriptions: {
+                where: {
+                  status: "ACTIVE",
+                },
+                include: {
+                  carePlan: {
+                    include: {
+                      variants: {
+                        include: { services: true },
+                      },
+                    },
+                  },
+                  plan: true,
+                  customPlan: true,
+                },
+                orderBy: { createdAt: "desc" },
+              },
+            },
+          },
+        },
+        orderBy: [
+          { memberId: "asc" },
+          { lastName: "asc" },
+          { firstName: "asc" },
+        ],
+      }),
+    ]);
 
-    // 2. Index completed visits by Member ID and User ID
+    // 3. Index completed visits by Member ID and User ID
     // Map: memberKey -> VisitDrilldownItem[]
     const memberVisitsMap = new Map<string, VisitDrilldownItem[]>();
     const seenVisitIds = new Set<string>();
@@ -353,59 +407,6 @@ export class MonthlyExcessHoursService {
         memberVisitsMap.get(k)!.push(drilldownItem);
       }
     }
-
-    // 3. Fetch all enrolled member profiles with active subscriptions
-    const members = await db.memberProfile.findMany({
-      include: {
-        user: {
-          include: {
-            elders: {
-              include: {
-                cases: {
-                  include: {
-                    subscription: {
-                      include: {
-                        carePlan: {
-                          include: {
-                            variants: {
-                              include: { services: true },
-                            },
-                          },
-                        },
-                        plan: true,
-                        customPlan: true,
-                      },
-                    },
-                  },
-                },
-              },
-            },
-            subscriptions: {
-              where: {
-                status: "ACTIVE",
-              },
-              include: {
-                carePlan: {
-                  include: {
-                    variants: {
-                      include: { services: true },
-                    },
-                  },
-                },
-                plan: true,
-                customPlan: true,
-              },
-              orderBy: { createdAt: "desc" },
-            },
-          },
-        },
-      },
-      orderBy: [
-        { memberId: "asc" },
-        { lastName: "asc" },
-        { firstName: "asc" },
-      ],
-    });
 
     const items: MemberMonthlyStatementData[] = [];
 
@@ -591,9 +592,23 @@ export class MonthlyExcessHoursService {
     // Calculate live statement from actual completed visits!
     const liveReport = await this.calculateLiveMonthlyStatement(monthKey);
 
-    // Save/update snapshot in database so data is always synchronized
+    // Save/update snapshot: synchronous only when explicitly requested (saveSnapshot/finalization),
+    // non-blocking background persistence via after() on normal GET renders so page loads return immediately.
     const targetStatus = isOpenMonth ? "ACTIVE" : (existing?.status === "FINALIZED" ? "FINALIZED" : "ACTIVE");
-    await this.saveMonthlyReportSnapshot(liveReport, targetStatus);
+    if (saveSnapshot) {
+      await this.saveMonthlyReportSnapshot(liveReport, targetStatus);
+    } else {
+      try {
+        after(async () => {
+          await this.saveMonthlyReportSnapshot(liveReport, targetStatus).catch((err) => {
+            console.warn("[MonthlyExcessHours] Background snapshot sync warning:", err);
+          });
+        });
+      } catch {
+        // Fallback outside Next.js request context (e.g., CLI/unit tests)
+        await this.saveMonthlyReportSnapshot(liveReport, targetStatus);
+      }
+    }
 
     return liveReport;
   }

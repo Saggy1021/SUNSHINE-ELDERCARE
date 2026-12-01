@@ -161,8 +161,6 @@ export async function createEmployee(data: EmployeeInput): Promise<{ success: bo
 
     if (result.success) {
       revalidatePath('/admin/employees');
-      revalidatePath('/admin/schedule');
-      revalidatePath('/admin/care');
     }
 
     return result;
@@ -301,9 +299,6 @@ export async function updateEmployee(id: string, data: Partial<EmployeeInput>): 
     });
 
     revalidatePath('/admin/employees');
-    revalidatePath('/admin/payroll');
-    revalidatePath('/admin/schedule');
-    revalidatePath('/admin/care');
 
     return { success: true, employee };
   } catch (err: any) {
@@ -422,8 +417,6 @@ export async function regenerateEmployeeId(id: string): Promise<{
     const result = await regenerateEmployeeIdCore(id, admin.userId, db);
     if (result.success) {
       revalidatePath('/admin/employees');
-      revalidatePath('/admin/schedule');
-      revalidatePath('/admin/care');
     }
     return result;
   } catch (err: any) {
@@ -454,9 +447,6 @@ export async function toggleEmployeeStatus(id: string): Promise<{ success: boole
     });
 
     revalidatePath('/admin/employees');
-    revalidatePath('/admin/payroll');
-    revalidatePath('/admin/schedule');
-    revalidatePath('/admin/care');
 
     return { success: true, employee };
   } catch (err: any) {
@@ -479,9 +469,6 @@ export async function activateEmployee(id: string): Promise<{ success: boolean; 
     });
 
     revalidatePath('/admin/employees');
-    revalidatePath('/admin/payroll');
-    revalidatePath('/admin/schedule');
-    revalidatePath('/admin/care');
 
     return { success: true, employee };
   } catch (err: any) {
@@ -504,9 +491,6 @@ export async function deactivateEmployee(id: string): Promise<{ success: boolean
     });
 
     revalidatePath('/admin/employees');
-    revalidatePath('/admin/payroll');
-    revalidatePath('/admin/schedule');
-    revalidatePath('/admin/care');
 
     return { success: true, employee };
   } catch (err: any) {
@@ -696,8 +680,6 @@ export async function deleteEmployee(id: string): Promise<{ success: boolean; ha
     const result = await deleteEmployeeCore(id, admin.userId, db);
     if (result.success) {
       revalidatePath('/admin/employees');
-      revalidatePath('/admin/schedule');
-      revalidatePath('/admin/care');
     }
     return result;
   } catch (err: any) {

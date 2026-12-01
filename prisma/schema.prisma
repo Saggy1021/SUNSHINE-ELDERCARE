@@ -359,6 +359,7 @@ model Subscription {
 
   @@index([userId, status])
   @@index([status])
+  @@index([status, startDate, endDate])
 }
 
 model SubscriptionAddOn {
@@ -400,6 +401,7 @@ model RenewalRequest {
   updatedAt DateTime @updatedAt
 
   @@index([status])
+  @@index([status, createdAt])
   @@index([userId])
 }
 
@@ -520,6 +522,7 @@ model Payment {
   updatedAt DateTime @updatedAt
 
   @@index([status])
+  @@index([status, createdAt(sort: Desc)])
   @@index([userId])
 }
 
@@ -955,6 +958,8 @@ model CareVisit {
 
   @@index([status, scheduledStart, scheduledEnd])
   @@index([scheduledStart])
+  @@index([actualStart])
+  @@index([completedAt])
   @@index([assignedEmpId])
   @@index([careCaseId])
   @@index([occurrenceType])

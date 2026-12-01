@@ -54,7 +54,7 @@ function getOptimizedDatabaseUrl(): string | undefined {
     // When connecting to Supabase PgBouncer / Supavisor pooler, ensure serverless transaction mode:
     // 1. Port 6543 (Transaction mode) instead of Port 5432 (Session mode with max pool size 15)
     // 2. pgbouncer=true to disable prepared statements incompatible with transaction mode
-    // 3. connection_limit=1 to prevent serverless lambdas from creating redundant connections
+    // 3. connection_limit=5 allows parallel queries (Promise.all / layout+page) without serial queueing while keeping pool usage bounded
     if (url.includes('.pooler.supabase.com')) {
       let optimized = url;
       if (optimized.includes(':5432/')) {
@@ -64,7 +64,7 @@ function getOptimizedDatabaseUrl(): string | undefined {
         optimized += (optimized.includes('?') ? '&' : '?') + 'pgbouncer=true';
       }
       if (!optimized.includes('connection_limit=')) {
-        optimized += '&connection_limit=1';
+        optimized += '&connection_limit=5';
       }
       return optimized;
     }

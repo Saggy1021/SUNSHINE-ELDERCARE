@@ -9,9 +9,10 @@ interface WorkspaceNavLinkProps {
   href: string
   icon: React.ReactNode
   children: React.ReactNode
+  tone?: 'default' | 'admin'
 }
 
-export function WorkspaceNavLink({ href, icon, children }: WorkspaceNavLinkProps) {
+export function WorkspaceNavLink({ href, icon, children, tone = 'default' }: WorkspaceNavLinkProps) {
   const pathname = usePathname()
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
@@ -41,25 +42,32 @@ export function WorkspaceNavLink({ href, icon, children }: WorkspaceNavLinkProps
     })
   }
 
-  const handlePrefetch = () => {
-    router.prefetch(href)
-  }
+  const isAdminTone = tone === 'admin'
+  const containerClasses = isAdminTone
+    ? isActive
+      ? 'bg-[#162850] text-[#FCE08B] font-semibold shadow-xs'
+      : 'text-[#E5BC5B] hover:bg-[#132347] hover:text-[#FCE08B]'
+    : isActive
+      ? 'bg-[#162850] text-[#B08A4A] shadow-xs'
+      : 'text-slate-300 hover:bg-white/5 hover:text-white'
+
+  const iconClasses = isAdminTone
+    ? isActive
+      ? 'text-[#FCE08B]'
+      : 'text-[#E5BC5B] group-hover:text-[#FCE08B]'
+    : isActive
+      ? 'text-[#B08A4A]'
+      : 'text-slate-400 group-hover:text-slate-200'
 
   return (
     <Link
       href={href}
-      prefetch={true}
+      prefetch={false}
       onClick={handleClick}
-      onMouseEnter={handlePrefetch}
-      onTouchStart={handlePrefetch}
-      className={`group relative flex items-center justify-between px-3 py-2 rounded-md text-sm font-medium transition-all duration-150 select-none ${
-        isActive
-          ? 'bg-[#162850] text-[#B08A4A] shadow-xs'
-          : 'text-slate-300 hover:bg-white/5 hover:text-white'
-      }`}
+      className={`group relative flex items-center justify-between px-3 py-2 rounded-md text-sm font-medium transition-all duration-150 select-none ${containerClasses}`}
     >
       <div className="flex items-center gap-3 min-w-0">
-        <div className={`flex items-center justify-center transition-colors ${isActive ? 'text-[#B08A4A]' : 'text-slate-400 group-hover:text-slate-200'}`}>
+        <div className={`flex items-center justify-center shrink-0 transition-colors ${iconClasses}`}>
           {icon}
         </div>
         <span className="truncate">{children}</span>
@@ -67,8 +75,8 @@ export function WorkspaceNavLink({ href, icon, children }: WorkspaceNavLinkProps
 
       {isNavigatingTarget && (
         <span className="flex h-2 w-2 relative shrink-0" title="Loading...">
-          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#B08A4A] opacity-75" />
-          <span className="relative inline-flex rounded-full h-2 w-2 bg-[#B08A4A]" />
+          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#E5BC5B] opacity-75" />
+          <span className="relative inline-flex rounded-full h-2 w-2 bg-[#E5BC5B]" />
         </span>
       )}
     </Link>

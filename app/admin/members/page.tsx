@@ -3,6 +3,9 @@ import Link from "next/link"
 import { Users, ChevronRight, ArrowUpDown } from "lucide-react"
 import { MembersSearch } from "./members-search"
 
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
 export function formatMembershipDate(date: Date | string | null | undefined): string {
   if (!date) return "—";
   const d = new Date(date);

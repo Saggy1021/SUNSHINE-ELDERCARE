@@ -10,6 +10,7 @@ import Link from "next/link";
 
 export const metadata = { title: "Visit Schedule — Sunshine Eldercare Admin" };
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 export default async function AdminVisitSchedulePage() {
   const session = await auth();

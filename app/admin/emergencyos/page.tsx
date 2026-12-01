@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { AdminEmergencyMonitoringDashboard } from "@/components/emergency/AdminEmergencyMonitoringDashboard";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 export default async function AdminEmergencyMonitoringPage() {
   const session = await auth();
@@ -24,18 +25,16 @@ export default async function AdminEmergencyMonitoringPage() {
     redirect("/admin");
   }
 
-  // Load live feed from EmergencyService
-  const feed = await EmergencyService.getDashboardFeed();
+  // Load live feed and resolved total count in parallel
+  const [feed, totalResolvedCount] = await Promise.all([
+    EmergencyService.getDashboardFeed(),
+    db.emergencyIncident.count({ where: { status: "RESOLVED" } }),
+  ]);
   const activeIncidents = feed.activeIncidents || [];
 
   const codeRedCount = activeIncidents.filter((i) => i.classification === "CODE_RED").length;
   const codeYellowCount = activeIncidents.filter((i) => i.classification === "CODE_YELLOW").length;
   const codeGreenCount = activeIncidents.filter((i) => i.classification === "CODE_GREEN").length;
-
-  // Count total historical resolved incidents in database
-  const totalResolvedCount = await db.emergencyIncident.count({
-    where: { status: "RESOLVED" },
-  });
 
   const serializedIncidents = activeIncidents.map((i) => ({
     id: i.id,
