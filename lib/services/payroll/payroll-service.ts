@@ -1,0 +1,1882 @@
+import { db as prisma } from "@/lib/db";
+import { emailService as defaultEmailService } from "@/lib/services/email";
+import { logger } from "@/lib/logger";
+import {
+  calculateMonthlyPayroll,
+  computeFixedMonthlyGross,
+  maskBankAccount,
+  roundINR,
+  toNumber,
+} from "./calculator";
+import {
+  aggregateMonthlyAttendanceForEmployees,
+  getMonthBoundsIST,
+} from "./attendance-integration";
+import { generatePayslipPdfBuffer } from "./payslip-pdf";
+import { buildPayslipSnapshot } from "./snapshot";
+import {
+  AdjustmentCategory,
+  AdjustmentType,
+  LwpDeductionBasis,
+  PayslipSnapshot,
+} from "./types";
+
+let activeDb: any = prisma;
+let activeEmailService: any = defaultEmailService;
+
+export function setPayrollDb(client: any) {
+  activeDb = client;
+}
+
+export function setPayrollEmailService(service: any) {
+  activeEmailService = service;
+}
+
+const APPROVED_OR_LATER_STATUSES = new Set([
+  "APPROVED",
+  "PAYSLIPS_GENERATED",
+  "PAYMENT_PARTIALLY_COMPLETED",
+  "PAYMENT_COMPLETED",
+]);
+
+function parseWeeklyOffDays(value: unknown, fallback: number[] = [0]): number[] {
+  if (Array.isArray(value)) {
+    const valid = value.map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6);
+    if (valid.length > 0) return valid;
+  }
+  return fallback;
+}
+
+export function formatPayslipReferenceNumber(monthKey: string, employeeCode: string): string {
+  const cleanMonth = monthKey.replace(/[^0-9]/g, "");
+  const cleanCode = employeeCode.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  return `SE-PAY-${cleanMonth}-${cleanCode}`;
+}
+
+async function writePayrollAudit(
+  client: any,
+  params: {
+    payrollPeriodId?: string;
+    payrollEntryId?: string;
+    employeeId?: string;
+    actorUserId: string;
+    actorEmail?: string | null;
+    action: string;
+    summary: string;
+    metadata?: Record<string, unknown>;
+  }
+) {
+  await client.payrollAuditLog.create({
+    data: {
+      payrollPeriodId: params.payrollPeriodId || null,
+      payrollEntryId: params.payrollEntryId || null,
+      employeeId: params.employeeId || null,
+      actorUserId: params.actorUserId,
+      actorEmail: params.actorEmail || null,
+      action: params.action,
+      summary: params.summary,
+      metadata: params.metadata || {},
+    },
+  });
+}
+
+async function recomputePeriodTotals(client: any, periodId: string) {
+  const entries = await client.payrollEntry.findMany({
+    where: { payrollPeriodId: periodId },
+    select: {
+      grossSalary: true,
+      totalDeductions: true,
+      netPay: true,
+      paidAmount: true,
+      paymentStatus: true,
+    },
+  });
+
+  let totalGrossPay = 0;
+  let totalDeductions = 0;
+  let totalNetPay = 0;
+  let totalPaidAmount = 0;
+
+  for (const e of entries) {
+    totalGrossPay = roundINR(totalGrossPay + toNumber(e.grossSalary));
+    totalDeductions = roundINR(totalDeductions + toNumber(e.totalDeductions));
+    totalNetPay = roundINR(totalNetPay + toNumber(e.netPay));
+    totalPaidAmount = roundINR(totalPaidAmount + toNumber(e.paidAmount));
+  }
+
+  return client.payrollPeriod.update({
+    where: { id: periodId },
+    data: {
+      totalEmployees: entries.length,
+      totalGrossPay,
+      totalDeductions,
+      totalNetPay,
+      totalPaidAmount,
+    },
+  });
+}
+
+export class PayrollService {
+  // ------------------------------------------------------------------
+  // 1. POLICY & HOLIDAYS
+  // ------------------------------------------------------------------
+  static async getOrCreatePolicy(client: any = activeDb) {
+    let policy = await client.payrollPolicy.findUnique({
+      where: { policyKey: "DEFAULT" },
+    });
+    if (!policy) {
+      policy = await client.payrollPolicy.create({
+        data: {
+          policyKey: "DEFAULT",
+          companyName: "SUNSHINE ELDERCARE",
+          companyLegalName: "Sunshine Eldercare Private Limited",
+          companyAddress: "Salt Lake Sector 5, Kolkata, West Bengal - 700091",
+          contactEmail: "info.sunshineeldercare@gmail.com",
+          senderEmail: "care@sunshineeldercare.in",
+          weeklyOffDays: [0], // Sunday paid weekly off
+          lwpDeductionBasis: "CALENDAR_DAYS",
+          defaultClPerYear: 6,
+          defaultSlPerYear: 6,
+          defaultElPerYear: 12,
+          unapprovedAbsenceRule: "REQUIRE_REVIEW",
+        },
+      });
+    }
+    return policy;
+  }
+
+  static async updatePolicy(
+    input: {
+      companyName?: string;
+      companyLegalName?: string;
+      companyAddress?: string;
+      contactEmail?: string;
+      senderEmail?: string;
+      weeklyOffDays?: number[];
+      lwpDeductionBasis?: LwpDeductionBasis;
+      defaultClPerYear?: number;
+      defaultSlPerYear?: number;
+      defaultElPerYear?: number;
+      defaultPayslipNote?: string | null;
+    },
+    actor: { userId: string; email?: string | null }
+  ) {
+    const existing = await this.getOrCreatePolicy();
+    const updated = await activeDb.payrollPolicy.update({
+      where: { id: existing.id },
+      data: {
+        companyName: input.companyName ?? existing.companyName,
+        companyLegalName: input.companyLegalName ?? existing.companyLegalName,
+        companyAddress: input.companyAddress ?? existing.companyAddress,
+        contactEmail: input.contactEmail ?? existing.contactEmail,
+        senderEmail: input.senderEmail ?? existing.senderEmail,
+        weeklyOffDays: input.weeklyOffDays
+          ? parseWeeklyOffDays(input.weeklyOffDays)
+          : existing.weeklyOffDays,
+        lwpDeductionBasis: input.lwpDeductionBasis ?? existing.lwpDeductionBasis,
+        defaultClPerYear: input.defaultClPerYear ?? existing.defaultClPerYear,
+        defaultSlPerYear: input.defaultSlPerYear ?? existing.defaultSlPerYear,
+        defaultElPerYear: input.defaultElPerYear ?? existing.defaultElPerYear,
+        defaultPayslipNote:
+          input.defaultPayslipNote !== undefined
+            ? input.defaultPayslipNote
+            : existing.defaultPayslipNote,
+        updatedById: actor.userId,
+      },
+    });
+
+    await writePayrollAudit(activeDb, {
+      actorUserId: actor.userId,
+      actorEmail: actor.email,
+      action: "POLICY_UPDATED",
+      summary: "Updated company payroll policy configuration.",
+      metadata: {
+        lwpDeductionBasis: updated.lwpDeductionBasis,
+        weeklyOffDays: updated.weeklyOffDays,
+      },
+    });
+
+    return updated;
+  }
+
+  static async listHolidays(year?: number, month?: number) {
+    const where: any = {};
+    if (year) where.year = year;
+    if (month) where.month = month;
+    return activeDb.payrollHoliday.findMany({
+      where,
+      orderBy: { dateKey: "asc" },
+    });
+  }
+
+  static async upsertHoliday(
+    input: { dateKey: string; name: string; isPaid?: boolean; notes?: string },
+    actor: { userId: string; email?: string | null }
+  ) {
+    const match = input.dateKey.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) {
+      throw new Error("Holiday date must be in YYYY-MM-DD format.");
+    }
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    if (!input.name.trim()) {
+      throw new Error("Holiday name is required.");
+    }
+
+    const holiday = await activeDb.payrollHoliday.upsert({
+      where: { dateKey: input.dateKey.trim() },
+      update: {
+        name: input.name.trim(),
+        isPaid: input.isPaid ?? true,
+        notes: input.notes?.trim() || null,
+      },
+      create: {
+        dateKey: input.dateKey.trim(),
+        name: input.name.trim(),
+        year,
+        month,
+        isPaid: input.isPaid ?? true,
+        notes: input.notes?.trim() || null,
+        createdBy: actor.userId,
+      },
+    });
+
+    await writePayrollAudit(activeDb, {
+      actorUserId: actor.userId,
+      actorEmail: actor.email,
+      action: "HOLIDAY_UPSERTED",
+      summary: `Configured public holiday "${holiday.name}" on ${holiday.dateKey}.`,
+    });
+
+    return holiday;
+  }
+
+  static async deleteHoliday(holidayId: string, actor: { userId: string; email?: string | null }) {
+    const deleted = await activeDb.payrollHoliday.delete({
+      where: { id: holidayId },
+    });
+    await writePayrollAudit(activeDb, {
+      actorUserId: actor.userId,
+      actorEmail: actor.email,
+      action: "HOLIDAY_DELETED",
+      summary: `Removed public holiday "${deleted.name}" (${deleted.dateKey}).`,
+    });
+    return { success: true };
+  }
+
+  // ------------------------------------------------------------------
+  // 2. EMPLOYEE SALARY STRUCTURE & REVISION HISTORY
+  // ------------------------------------------------------------------
+  static async listEmployeesWithSalaryStructures() {
+    const employees = await activeDb.employee.findMany({
+      orderBy: [{ status: "asc" }, { employeeId: "asc" }],
+      include: {
+        salaryStructure: {
+          include: {
+            revisions: {
+              orderBy: { createdAt: "desc" },
+              take: 10,
+            },
+          },
+        },
+      },
+    });
+
+    return employees.map((emp: any) => ({
+      id: emp.id,
+      employeeId: emp.employeeId,
+      name: `${emp.firstName} ${emp.lastName}`.trim(),
+      firstName: emp.firstName,
+      lastName: emp.lastName,
+      designation: emp.designation,
+      email: emp.email,
+      contactNumber: emp.contactNumber,
+      status: emp.status,
+      salaryStructure: emp.salaryStructure
+        ? {
+            ...emp.salaryStructure,
+            basicSalary: toNumber(emp.salaryStructure.basicSalary),
+            hra: toNumber(emp.salaryStructure.hra),
+            conveyanceAllowance: toNumber(emp.salaryStructure.conveyanceAllowance),
+            medicalAllowance: toNumber(emp.salaryStructure.medicalAllowance),
+            specialAllowance: toNumber(emp.salaryStructure.specialAllowance),
+            otherAllowance: toNumber(emp.salaryStructure.otherAllowance),
+            grossMonthlySalary: toNumber(emp.salaryStructure.grossMonthlySalary),
+            pfEmployeeAmount: toNumber(emp.salaryStructure.pfEmployeeAmount),
+            pfEmployerAmount: toNumber(emp.salaryStructure.pfEmployerAmount),
+            esiEmployeeAmount: toNumber(emp.salaryStructure.esiEmployeeAmount),
+            esiEmployerAmount: toNumber(emp.salaryStructure.esiEmployerAmount),
+            ptAmount: toNumber(emp.salaryStructure.ptAmount),
+            tdsAmount: toNumber(emp.salaryStructure.tdsAmount),
+            maskedAccountNumber: maskBankAccount(emp.salaryStructure.accountNumber),
+            revisions: (emp.salaryStructure.revisions || []).map((rev: any) => ({
+              ...rev,
+              previousGross: rev.previousGross !== null ? toNumber(rev.previousGross) : null,
+              newGross: toNumber(rev.newGross),
+            })),
+          }
+        : null,
+    }));
+  }
+
+  static async saveEmployeeSalaryStructure(
+    input: {
+      employeeId: string;
+      department?: string | null;
+      dateOfJoining?: string | null;
+      bankName?: string | null;
+      accountHolderName?: string | null;
+      accountNumber?: string | null;
+      ifscCode?: string | null;
+      upiId?: string | null;
+      panNumber?: string | null;
+      paymentPreference?: string;
+      basicSalary: number;
+      hra?: number;
+      conveyanceAllowance?: number;
+      medicalAllowance?: number;
+      specialAllowance?: number;
+      otherAllowance?: number;
+      pfApplicable?: boolean;
+      pfEmployeeAmount?: number;
+      pfEmployerAmount?: number;
+      esiApplicable?: boolean;
+      esiEmployeeAmount?: number;
+      esiEmployerAmount?: number;
+      ptApplicable?: boolean;
+      ptAmount?: number;
+      tdsApplicable?: boolean;
+      tdsAmount?: number;
+      paidLeaveQuotaAnnual?: number;
+      effectiveFrom?: string;
+      revisionReason?: string;
+      isActive?: boolean;
+      notes?: string | null;
+    },
+    actor: { userId: string; email?: string | null }
+  ) {
+    const employee = await activeDb.employee.findUnique({
+      where: { id: input.employeeId },
+      include: { salaryStructure: true },
+    });
+    if (!employee) {
+      throw new Error("Employee record not found.");
+    }
+
+    const components = {
+      basicSalary: Math.max(0, roundINR(toNumber(input.basicSalary))),
+      hra: Math.max(0, roundINR(toNumber(input.hra))),
+      conveyanceAllowance: Math.max(0, roundINR(toNumber(input.conveyanceAllowance))),
+      medicalAllowance: Math.max(0, roundINR(toNumber(input.medicalAllowance))),
+      specialAllowance: Math.max(0, roundINR(toNumber(input.specialAllowance))),
+      otherAllowance: Math.max(0, roundINR(toNumber(input.otherAllowance))),
+    };
+
+    const grossMonthlySalary = computeFixedMonthlyGross(components);
+    if (grossMonthlySalary <= 0) {
+      throw new Error("Monthly fixed gross salary must be greater than zero.");
+    }
+
+    const effectiveFromDate = input.effectiveFrom ? new Date(input.effectiveFrom) : new Date();
+    const dojDate = input.dateOfJoining ? new Date(input.dateOfJoining) : null;
+
+    const existing = employee.salaryStructure;
+    const previousGross = existing ? toNumber(existing.grossMonthlySalary) : null;
+
+    const payload = {
+      department: input.department?.trim() || null,
+      dateOfJoining: dojDate && !isNaN(dojDate.getTime()) ? dojDate : null,
+      employmentType: "FULL_TIME_MONTHLY",
+      payBasis: "MONTHLY_FIXED",
+      bankName: input.bankName?.trim() || null,
+      accountHolderName: input.accountHolderName?.trim() || null,
+      accountNumber: input.accountNumber?.trim() || null,
+      ifscCode: input.ifscCode?.trim().toUpperCase() || null,
+      upiId: input.upiId?.trim() || null,
+      panNumber: input.panNumber?.trim().toUpperCase() || null,
+      paymentPreference: input.paymentPreference || "BANK_TRANSFER",
+      ...components,
+      grossMonthlySalary,
+      pfApplicable: Boolean(input.pfApplicable),
+      pfEmployeeAmount: input.pfApplicable ? Math.max(0, roundINR(toNumber(input.pfEmployeeAmount))) : 0,
+      pfEmployerAmount: input.pfApplicable ? Math.max(0, roundINR(toNumber(input.pfEmployerAmount))) : 0,
+      esiApplicable: Boolean(input.esiApplicable),
+      esiEmployeeAmount: input.esiApplicable ? Math.max(0, roundINR(toNumber(input.esiEmployeeAmount))) : 0,
+      esiEmployerAmount: input.esiApplicable ? Math.max(0, roundINR(toNumber(input.esiEmployerAmount))) : 0,
+      ptApplicable: Boolean(input.ptApplicable),
+      ptAmount: input.ptApplicable ? Math.max(0, roundINR(toNumber(input.ptAmount))) : 0,
+      tdsApplicable: Boolean(input.tdsApplicable),
+      tdsAmount: input.tdsApplicable ? Math.max(0, roundINR(toNumber(input.tdsAmount))) : 0,
+      paidLeaveQuotaAnnual: Math.max(0, Math.round(toNumber(input.paidLeaveQuotaAnnual ?? 24))),
+      effectiveFrom: isNaN(effectiveFromDate.getTime()) ? new Date() : effectiveFromDate,
+      isActive: input.isActive ?? true,
+      notes: input.notes?.trim() || null,
+      updatedById: actor.userId,
+    };
+
+    const result = await activeDb.$transaction(async (tx: any) => {
+      const saved = existing
+        ? await tx.employeeSalaryStructure.update({
+            where: { id: existing.id },
+            data: payload,
+          })
+        : await tx.employeeSalaryStructure.create({
+            data: {
+              employeeId: employee.id,
+              ...payload,
+            },
+          });
+
+      await tx.salaryRevision.create({
+        data: {
+          salaryStructureId: saved.id,
+          employeeId: employee.id,
+          previousGross,
+          newGross: grossMonthlySalary,
+          effectiveFrom: payload.effectiveFrom,
+          reason:
+            input.revisionReason?.trim() ||
+            (existing ? "Monthly salary structure revised" : "Initial salary structure setup"),
+          componentsSnapshot: {
+            ...components,
+            grossMonthlySalary,
+            pfApplicable: payload.pfApplicable,
+            pfEmployeeAmount: payload.pfEmployeeAmount,
+            esiApplicable: payload.esiApplicable,
+            esiEmployeeAmount: payload.esiEmployeeAmount,
+            ptApplicable: payload.ptApplicable,
+            ptAmount: payload.ptAmount,
+            tdsApplicable: payload.tdsApplicable,
+            tdsAmount: payload.tdsAmount,
+          },
+          changedById: actor.userId,
+          changedByEmail: actor.email || null,
+        },
+      });
+
+      await writePayrollAudit(tx, {
+        employeeId: employee.id,
+        actorUserId: actor.userId,
+        actorEmail: actor.email,
+        action: existing ? "SALARY_STRUCTURE_REVISED" : "SALARY_STRUCTURE_CREATED",
+        summary: `${existing ? "Revised" : "Configured"} monthly salary structure for ${employee.employeeId} (${employee.firstName} ${employee.lastName}).`,
+        metadata: {
+          employeeCode: employee.employeeId,
+          effectiveFrom: payload.effectiveFrom.toISOString(),
+        },
+      });
+
+      return saved;
+    });
+
+    return result;
+  }
+
+  // ------------------------------------------------------------------
+  // 3. MONTHLY PAYROLL PREPARATION & DRAFT WORKFLOW
+  // ------------------------------------------------------------------
+  static async listPayrollPeriods() {
+    const periods = await activeDb.payrollPeriod.findMany({
+      orderBy: [{ year: "desc" }, { month: "desc" }],
+      include: {
+        _count: {
+          select: {
+            entries: true,
+            payslips: true,
+          },
+        },
+      },
+    });
+
+    return periods.map((p: any) => ({
+      ...p,
+      totalGrossPay: toNumber(p.totalGrossPay),
+      totalDeductions: toNumber(p.totalDeductions),
+      totalNetPay: toNumber(p.totalNetPay),
+      totalPaidAmount: toNumber(p.totalPaidAmount),
+    }));
+  }
+
+  static async getPayrollPeriodDetails(periodId: string) {
+    const period = await activeDb.payrollPeriod.findUnique({
+      where: { id: periodId },
+      include: {
+        entries: {
+          include: {
+            employee: {
+              include: {
+                salaryStructure: true,
+              },
+            },
+            adjustments: {
+              orderBy: { createdAt: "asc" },
+            },
+            payslip: {
+              include: {
+                emailLogs: {
+                  orderBy: { createdAt: "desc" },
+                  take: 5,
+                },
+              },
+            },
+            payments: {
+              orderBy: { paymentDate: "desc" },
+            },
+          },
+          orderBy: {
+            employee: { employeeId: "asc" },
+          },
+        },
+        auditLogs: {
+          orderBy: { createdAt: "desc" },
+          take: 50,
+        },
+      },
+    });
+
+    if (!period) return null;
+
+    const [policy, holidays] = await Promise.all([
+      this.getOrCreatePolicy(),
+      this.listHolidays(period.year, period.month),
+    ]);
+
+    return {
+      ...period,
+      totalGrossPay: toNumber(period.totalGrossPay),
+      totalDeductions: toNumber(period.totalDeductions),
+      totalNetPay: toNumber(period.totalNetPay),
+      totalPaidAmount: toNumber(period.totalPaidAmount),
+      policy,
+      holidays,
+      entries: period.entries.map((entry: any) => ({
+        ...entry,
+        perDayRate: toNumber(entry.perDayRate),
+        basicSalary: toNumber(entry.basicSalary),
+        hra: toNumber(entry.hra),
+        conveyanceAllowance: toNumber(entry.conveyanceAllowance),
+        medicalAllowance: toNumber(entry.medicalAllowance),
+        specialAllowance: toNumber(entry.specialAllowance),
+        otherAllowance: toNumber(entry.otherAllowance),
+        overtimeAmount: toNumber(entry.overtimeAmount),
+        extraDutyAmount: toNumber(entry.extraDutyAmount),
+        bonusAmount: toNumber(entry.bonusAmount),
+        incentiveAmount: toNumber(entry.incentiveAmount),
+        arrearsAmount: toNumber(entry.arrearsAmount),
+        reimbursementAmount: toNumber(entry.reimbursementAmount),
+        otherEarningsAmount: toNumber(entry.otherEarningsAmount),
+        lwpDeduction: toNumber(entry.lwpDeduction),
+        pfDeduction: toNumber(entry.pfDeduction),
+        esiDeduction: toNumber(entry.esiDeduction),
+        ptDeduction: toNumber(entry.ptDeduction),
+        tdsDeduction: toNumber(entry.tdsDeduction),
+        advanceDeduction: toNumber(entry.advanceDeduction),
+        loanDeduction: toNumber(entry.loanDeduction),
+        penaltyDeduction: toNumber(entry.penaltyDeduction),
+        otherDeduction: toNumber(entry.otherDeduction),
+        grossSalary: toNumber(entry.grossSalary),
+        totalDeductions: toNumber(entry.totalDeductions),
+        netPay: toNumber(entry.netPay),
+        paidAmount: toNumber(entry.paidAmount),
+        balanceAmount: toNumber(entry.balanceAmount),
+        employeeName: `${entry.employee.firstName} ${entry.employee.lastName}`.trim(),
+        employeeCode: entry.employee.employeeId,
+        designation: entry.employee.designation,
+        department: entry.employee.salaryStructure?.department || "Operations",
+        maskedAccountNumber: maskBankAccount(entry.employee.salaryStructure?.accountNumber),
+        paymentPreference: entry.employee.salaryStructure?.paymentPreference || "BANK_TRANSFER",
+        employee: {
+          id: entry.employee.id,
+          employeeId: entry.employee.employeeId,
+          firstName: entry.employee.firstName,
+          lastName: entry.employee.lastName,
+          designation: entry.employee.designation,
+          email: entry.employee.email,
+          status: entry.employee.status,
+        },
+        adjustments: (entry.adjustments || []).map((a: any) => ({
+          ...a,
+          amount: toNumber(a.amount),
+        })),
+        payments: (entry.payments || []).map((pay: any) => ({
+          ...pay,
+          amount: toNumber(pay.amount),
+        })),
+      })),
+    };
+  }
+
+  static async prepareOrRefreshPayrollPeriod(
+    input: { year: number; month: number; todayISTOverride?: string },
+    actor: { userId: string; email?: string | null }
+  ) {
+    const bounds = getMonthBoundsIST(input.year, input.month);
+    const policy = await this.getOrCreatePolicy();
+    const companyWeeklyOffs = parseWeeklyOffDays(policy.weeklyOffDays, [0]);
+    const lwpBasis = (policy.lwpDeductionBasis || "CALENDAR_DAYS") as LwpDeductionBasis;
+
+    const existingPeriod = await activeDb.payrollPeriod.findUnique({
+      where: { monthKey: bounds.monthKey },
+      include: {
+        entries: {
+          include: { adjustments: true },
+        },
+      },
+    });
+
+    if (existingPeriod && APPROVED_OR_LATER_STATUSES.has(existingPeriod.status)) {
+      throw new Error(
+        `Payroll for ${bounds.periodLabel} is already ${existingPeriod.status} and locked against recalculation.`
+      );
+    }
+
+    const activeEmployees = await activeDb.employee.findMany({
+      where: {
+        status: "ACTIVE",
+        salaryStructure: {
+          is: { isActive: true },
+        },
+      },
+      include: {
+        salaryStructure: true,
+      },
+      orderBy: { employeeId: "asc" },
+    });
+
+    if (activeEmployees.length === 0) {
+      throw new Error(
+        "No active employees have an active monthly salary structure configured yet. Configure employee salaries first."
+      );
+    }
+
+    const employeeIds = activeEmployees.map((e: any) => e.id);
+    const weeklyOffOverrides = new Map<string, number[]>();
+    for (const emp of activeEmployees) {
+      if (emp.salaryStructure?.weeklyOffOverride) {
+        weeklyOffOverrides.set(
+          emp.id,
+          parseWeeklyOffDays(emp.salaryStructure.weeklyOffOverride, companyWeeklyOffs)
+        );
+      }
+    }
+
+    const existingEntryByEmp = new Map<string, any>();
+    const reviewedUnapprovedMap = new Map<string, number>();
+    if (existingPeriod) {
+      for (const entry of existingPeriod.entries) {
+        existingEntryByEmp.set(entry.employeeId, entry);
+        reviewedUnapprovedMap.set(entry.employeeId, entry.reviewedUnapprovedDeductDays || 0);
+      }
+    }
+
+    const attendanceMap = await aggregateMonthlyAttendanceForEmployees({
+      year: input.year,
+      month: input.month,
+      employeeIds,
+      companyWeeklyOffDays: companyWeeklyOffs,
+      employeeWeeklyOffOverrides: weeklyOffOverrides,
+      existingReviewedUnapprovedMap: reviewedUnapprovedMap,
+      todayISTOverride: input.todayISTOverride,
+      prismaClient: activeDb,
+    });
+
+    const holidays = await this.listHolidays(input.year, input.month);
+
+    const periodId = await activeDb.$transaction(async (tx: any) => {
+      const period = existingPeriod
+        ? await tx.payrollPeriod.update({
+            where: { id: existingPeriod.id },
+            data: {
+              status: existingPeriod.status === "PENDING_APPROVAL" ? "PENDING_APPROVAL" : "CALCULATED",
+              policySnapshot: {
+                lwpDeductionBasis: lwpBasis,
+                weeklyOffDays: companyWeeklyOffs,
+                holidays: holidays.map((h: any) => ({ dateKey: h.dateKey, name: h.name, isPaid: h.isPaid })),
+              },
+              preparedById: actor.userId,
+              preparedAt: new Date(),
+            },
+          })
+        : await tx.payrollPeriod.create({
+            data: {
+              year: bounds.year,
+              month: bounds.month,
+              monthKey: bounds.monthKey,
+              periodLabel: bounds.periodLabel,
+              periodStart: bounds.periodStart,
+              periodEnd: bounds.periodEnd,
+              totalCalendarDays: bounds.totalCalendarDays,
+              status: "CALCULATED",
+              policySnapshot: {
+                lwpDeductionBasis: lwpBasis,
+                weeklyOffDays: companyWeeklyOffs,
+                holidays: holidays.map((h: any) => ({ dateKey: h.dateKey, name: h.name, isPaid: h.isPaid })),
+              },
+              preparedById: actor.userId,
+              preparedAt: new Date(),
+            },
+          });
+
+      for (const emp of activeEmployees) {
+        const s = emp.salaryStructure;
+        const att = attendanceMap.get(emp.id)!;
+        const prevEntry = existingEntryByEmp.get(emp.id);
+        const existingAdjustments = (prevEntry?.adjustments || []).map((a: any) => ({
+          type: a.type as AdjustmentType,
+          category: a.category as AdjustmentCategory,
+          title: a.title,
+          amount: toNumber(a.amount),
+          reason: a.reason,
+        }));
+
+        const calc = calculateMonthlyPayroll({
+          components: {
+            basicSalary: toNumber(s.basicSalary),
+            hra: toNumber(s.hra),
+            conveyanceAllowance: toNumber(s.conveyanceAllowance),
+            medicalAllowance: toNumber(s.medicalAllowance),
+            specialAllowance: toNumber(s.specialAllowance),
+            otherAllowance: toNumber(s.otherAllowance),
+          },
+          statutory: {
+            pfApplicable: Boolean(s.pfApplicable),
+            pfEmployeeAmount: toNumber(s.pfEmployeeAmount),
+            pfEmployerAmount: toNumber(s.pfEmployerAmount),
+            esiApplicable: Boolean(s.esiApplicable),
+            esiEmployeeAmount: toNumber(s.esiEmployeeAmount),
+            esiEmployerAmount: toNumber(s.esiEmployerAmount),
+            ptApplicable: Boolean(s.ptApplicable),
+            ptAmount: toNumber(s.ptAmount),
+            tdsApplicable: Boolean(s.tdsApplicable),
+            tdsAmount: toNumber(s.tdsAmount),
+          },
+          attendance: att,
+          adjustments: existingAdjustments,
+          lwpDeductionBasis: lwpBasis,
+        });
+
+        const paidAmount = prevEntry ? toNumber(prevEntry.paidAmount) : 0;
+        const balanceAmount = Math.max(0, roundINR(calc.netPay - paidAmount));
+
+        const entryData = {
+          salaryStructureId: s.id,
+          calendarDays: att.calendarDays,
+          presentDays: att.presentDays,
+          weeklyOffDays: att.weeklyOffDays,
+          holidayDays: att.holidayDays,
+          paidLeaveDays: att.paidLeaveDays,
+          unpaidLeaveDays: att.unpaidLeaveDays,
+          pendingLeaveDays: att.pendingLeaveDays,
+          unapprovedAbsenceDays: att.unapprovedAbsenceDays,
+          reviewedUnapprovedDeductDays: att.reviewedUnapprovedDeductDays,
+          totalPayableDays: calc.totalPayableDays,
+          totalDutyMinutes: att.totalDutyMinutes,
+          attendanceReviewed:
+            att.unapprovedAbsenceDays === 0 && att.pendingLeaveDays === 0
+              ? true
+              : prevEntry?.attendanceReviewed ?? false,
+          perDayRate: calc.deductions.perDayRate,
+          basicSalary: toNumber(s.basicSalary),
+          hra: toNumber(s.hra),
+          conveyanceAllowance: toNumber(s.conveyanceAllowance),
+          medicalAllowance: toNumber(s.medicalAllowance),
+          specialAllowance: toNumber(s.specialAllowance),
+          otherAllowance: toNumber(s.otherAllowance),
+          overtimeAmount: calc.variableEarnings.overtimeAmount,
+          extraDutyAmount: calc.variableEarnings.extraDutyAmount,
+          bonusAmount: calc.variableEarnings.bonusAmount,
+          incentiveAmount: calc.variableEarnings.incentiveAmount,
+          arrearsAmount: calc.variableEarnings.arrearsAmount,
+          reimbursementAmount: calc.variableEarnings.reimbursementAmount,
+          otherEarningsAmount: calc.variableEarnings.otherEarningsAmount,
+          lwpDeduction: calc.deductions.lwpDeduction,
+          pfDeduction: calc.deductions.pfDeduction,
+          esiDeduction: calc.deductions.esiDeduction,
+          ptDeduction: calc.deductions.ptDeduction,
+          tdsDeduction: calc.deductions.tdsDeduction,
+          advanceDeduction: calc.deductions.advanceDeduction,
+          loanDeduction: calc.deductions.loanDeduction,
+          penaltyDeduction: calc.deductions.penaltyDeduction,
+          otherDeduction: calc.deductions.otherDeduction,
+          grossSalary: calc.grossSalary,
+          totalDeductions: calc.deductions.totalDeductions,
+          netPay: calc.netPay,
+          balanceAmount,
+        };
+
+        if (prevEntry) {
+          await tx.payrollEntry.update({
+            where: { id: prevEntry.id },
+            data: entryData,
+          });
+        } else {
+          await tx.payrollEntry.create({
+            data: {
+              payrollPeriodId: period.id,
+              employeeId: emp.id,
+              paymentStatus: "UNPAID",
+              paidAmount: 0,
+              ...entryData,
+            },
+          });
+        }
+      }
+
+      await recomputePeriodTotals(tx, period.id);
+      await writePayrollAudit(tx, {
+        payrollPeriodId: period.id,
+        actorUserId: actor.userId,
+        actorEmail: actor.email,
+        action: existingPeriod ? "PAYROLL_RECALCULATED" : "PAYROLL_PREPARED",
+        summary: `${existingPeriod ? "Recalculated" : "Prepared"} ${bounds.periodLabel} payroll for ${activeEmployees.length} employee(s).`,
+        metadata: { monthKey: bounds.monthKey, employeeCount: activeEmployees.length },
+      });
+
+      return period.id;
+    });
+
+    return this.getPayrollPeriodDetails(periodId);
+  }
+
+  static async reviewEntryAttendance(
+    input: {
+      payrollEntryId: string;
+      reviewedUnapprovedDeductDays: number;
+      attendanceReviewNotes?: string;
+    },
+    actor: { userId: string; email?: string | null }
+  ) {
+    const entry = await activeDb.payrollEntry.findUnique({
+      where: { id: input.payrollEntryId },
+      include: {
+        payrollPeriod: true,
+        employee: { include: { salaryStructure: true } },
+        adjustments: true,
+      },
+    });
+    if (!entry) throw new Error("Payroll entry not found.");
+    if (entry.isLocked || APPROVED_OR_LATER_STATUSES.has(entry.payrollPeriod.status)) {
+      throw new Error("Approved payroll entries are locked and cannot be edited.");
+    }
+
+    const confirmedDeductDays = Math.max(
+      0,
+      Math.min(entry.unapprovedAbsenceDays, Math.round(input.reviewedUnapprovedDeductDays))
+    );
+
+    const policy = await this.getOrCreatePolicy();
+    const lwpBasis = (policy.lwpDeductionBasis || "CALENDAR_DAYS") as LwpDeductionBasis;
+
+    const s = entry.employee.salaryStructure;
+    const calc = calculateMonthlyPayroll({
+      components: {
+        basicSalary: toNumber(entry.basicSalary),
+        hra: toNumber(entry.hra),
+        conveyanceAllowance: toNumber(entry.conveyanceAllowance),
+        medicalAllowance: toNumber(entry.medicalAllowance),
+        specialAllowance: toNumber(entry.specialAllowance),
+        otherAllowance: toNumber(entry.otherAllowance),
+      },
+      statutory: {
+        pfApplicable: Boolean(s?.pfApplicable),
+        pfEmployeeAmount: toNumber(entry.pfDeduction),
+        pfEmployerAmount: toNumber(s?.pfEmployerAmount),
+        esiApplicable: Boolean(s?.esiApplicable),
+        esiEmployeeAmount: toNumber(entry.esiDeduction),
+        esiEmployerAmount: toNumber(s?.esiEmployerAmount),
+        ptApplicable: Boolean(s?.ptApplicable),
+        ptAmount: toNumber(entry.ptDeduction),
+        tdsApplicable: Boolean(s?.tdsApplicable),
+        tdsAmount: toNumber(entry.tdsDeduction),
+      },
+      attendance: {
+        calendarDays: entry.calendarDays,
+        presentDays: entry.presentDays,
+        weeklyOffDays: entry.weeklyOffDays,
+        holidayDays: entry.holidayDays,
+        paidLeaveDays: entry.paidLeaveDays,
+        unpaidLeaveDays: entry.unpaidLeaveDays,
+        pendingLeaveDays: entry.pendingLeaveDays,
+        unapprovedAbsenceDays: entry.unapprovedAbsenceDays,
+        reviewedUnapprovedDeductDays: confirmedDeductDays,
+        totalDutyMinutes: entry.totalDutyMinutes,
+      },
+      adjustments: entry.adjustments.map((a: any) => ({
+        type: a.type,
+        category: a.category,
+        title: a.title,
+        amount: toNumber(a.amount),
+        reason: a.reason,
+      })),
+      lwpDeductionBasis: lwpBasis,
+    });
+
+    await activeDb.$transaction(async (tx: any) => {
+      await tx.payrollEntry.update({
+        where: { id: entry.id },
+        data: {
+          reviewedUnapprovedDeductDays: confirmedDeductDays,
+          totalPayableDays: calc.totalPayableDays,
+          attendanceReviewed: true,
+          attendanceReviewNotes: input.attendanceReviewNotes?.trim() || null,
+          perDayRate: calc.deductions.perDayRate,
+          lwpDeduction: calc.deductions.lwpDeduction,
+          grossSalary: calc.grossSalary,
+          totalDeductions: calc.deductions.totalDeductions,
+          netPay: calc.netPay,
+          balanceAmount: Math.max(0, roundINR(calc.netPay - toNumber(entry.paidAmount))),
+        },
+      });
+      await recomputePeriodTotals(tx, entry.payrollPeriodId);
+      await writePayrollAudit(tx, {
+        payrollPeriodId: entry.payrollPeriodId,
+        payrollEntryId: entry.id,
+        employeeId: entry.employeeId,
+        actorUserId: actor.userId,
+        actorEmail: actor.email,
+        action: "ATTENDANCE_DISCREPANCY_REVIEWED",
+        summary: `Reviewed attendance for ${entry.employee.employeeId}: confirmed ${confirmedDeductDays} unpaid absence day(s).`,
+        metadata: { confirmedDeductDays, notes: input.attendanceReviewNotes || null },
+      });
+    });
+
+    return { success: true };
+  }
+
+  static async addAdjustment(
+    input: {
+      payrollEntryId: string;
+      type: AdjustmentType;
+      category: AdjustmentCategory | string;
+      title: string;
+      amount: number;
+      reason: string;
+      allowPostApproval?: boolean;
+    },
+    actor: { userId: string; email?: string | null }
+  ) {
+    const amount = roundINR(toNumber(input.amount));
+    if (amount <= 0) {
+      throw new Error("Adjustment amount must be greater than zero.");
+    }
+    if (!input.title.trim() || !input.reason.trim()) {
+      throw new Error("Adjustment title and audit reason are required.");
+    }
+
+    const entry = await activeDb.payrollEntry.findUnique({
+      where: { id: input.payrollEntryId },
+      include: {
+        payrollPeriod: true,
+        employee: { include: { salaryStructure: true } },
+        adjustments: true,
+        payslip: true,
+      },
+    });
+    if (!entry) throw new Error("Payroll entry not found.");
+
+    const isApproved = entry.isLocked || APPROVED_OR_LATER_STATUSES.has(entry.payrollPeriod.status);
+    if (isApproved && !input.allowPostApproval) {
+      throw new Error(
+        "This payroll entry is locked after approval. Use the controlled post-approval correction workflow instead."
+      );
+    }
+    if (isApproved && toNumber(entry.paidAmount) > 0) {
+      throw new Error("Cannot apply post-approval corrections after salary payments have already been recorded.");
+    }
+
+    const policy = await this.getOrCreatePolicy();
+    const lwpBasis = (policy.lwpDeductionBasis || "CALENDAR_DAYS") as LwpDeductionBasis;
+    const allAdjustments = [
+      ...entry.adjustments.map((a: any) => ({
+        type: a.type,
+        category: a.category,
+        title: a.title,
+        amount: toNumber(a.amount),
+        reason: a.reason,
+      })),
+      {
+        type: input.type,
+        category: input.category,
+        title: input.title.trim(),
+        amount,
+        reason: input.reason.trim(),
+      },
+    ];
+
+    const s = entry.employee.salaryStructure;
+    const calc = calculateMonthlyPayroll({
+      components: {
+        basicSalary: toNumber(entry.basicSalary),
+        hra: toNumber(entry.hra),
+        conveyanceAllowance: toNumber(entry.conveyanceAllowance),
+        medicalAllowance: toNumber(entry.medicalAllowance),
+        specialAllowance: toNumber(entry.specialAllowance),
+        otherAllowance: toNumber(entry.otherAllowance),
+      },
+      statutory: {
+        pfApplicable: Boolean(s?.pfApplicable),
+        pfEmployeeAmount: toNumber(entry.pfDeduction),
+        pfEmployerAmount: toNumber(s?.pfEmployerAmount),
+        esiApplicable: Boolean(s?.esiApplicable),
+        esiEmployeeAmount: toNumber(entry.esiDeduction),
+        esiEmployerAmount: toNumber(s?.esiEmployerAmount),
+        ptApplicable: Boolean(s?.ptApplicable),
+        ptAmount: toNumber(entry.ptDeduction),
+        tdsApplicable: Boolean(s?.tdsApplicable),
+        tdsAmount: toNumber(entry.tdsDeduction),
+      },
+      attendance: {
+        calendarDays: entry.calendarDays,
+        presentDays: entry.presentDays,
+        weeklyOffDays: entry.weeklyOffDays,
+        holidayDays: entry.holidayDays,
+        paidLeaveDays: entry.paidLeaveDays,
+        unpaidLeaveDays: entry.unpaidLeaveDays,
+        pendingLeaveDays: entry.pendingLeaveDays,
+        unapprovedAbsenceDays: entry.unapprovedAbsenceDays,
+        reviewedUnapprovedDeductDays: entry.reviewedUnapprovedDeductDays,
+        totalDutyMinutes: entry.totalDutyMinutes,
+      },
+      adjustments: allAdjustments,
+      lwpDeductionBasis: lwpBasis,
+    });
+
+    await activeDb.$transaction(async (tx: any) => {
+      await tx.payrollAdjustment.create({
+        data: {
+          payrollEntryId: entry.id,
+          type: input.type,
+          category: input.category,
+          title: input.title.trim(),
+          amount,
+          reason: input.reason.trim(),
+          isPostApproval: isApproved,
+          createdById: actor.userId,
+          createdByEmail: actor.email || null,
+        },
+      });
+
+      const updatedEntry = await tx.payrollEntry.update({
+        where: { id: entry.id },
+        data: {
+          overtimeAmount: calc.variableEarnings.overtimeAmount,
+          extraDutyAmount: calc.variableEarnings.extraDutyAmount,
+          bonusAmount: calc.variableEarnings.bonusAmount,
+          incentiveAmount: calc.variableEarnings.incentiveAmount,
+          arrearsAmount: calc.variableEarnings.arrearsAmount,
+          reimbursementAmount: calc.variableEarnings.reimbursementAmount,
+          otherEarningsAmount: calc.variableEarnings.otherEarningsAmount,
+          advanceDeduction: calc.deductions.advanceDeduction,
+          loanDeduction: calc.deductions.loanDeduction,
+          penaltyDeduction: calc.deductions.penaltyDeduction,
+          otherDeduction: calc.deductions.otherDeduction,
+          grossSalary: calc.grossSalary,
+          totalDeductions: calc.deductions.totalDeductions,
+          netPay: calc.netPay,
+          balanceAmount: Math.max(0, roundINR(calc.netPay - toNumber(entry.paidAmount))),
+        },
+      });
+
+      if (isApproved) {
+        const refreshedAdjustments = await tx.payrollAdjustment.findMany({
+          where: { payrollEntryId: entry.id },
+          orderBy: { createdAt: "asc" },
+        });
+        const newSnapshot = buildPayslipSnapshot({
+          referenceNumber:
+            entry.payslip?.referenceNumber ||
+            formatPayslipReferenceNumber(entry.payrollPeriod.monthKey, entry.employee.employeeId),
+          generatedAtISO: new Date().toISOString(),
+          period: entry.payrollPeriod,
+          policy,
+          employee: entry.employee,
+          salaryStructure: entry.employee.salaryStructure,
+          entry: updatedEntry,
+          adjustments: refreshedAdjustments,
+        });
+
+        await tx.payrollEntry.update({
+          where: { id: entry.id },
+          data: { approvedSnapshot: newSnapshot },
+        });
+
+        if (entry.payslip) {
+          await tx.payslip.update({
+            where: { id: entry.payslip.id },
+            data: {
+              version: entry.payslip.version + 1,
+              snapshotData: newSnapshot,
+            },
+          });
+        }
+      }
+
+      await recomputePeriodTotals(tx, entry.payrollPeriodId);
+      await writePayrollAudit(tx, {
+        payrollPeriodId: entry.payrollPeriodId,
+        payrollEntryId: entry.id,
+        employeeId: entry.employeeId,
+        actorUserId: actor.userId,
+        actorEmail: actor.email,
+        action: isApproved ? "POST_APPROVAL_CORRECTION_ADDED" : "PAYROLL_ADJUSTMENT_ADDED",
+        summary: `Added ${input.type} "${input.title.trim()}" for ${entry.employee.employeeId}: ${input.reason.trim()}`,
+        metadata: { type: input.type, category: input.category, isPostApproval: isApproved },
+      });
+    });
+
+    return { success: true };
+  }
+
+  static async removeAdjustment(adjustmentId: string, actor: { userId: string; email?: string | null }) {
+    const adj = await activeDb.payrollAdjustment.findUnique({
+      where: { id: adjustmentId },
+      include: {
+        payrollEntry: {
+          include: {
+            payrollPeriod: true,
+            employee: { include: { salaryStructure: true } },
+            adjustments: true,
+          },
+        },
+      },
+    });
+    if (!adj) throw new Error("Adjustment not found.");
+    const entry = adj.payrollEntry;
+    if (entry.isLocked || APPROVED_OR_LATER_STATUSES.has(entry.payrollPeriod.status)) {
+      throw new Error("Approved payroll entries are locked and adjustments cannot be deleted.");
+    }
+
+    const remaining = entry.adjustments.filter((a: any) => a.id !== adjustmentId);
+    const policy = await this.getOrCreatePolicy();
+    const lwpBasis = (policy.lwpDeductionBasis || "CALENDAR_DAYS") as LwpDeductionBasis;
+    const s = entry.employee.salaryStructure;
+
+    const calc = calculateMonthlyPayroll({
+      components: {
+        basicSalary: toNumber(entry.basicSalary),
+        hra: toNumber(entry.hra),
+        conveyanceAllowance: toNumber(entry.conveyanceAllowance),
+        medicalAllowance: toNumber(entry.medicalAllowance),
+        specialAllowance: toNumber(entry.specialAllowance),
+        otherAllowance: toNumber(entry.otherAllowance),
+      },
+      statutory: {
+        pfApplicable: Boolean(s?.pfApplicable),
+        pfEmployeeAmount: toNumber(entry.pfDeduction),
+        pfEmployerAmount: toNumber(s?.pfEmployerAmount),
+        esiApplicable: Boolean(s?.esiApplicable),
+        esiEmployeeAmount: toNumber(entry.esiDeduction),
+        esiEmployerAmount: toNumber(s?.esiEmployerAmount),
+        ptApplicable: Boolean(s?.ptApplicable),
+        ptAmount: toNumber(entry.ptDeduction),
+        tdsApplicable: Boolean(s?.tdsApplicable),
+        tdsAmount: toNumber(entry.tdsDeduction),
+      },
+      attendance: {
+        calendarDays: entry.calendarDays,
+        presentDays: entry.presentDays,
+        weeklyOffDays: entry.weeklyOffDays,
+        holidayDays: entry.holidayDays,
+        paidLeaveDays: entry.paidLeaveDays,
+        unpaidLeaveDays: entry.unpaidLeaveDays,
+        pendingLeaveDays: entry.pendingLeaveDays,
+        unapprovedAbsenceDays: entry.unapprovedAbsenceDays,
+        reviewedUnapprovedDeductDays: entry.reviewedUnapprovedDeductDays,
+        totalDutyMinutes: entry.totalDutyMinutes,
+      },
+      adjustments: remaining.map((a: any) => ({
+        type: a.type,
+        category: a.category,
+        title: a.title,
+        amount: toNumber(a.amount),
+        reason: a.reason,
+      })),
+      lwpDeductionBasis: lwpBasis,
+    });
+
+    await activeDb.$transaction(async (tx: any) => {
+      await tx.payrollAdjustment.delete({ where: { id: adjustmentId } });
+      await tx.payrollEntry.update({
+        where: { id: entry.id },
+        data: {
+          overtimeAmount: calc.variableEarnings.overtimeAmount,
+          extraDutyAmount: calc.variableEarnings.extraDutyAmount,
+          bonusAmount: calc.variableEarnings.bonusAmount,
+          incentiveAmount: calc.variableEarnings.incentiveAmount,
+          arrearsAmount: calc.variableEarnings.arrearsAmount,
+          reimbursementAmount: calc.variableEarnings.reimbursementAmount,
+          otherEarningsAmount: calc.variableEarnings.otherEarningsAmount,
+          advanceDeduction: calc.deductions.advanceDeduction,
+          loanDeduction: calc.deductions.loanDeduction,
+          penaltyDeduction: calc.deductions.penaltyDeduction,
+          otherDeduction: calc.deductions.otherDeduction,
+          grossSalary: calc.grossSalary,
+          totalDeductions: calc.deductions.totalDeductions,
+          netPay: calc.netPay,
+          balanceAmount: Math.max(0, roundINR(calc.netPay - toNumber(entry.paidAmount))),
+        },
+      });
+      await recomputePeriodTotals(tx, entry.payrollPeriodId);
+      await writePayrollAudit(tx, {
+        payrollPeriodId: entry.payrollPeriodId,
+        payrollEntryId: entry.id,
+        employeeId: entry.employeeId,
+        actorUserId: actor.userId,
+        actorEmail: actor.email,
+        action: "PAYROLL_ADJUSTMENT_REMOVED",
+        summary: `Removed ${adj.type} "${adj.title}" for ${entry.employee.employeeId}.`,
+      });
+    });
+
+    return { success: true };
+  }
+
+  // ------------------------------------------------------------------
+  // 4. APPROVAL & SNAPSHOT LOCKING
+  // ------------------------------------------------------------------
+  private static assertReadyForApproval(entries: any[]) {
+    if (entries.length === 0) {
+      throw new Error("Cannot approve an empty payroll period.");
+    }
+
+    const blockingIssues: string[] = [];
+    for (const entry of entries) {
+      const empLabel = `${entry.employee.employeeId} (${entry.employee.firstName} ${entry.employee.lastName})`;
+      if (entry.pendingLeaveDays > 0) {
+        blockingIssues.push(`${empLabel} has ${entry.pendingLeaveDays} pending leave day(s) awaiting review`);
+      }
+      if (entry.unapprovedAbsenceDays > 0 && !entry.attendanceReviewed) {
+        blockingIssues.push(`${empLabel} has ${entry.unapprovedAbsenceDays} unapproved absence day(s) requiring review`);
+      }
+    }
+
+    if (blockingIssues.length > 0) {
+      throw new Error(
+        `Attendance/Leave resolution required before payroll submission or approval: ${blockingIssues.join("; ")}.`
+      );
+    }
+  }
+
+  static async submitForApproval(periodId: string, actor: { userId: string; email?: string | null }) {
+    const period = await activeDb.payrollPeriod.findUnique({
+      where: { id: periodId },
+      include: {
+        entries: { include: { employee: true } },
+      },
+    });
+    if (!period) throw new Error("Payroll period not found.");
+    if (APPROVED_OR_LATER_STATUSES.has(period.status)) {
+      throw new Error("Payroll period is already approved.");
+    }
+
+    this.assertReadyForApproval(period.entries);
+
+    await activeDb.$transaction(async (tx: any) => {
+      await tx.payrollPeriod.update({
+        where: { id: periodId },
+        data: {
+          status: "PENDING_APPROVAL",
+          submittedForApprovalById: actor.userId,
+          submittedForApprovalAt: new Date(),
+        },
+      });
+      await writePayrollAudit(tx, {
+        payrollPeriodId: periodId,
+        actorUserId: actor.userId,
+        actorEmail: actor.email,
+        action: "SUBMITTED_FOR_APPROVAL",
+        summary: `Submitted ${period.periodLabel} payroll for final approval.`,
+      });
+    });
+
+    return { success: true };
+  }
+
+  static async approvePayrollPeriod(
+    periodId: string,
+    approvalNotes: string | null,
+    actor: { userId: string; email?: string | null }
+  ) {
+    const period = await activeDb.payrollPeriod.findUnique({
+      where: { id: periodId },
+      include: {
+        entries: {
+          include: {
+            employee: { include: { salaryStructure: true } },
+            adjustments: { orderBy: { createdAt: "asc" } },
+          },
+        },
+      },
+    });
+    if (!period) throw new Error("Payroll period not found.");
+    if (APPROVED_OR_LATER_STATUSES.has(period.status)) {
+      throw new Error("Payroll period has already been approved and locked.");
+    }
+
+    this.assertReadyForApproval(period.entries);
+    const policy = await this.getOrCreatePolicy();
+    const now = new Date();
+
+    await activeDb.$transaction(async (tx: any) => {
+      for (const entry of period.entries) {
+        const refNumber = formatPayslipReferenceNumber(period.monthKey, entry.employee.employeeId);
+        const snapshot = buildPayslipSnapshot({
+          referenceNumber: refNumber,
+          generatedAtISO: now.toISOString(),
+          period,
+          policy,
+          employee: entry.employee,
+          salaryStructure: entry.employee.salaryStructure,
+          entry,
+          adjustments: entry.adjustments,
+        });
+
+        await tx.payrollEntry.update({
+          where: { id: entry.id },
+          data: {
+            isLocked: true,
+            approvedSnapshot: snapshot,
+          },
+        });
+      }
+
+      await tx.payrollPeriod.update({
+        where: { id: periodId },
+        data: {
+          status: "APPROVED",
+          approvedById: actor.userId,
+          approvedAt: now,
+          approvalNotes: approvalNotes?.trim() || null,
+          lockedAt: now,
+        },
+      });
+
+      await writePayrollAudit(tx, {
+        payrollPeriodId: periodId,
+        actorUserId: actor.userId,
+        actorEmail: actor.email,
+        action: "PAYROLL_APPROVED_AND_LOCKED",
+        summary: `Approved and locked ${period.periodLabel} payroll (${period.entries.length} employee snapshot(s)).`,
+        metadata: { notes: approvalNotes?.trim() || null },
+      });
+    });
+
+    return { success: true };
+  }
+
+  // ------------------------------------------------------------------
+  // 5. PAYSLIP GENERATION & PROTECTED PDF BYTES
+  // ------------------------------------------------------------------
+  static async generatePayslipsForPeriod(
+    input: { periodId: string; employeeIds?: string[] },
+    actor: { userId: string; email?: string | null }
+  ) {
+    const period = await activeDb.payrollPeriod.findUnique({
+      where: { id: input.periodId },
+      include: {
+        entries: {
+          include: {
+            employee: { include: { salaryStructure: true } },
+            adjustments: { orderBy: { createdAt: "asc" } },
+            payslip: true,
+          },
+        },
+      },
+    });
+    if (!period) throw new Error("Payroll period not found.");
+    if (!APPROVED_OR_LATER_STATUSES.has(period.status)) {
+      throw new Error("Official payslips can only be generated after Payroll is approved.");
+    }
+
+    const policy = await this.getOrCreatePolicy();
+    const targetEntries =
+      input.employeeIds && input.employeeIds.length > 0
+        ? period.entries.filter((e: any) => input.employeeIds!.includes(e.employeeId))
+        : period.entries;
+
+    let createdCount = 0;
+    let skippedExistingCount = 0;
+
+    await activeDb.$transaction(async (tx: any) => {
+      for (const entry of targetEntries) {
+        if (entry.payslip) {
+          skippedExistingCount++;
+          continue;
+        }
+
+        const refNumber = formatPayslipReferenceNumber(period.monthKey, entry.employee.employeeId);
+        const nowISO = new Date().toISOString();
+        const snapshot: PayslipSnapshot =
+          (entry.approvedSnapshot as PayslipSnapshot) ||
+          buildPayslipSnapshot({
+            referenceNumber: refNumber,
+            generatedAtISO: nowISO,
+            period,
+            policy,
+            employee: entry.employee,
+            salaryStructure: entry.employee.salaryStructure,
+            entry,
+            adjustments: entry.adjustments,
+          });
+
+        await tx.payslip.create({
+          data: {
+            payrollEntryId: entry.id,
+            payrollPeriodId: period.id,
+            employeeId: entry.employeeId,
+            referenceNumber: refNumber,
+            monthKey: period.monthKey,
+            version: 1,
+            snapshotData: snapshot,
+            generatedById: actor.userId,
+            emailStatus: entry.employee.email ? "NOT_SENT" : "NO_EMAIL",
+            emailRecipient: entry.employee.email || null,
+          },
+        });
+        createdCount++;
+      }
+
+      if (period.status === "APPROVED" && createdCount > 0) {
+        await tx.payrollPeriod.update({
+          where: { id: period.id },
+          data: { status: "PAYSLIPS_GENERATED" },
+        });
+      }
+
+      await writePayrollAudit(tx, {
+        payrollPeriodId: period.id,
+        actorUserId: actor.userId,
+        actorEmail: actor.email,
+        action: "PAYSLIPS_GENERATED",
+        summary: `Generated ${createdCount} individual payslip(s) for ${period.periodLabel} (${skippedExistingCount} already existed).`,
+      });
+    });
+
+    return {
+      success: true,
+      createdCount,
+      skippedExistingCount,
+    };
+  }
+
+  static async generatePayslipPdfBytes(payslipId: string): Promise<{
+    pdfBytes: Uint8Array;
+    filename: string;
+    referenceNumber: string;
+  }> {
+    const payslip = await activeDb.payslip.findUnique({
+      where: { id: payslipId },
+      include: { employee: true },
+    });
+    if (!payslip) throw new Error("Payslip record not found.");
+
+    const snapshot = payslip.snapshotData as PayslipSnapshot;
+    const pdfBytes = await generatePayslipPdfBuffer(snapshot);
+    const safeCode = payslip.employee.employeeId.replace(/[^A-Za-z0-9_-]/g, "_");
+    const filename = `Payslip-${safeCode}-${payslip.monthKey}.pdf`;
+
+    return {
+      pdfBytes,
+      filename,
+      referenceNumber: payslip.referenceNumber,
+    };
+  }
+
+  // ------------------------------------------------------------------
+  // 6. PAYSLIP EMAIL DELIVERY (STRICTLY SEPARATED FROM PAYMENT STATUS)
+  // ------------------------------------------------------------------
+  static async sendPayslipEmail(
+    payslipId: string,
+    actor: { userId: string; email?: string | null }
+  ): Promise<{ success: boolean; error?: string; emailStatus: string }> {
+    const payslip = await activeDb.payslip.findUnique({
+      where: { id: payslipId },
+      include: {
+        employee: true,
+        payrollPeriod: true,
+      },
+    });
+    if (!payslip) throw new Error("Payslip record not found.");
+
+    const recipient = payslip.employee.email?.trim() || "";
+    const subject = `Your ${payslip.payrollPeriod.periodLabel} Salary Slip – Sunshine Eldercare`;
+
+    if (!recipient) {
+      await activeDb.payslip.update({
+        where: { id: payslip.id },
+        data: {
+          emailStatus: "NO_EMAIL",
+          lastEmailError: "Employee record does not have an email address.",
+        },
+      });
+      return {
+        success: false,
+        emailStatus: "NO_EMAIL",
+        error: "Employee record does not have an email address.",
+      };
+    }
+
+    const { pdfBytes, filename } = await this.generatePayslipPdfBytes(payslip.id);
+    const employeeName = `${payslip.employee.firstName} ${payslip.employee.lastName}`.trim();
+
+    const html = `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #0f172a; line-height: 1.6;">
+        <div style="background: #091329; color: #ffffff; padding: 20px 24px; border-bottom: 3px solid #B08A4A;">
+          <h2 style="margin: 0; font-size: 18px; letter-spacing: 0.5px;">SUNSHINE ELDERCARE</h2>
+          <p style="margin: 4px 0 0; font-size: 12px; color: #cbd5e1;">Official Monthly Salary Slip Notification</p>
+        </div>
+        <div style="padding: 24px; background: #ffffff; border: 1px solid #e2e8f0;">
+          <p>Dear <strong>${employeeName}</strong> (${payslip.employee.employeeId}),</p>
+          <p>Please find attached your official salary slip for the payroll period <strong>${payslip.payrollPeriod.periodLabel}</strong>.</p>
+          <p style="background: #f8fafc; padding: 12px 16px; border-left: 3px solid #091329; font-size: 13px;">
+            <strong>Payslip Reference:</strong> ${payslip.referenceNumber}<br/>
+            <strong>Payroll Period:</strong> ${payslip.payrollPeriod.periodLabel}
+          </p>
+          <p style="font-size: 13px; color: #475569;">This is an automated official communication. Please review the attached PDF document for full attendance, earnings, and deductions details. For any payroll clarifications, reply or contact info.sunshineeldercare@gmail.com.</p>
+          <p style="margin-top: 24px;">Warm regards,<br/><strong>Sunshine Eldercare Administration</strong></p>
+        </div>
+      </div>
+    `;
+
+    const text = `Dear ${employeeName} (${payslip.employee.employeeId}),\n\nPlease find attached your salary slip for ${payslip.payrollPeriod.periodLabel} (Reference: ${payslip.referenceNumber}).\n\nFor queries, please contact info.sunshineeldercare@gmail.com.\n\nRegards,\nSunshine Eldercare Administration`;
+
+    const policy = await this.getOrCreatePolicy();
+    const sendResult = await activeEmailService.send({
+      to: recipient,
+      subject,
+      html,
+      text,
+      replyTo: policy.contactEmail || "info.sunshineeldercare@gmail.com",
+      attachments: [
+        {
+          filename,
+          content: pdfBytes,
+          contentType: "application/pdf",
+        },
+      ],
+    });
+
+    const newStatus = sendResult.success ? "SENT" : "FAILED";
+    const safeError = sendResult.error ? String(sendResult.error).slice(0, 300) : null;
+
+    await activeDb.$transaction(async (tx: any) => {
+      await tx.payslipEmailLog.create({
+        data: {
+          payslipId: payslip.id,
+          employeeId: payslip.employeeId,
+          recipientEmail: recipient,
+          subject,
+          status: newStatus,
+          messageId: sendResult.messageId || null,
+          errorMessage: safeError,
+          sentById: actor.userId,
+          sentByEmail: actor.email || null,
+        },
+      });
+
+      await tx.payslip.update({
+        where: { id: payslip.id },
+        data: {
+          emailStatus: newStatus,
+          emailRecipient: recipient,
+          lastEmailSentAt: sendResult.success ? new Date() : payslip.lastEmailSentAt,
+          lastEmailError: sendResult.success ? null : safeError,
+          emailSentCount: sendResult.success ? payslip.emailSentCount + 1 : payslip.emailSentCount,
+        },
+      });
+
+      // Security requirement: log non-financial delivery metadata ONLY, never salary figures
+      await writePayrollAudit(tx, {
+        payrollPeriodId: payslip.payrollPeriodId,
+        payrollEntryId: payslip.payrollEntryId,
+        employeeId: payslip.employeeId,
+        actorUserId: actor.userId,
+        actorEmail: actor.email,
+        action: sendResult.success ? "PAYSLIP_EMAIL_SENT" : "PAYSLIP_EMAIL_FAILED",
+        summary: `Payslip email ${newStatus} to ${recipient} (${payslip.referenceNumber}).`,
+        metadata: {
+          payslipId: payslip.id,
+          referenceNumber: payslip.referenceNumber,
+          status: newStatus,
+        },
+      });
+    });
+
+    logger.info("Payslip email delivery attempted", {
+      payslipId: payslip.id,
+      employeeCode: payslip.employee.employeeId,
+      status: newStatus,
+    });
+
+    return {
+      success: Boolean(sendResult.success),
+      emailStatus: newStatus,
+      error: safeError || undefined,
+    };
+  }
+
+  static async sendBatchPayslipEmails(
+    payslipIds: string[],
+    actor: { userId: string; email?: string | null }
+  ) {
+    const results: Array<{ payslipId: string; success: boolean; emailStatus: string; error?: string }> = [];
+    for (const id of payslipIds) {
+      const r = await this.sendPayslipEmail(id, actor);
+      results.push({ payslipId: id, ...r });
+    }
+    return {
+      total: results.length,
+      sent: results.filter((r) => r.success).length,
+      failed: results.filter((r) => !r.success).length,
+      results,
+    };
+  }
+
+  // ------------------------------------------------------------------
+  // 7. MANUAL SALARY PAYMENT RECORDING (PARTIAL OR FULL)
+  // ------------------------------------------------------------------
+  static async recordSalaryPayment(
+    input: {
+      payrollEntryId: string;
+      amount: number;
+      paymentDate: string;
+      paymentMode: string;
+      referenceNumber?: string;
+      remarks?: string;
+    },
+    actor: { userId: string; email?: string | null }
+  ) {
+    const amount = roundINR(toNumber(input.amount));
+    if (amount <= 0) {
+      throw new Error("Payment amount must be greater than zero.");
+    }
+
+    const payDate = new Date(input.paymentDate);
+    if (isNaN(payDate.getTime())) {
+      throw new Error("Valid payment date is required.");
+    }
+
+    const entry = await activeDb.payrollEntry.findUnique({
+      where: { id: input.payrollEntryId },
+      include: {
+        payrollPeriod: true,
+        employee: true,
+        payments: true,
+      },
+    });
+    if (!entry) throw new Error("Payroll entry not found.");
+    if (!entry.isLocked && !APPROVED_OR_LATER_STATUSES.has(entry.payrollPeriod.status)) {
+      throw new Error("Cannot record salary payment before payroll is approved.");
+    }
+
+    const netPay = toNumber(entry.netPay);
+    const currentPaid = roundINR(
+      entry.payments.reduce((acc: number, p: any) => roundINR(acc + toNumber(p.amount)), 0)
+    );
+    const remainingBalance = Math.max(0, roundINR(netPay - currentPaid));
+
+    if (remainingBalance <= 0) {
+      throw new Error("Salary for this employee is already marked Paid in full.");
+    }
+    if (amount > roundINR(remainingBalance + 0.01)) {
+      throw new Error(
+        `Payment amount exceeds remaining payable balance (${remainingBalance.toFixed(2)}).`
+      );
+    }
+
+    const updated = await activeDb.$transaction(async (tx: any) => {
+      const payment = await tx.salaryPayment.create({
+        data: {
+          payrollEntryId: entry.id,
+          payrollPeriodId: entry.payrollPeriodId,
+          employeeId: entry.employeeId,
+          amount,
+          paymentDate: payDate,
+          paymentMode: input.paymentMode || "BANK_TRANSFER",
+          referenceNumber: input.referenceNumber?.trim() || null,
+          remarks: input.remarks?.trim() || null,
+          recordedById: actor.userId,
+          recordedByEmail: actor.email || null,
+        },
+      });
+
+      const newPaid = roundINR(currentPaid + amount);
+      const newBalance = Math.max(0, roundINR(netPay - newPaid));
+      const newPaymentStatus =
+        newBalance <= 0.01 ? "PAID" : newPaid > 0 ? "PARTIALLY_PAID" : "UNPAID";
+
+      const updatedEntry = await tx.payrollEntry.update({
+        where: { id: entry.id },
+        data: {
+          paidAmount: newPaid,
+          balanceAmount: newBalance,
+          paymentStatus: newPaymentStatus,
+        },
+      });
+
+      const allEntries = await tx.payrollEntry.findMany({
+        where: { payrollPeriodId: entry.payrollPeriodId },
+        select: { paymentStatus: true, paidAmount: true },
+      });
+
+      const allPaid = allEntries.every((e: any) => e.paymentStatus === "PAID");
+      const anyPaid = allEntries.some((e: any) => toNumber(e.paidAmount) > 0);
+      const nextPeriodStatus = allPaid
+        ? "PAYMENT_COMPLETED"
+        : anyPaid
+        ? "PAYMENT_PARTIALLY_COMPLETED"
+        : entry.payrollPeriod.status;
+
+      await recomputePeriodTotals(tx, entry.payrollPeriodId);
+      await tx.payrollPeriod.update({
+        where: { id: entry.payrollPeriodId },
+        data: { status: nextPeriodStatus },
+      });
+
+      await writePayrollAudit(tx, {
+        payrollPeriodId: entry.payrollPeriodId,
+        payrollEntryId: entry.id,
+        employeeId: entry.employeeId,
+        actorUserId: actor.userId,
+        actorEmail: actor.email,
+        action: "MANUAL_PAYMENT_RECORDED",
+        summary: `Recorded ${input.paymentMode} salary payment for ${entry.employee.employeeId} (${newPaymentStatus}).`,
+        metadata: {
+          paymentId: payment.id,
+          paymentMode: input.paymentMode,
+          paymentStatus: newPaymentStatus,
+          referenceNumber: input.referenceNumber?.trim() || null,
+        },
+      });
+
+      return { payment, entry: updatedEntry };
+    });
+
+    return updated;
+  }
+
+  // ------------------------------------------------------------------
+  // 8. REPORTING & PAYROLL HISTORY
+  // ------------------------------------------------------------------
+  static async getReportsOverview(filters?: { year?: number; employeeId?: string }) {
+    const periodWhere: any = {};
+    if (filters?.year) periodWhere.year = filters.year;
+
+    const periods = await activeDb.payrollPeriod.findMany({
+      where: periodWhere,
+      orderBy: [{ year: "desc" }, { month: "desc" }],
+      include: {
+        entries: {
+          where: filters?.employeeId ? { employeeId: filters.employeeId } : undefined,
+          include: {
+            employee: true,
+            payslip: {
+              select: {
+                id: true,
+                referenceNumber: true,
+                emailStatus: true,
+                lastEmailSentAt: true,
+                lastEmailError: true,
+                emailSentCount: true,
+              },
+            },
+          },
+          orderBy: { employee: { employeeId: "asc" } },
+        },
+      },
+    });
+
+    const monthlySummaries = periods.map((p: any) => {
+      const entries = p.entries || [];
+      let gross = 0;
+      let deductions = 0;
+      let net = 0;
+      let paid = 0;
+      let incentivesBonus = 0;
+      let overtimeExtra = 0;
+      let emailsSent = 0;
+      let emailsFailed = 0;
+      let paidCount = 0;
+
+      for (const e of entries) {
+        gross = roundINR(gross + toNumber(e.grossSalary));
+        deductions = roundINR(deductions + toNumber(e.totalDeductions));
+        net = roundINR(net + toNumber(e.netPay));
+        paid = roundINR(paid + toNumber(e.paidAmount));
+        incentivesBonus = roundINR(incentivesBonus + toNumber(e.bonusAmount) + toNumber(e.incentiveAmount));
+        overtimeExtra = roundINR(overtimeExtra + toNumber(e.overtimeAmount) + toNumber(e.extraDutyAmount));
+        if (e.paymentStatus === "PAID") paidCount++;
+        if (e.payslip?.emailStatus === "SENT") emailsSent++;
+        if (e.payslip?.emailStatus === "FAILED") emailsFailed++;
+      }
+
+      return {
+        id: p.id,
+        year: p.year,
+        month: p.month,
+        monthKey: p.monthKey,
+        periodLabel: p.periodLabel,
+        status: p.status,
+        employeeCount: entries.length,
+        paidCount,
+        totalGrossPay: gross,
+        totalDeductions: deductions,
+        totalNetPay: net,
+        totalPaidAmount: paid,
+        pendingBalance: Math.max(0, roundINR(net - paid)),
+        incentivesBonus,
+        overtimeExtra,
+        emailsSent,
+        emailsFailed,
+      };
+    });
+
+    const recentEmailLogs = await activeDb.payslipEmailLog.findMany({
+      where: filters?.employeeId ? { employeeId: filters.employeeId } : undefined,
+      orderBy: { createdAt: "desc" },
+      take: 40,
+      include: {
+        payslip: {
+          select: {
+            referenceNumber: true,
+            monthKey: true,
+            employee: {
+              select: { employeeId: true, firstName: true, lastName: true },
+            },
+          },
+        },
+      },
+    });
+
+    const employeeHistoryRows: any[] = [];
+    for (const p of periods) {
+      for (const e of p.entries || []) {
+        employeeHistoryRows.push({
+          monthKey: p.monthKey,
+          periodLabel: p.periodLabel,
+          periodStatus: p.status,
+          employeeId: e.employeeId,
+          employeeCode: e.employee.employeeId,
+          employeeName: `${e.employee.firstName} ${e.employee.lastName}`.trim(),
+          designation: e.employee.designation,
+          grossSalary: toNumber(e.grossSalary),
+          totalDeductions: toNumber(e.totalDeductions),
+          netPay: toNumber(e.netPay),
+          paidAmount: toNumber(e.paidAmount),
+          balanceAmount: toNumber(e.balanceAmount),
+          paymentStatus: e.paymentStatus,
+          bonusIncentive: roundINR(toNumber(e.bonusAmount) + toNumber(e.incentiveAmount)),
+          overtimeExtra: roundINR(toNumber(e.overtimeAmount) + toNumber(e.extraDutyAmount)),
+          payslipRef: e.payslip?.referenceNumber || null,
+          emailStatus: e.payslip?.emailStatus || "NOT_GENERATED",
+        });
+      }
+    }
+
+    return {
+      monthlySummaries,
+      employeeHistoryRows,
+      recentEmailLogs,
+    };
+  }
+}

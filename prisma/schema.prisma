@@ -696,6 +696,13 @@ model Employee {
   attendanceCorrections AttendanceCorrectionLog[]
   emergencyIncidents EmergencyIncident[] @relation("EmergencyResponder")
 
+  // Payroll & Compensation Relations
+  salaryStructure EmployeeSalaryStructure?
+  salaryRevisions SalaryRevision[]
+  payrollEntries  PayrollEntry[]
+  payslips        Payslip[]
+  salaryPayments  SalaryPayment[]
+
   // Authentication Fields for Native Android Employee App
   passwordHash String?
   isActivated  Boolean   @default(false)
@@ -1364,8 +1371,9 @@ model EmployeeLeaveRequest {
   employee     Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   startDate    DateTime
   endDate      DateTime
-  totalDays    Int       @default(1)
-  reason       String    @db.Text
+  totalDays     Int       @default(1)
+  leaveCategory String    @default("CASUAL") // CASUAL, SICK, EARNED, LWP
+  reason        String    @db.Text
   status       String    @default("PENDING") // PENDING, APPROVED, REJECTED, CANCELLED
   adminRemarks String?   @db.Text
   reviewedById String?
@@ -1445,6 +1453,346 @@ model MonthlyCareHoursStatementItem {
   @@unique([reportId, memberId])
   @@index([memberId])
   @@index([excessHours])
+}
+
+// ============================================================
+// PAYROLL & PAYSLIP MANAGEMENT MODULE
+// ============================================================
+
+model PayrollPolicy {
+  id                     String   @id @default(cuid())
+  policyKey              String   @unique @default("DEFAULT")
+  companyName            String   @default("SUNSHINE ELDERCARE")
+  companyLegalName       String   @default("Sunshine Eldercare Private Limited")
+  companyAddress         String   @default("Salt Lake Sector 5, Kolkata, West Bengal - 700091")
+  contactEmail           String   @default("info.sunshineeldercare@gmail.com")
+  senderEmail            String   @default("info.sunshineeldercare@gmail.com")
+  weeklyOffDays          Json     @default("[0]") // Array of JS weekday ints in IST (0 = Sunday)
+  lwpDeductionBasis      String   @default("CALENDAR_DAYS") // CALENDAR_DAYS | FIXED_30 | WORKING_DAYS
+  defaultClPerYear       Int      @default(6)
+  defaultSlPerYear       Int      @default(6)
+  defaultElPerYear       Int      @default(12)
+  unapprovedAbsenceRule  String   @default("REQUIRE_REVIEW") // REQUIRE_REVIEW | DEDUCT_AFTER_REVIEW
+  defaultPayslipNote     String?  @db.Text
+  updatedById            String?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+}
+
+model PayrollHoliday {
+  id        String   @id @default(cuid())
+  dateKey   String   @unique // YYYY-MM-DD in IST
+  name      String
+  year      Int
+  month     Int
+  isPaid    Boolean  @default(true)
+  notes     String?
+  createdBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([year, month])
+}
+
+model EmployeeSalaryStructure {
+  id                   String   @id @default(cuid())
+  employeeId           String   @unique
+  employee             Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  department           String?
+  dateOfJoining        DateTime?
+  employmentType       String   @default("FULL_TIME_MONTHLY") // Monthly fixed only
+  payBasis             String   @default("MONTHLY_FIXED")
+
+  // Bank & Payment Information (Access-controlled, masked in standard views/payslips)
+  bankName             String?
+  accountHolderName    String?
+  accountNumber        String?
+  ifscCode             String?
+  upiId                String?
+  panNumber            String?
+  paymentPreference    String   @default("BANK_TRANSFER") // BANK_TRANSFER, UPI, CASH, CHEQUE
+
+  // Fixed Monthly Earnings Components (INR)
+  basicSalary          Decimal  @db.Decimal(12, 2)
+  hra                  Decimal  @default(0) @db.Decimal(12, 2)
+  conveyanceAllowance  Decimal  @default(0) @db.Decimal(12, 2)
+  medicalAllowance     Decimal  @default(0) @db.Decimal(12, 2)
+  specialAllowance     Decimal  @default(0) @db.Decimal(12, 2)
+  otherAllowance       Decimal  @default(0) @db.Decimal(12, 2)
+  grossMonthlySalary   Decimal  @db.Decimal(12, 2)
+
+  // Statutory & Tax Eligibility (Only deducted when explicitly enabled)
+  pfApplicable         Boolean  @default(false)
+  pfEmployeeAmount     Decimal  @default(0) @db.Decimal(12, 2)
+  pfEmployerAmount     Decimal  @default(0) @db.Decimal(12, 2)
+  esiApplicable        Boolean  @default(false)
+  esiEmployeeAmount    Decimal  @default(0) @db.Decimal(12, 2)
+  esiEmployerAmount    Decimal  @default(0) @db.Decimal(12, 2)
+  ptApplicable         Boolean  @default(false)
+  ptAmount             Decimal  @default(0) @db.Decimal(12, 2)
+  tdsApplicable        Boolean  @default(false)
+  tdsAmount            Decimal  @default(0) @db.Decimal(12, 2)
+
+  paidLeaveQuotaAnnual Int      @default(24)
+  weeklyOffOverride    Json?    // Optional array of weekday ints overriding company policy
+  effectiveFrom        DateTime @default(now())
+  isActive             Boolean  @default(true)
+  notes                String?  @db.Text
+  updatedById          String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  revisions            SalaryRevision[]
+
+  @@index([isActive])
+}
+
+model SalaryRevision {
+  id                  String   @id @default(cuid())
+  salaryStructureId   String
+  salaryStructure     EmployeeSalaryStructure @relation(fields: [salaryStructureId], references: [id], onDelete: Cascade)
+  employeeId          String
+  employee            Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  previousGross       Decimal? @db.Decimal(12, 2)
+  newGross            Decimal  @db.Decimal(12, 2)
+  effectiveFrom       DateTime
+  reason              String
+  componentsSnapshot  Json
+  changedById         String?
+  changedByEmail      String?
+  createdAt           DateTime @default(now())
+
+  @@index([employeeId, effectiveFrom])
+}
+
+model PayrollPeriod {
+  id                       String   @id @default(cuid())
+  year                     Int
+  month                    Int      // 1..12
+  monthKey                 String   @unique // YYYY-MM
+  periodLabel              String   // e.g. "December 2026"
+  periodStart              DateTime
+  periodEnd                DateTime
+  totalCalendarDays        Int
+
+  // Workflow Status:
+  // DRAFT -> CALCULATED -> PENDING_APPROVAL -> APPROVED -> PAYSLIPS_GENERATED -> PAYMENT_PARTIALLY_COMPLETED -> PAYMENT_COMPLETED
+  status                   String   @default("DRAFT")
+  policySnapshot           Json?    // Locked policy & holidays snapshot for the period
+
+  totalEmployees           Int      @default(0)
+  totalGrossPay            Decimal  @default(0) @db.Decimal(14, 2)
+  totalDeductions          Decimal  @default(0) @db.Decimal(14, 2)
+  totalNetPay              Decimal  @default(0) @db.Decimal(14, 2)
+  totalPaidAmount          Decimal  @default(0) @db.Decimal(14, 2)
+
+  preparedById             String?
+  preparedAt               DateTime?
+  submittedForApprovalById String?
+  submittedForApprovalAt   DateTime?
+  approvedById             String?
+  approvedAt               DateTime?
+  approvalNotes            String?  @db.Text
+  lockedAt                 DateTime?
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  entries                  PayrollEntry[]
+  payslips                 Payslip[]
+  payments                 SalaryPayment[]
+  auditLogs                PayrollAuditLog[]
+
+  @@unique([year, month])
+  @@index([status])
+  @@index([year, month])
+}
+
+model PayrollEntry {
+  id                           String   @id @default(cuid())
+  payrollPeriodId              String
+  payrollPeriod                PayrollPeriod @relation(fields: [payrollPeriodId], references: [id], onDelete: Cascade)
+  employeeId                   String
+  employee                     Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  salaryStructureId            String?
+
+  // Attendance & Leave Summary for the Month
+  calendarDays                 Int      @default(30)
+  presentDays                  Int      @default(0)
+  weeklyOffDays                Int      @default(0)
+  holidayDays                  Int      @default(0)
+  paidLeaveDays                Int      @default(0)
+  unpaidLeaveDays              Int      @default(0)
+  pendingLeaveDays             Int      @default(0)
+  unapprovedAbsenceDays        Int      @default(0)
+  reviewedUnapprovedDeductDays Int      @default(0) // Admin-confirmed unpaid absence days
+  totalPayableDays             Int      @default(30)
+  totalDutyMinutes             Int      @default(0)
+  attendanceReviewed           Boolean  @default(false)
+  attendanceReviewNotes        String?  @db.Text
+  perDayRate                   Decimal  @default(0) @db.Decimal(12, 2)
+
+  // Fixed Earnings Snapshot (INR)
+  basicSalary                  Decimal  @default(0) @db.Decimal(12, 2)
+  hra                          Decimal  @default(0) @db.Decimal(12, 2)
+  conveyanceAllowance          Decimal  @default(0) @db.Decimal(12, 2)
+  medicalAllowance             Decimal  @default(0) @db.Decimal(12, 2)
+  specialAllowance             Decimal  @default(0) @db.Decimal(12, 2)
+  otherAllowance               Decimal  @default(0) @db.Decimal(12, 2)
+
+  // Variable / Monthly Adjustments Summary (INR)
+  overtimeAmount               Decimal  @default(0) @db.Decimal(12, 2)
+  extraDutyAmount              Decimal  @default(0) @db.Decimal(12, 2)
+  bonusAmount                  Decimal  @default(0) @db.Decimal(12, 2)
+  incentiveAmount              Decimal  @default(0) @db.Decimal(12, 2)
+  arrearsAmount                Decimal  @default(0) @db.Decimal(12, 2)
+  reimbursementAmount          Decimal  @default(0) @db.Decimal(12, 2)
+  otherEarningsAmount          Decimal  @default(0) @db.Decimal(12, 2)
+
+  // Deductions (INR)
+  lwpDeduction                 Decimal  @default(0) @db.Decimal(12, 2)
+  pfDeduction                  Decimal  @default(0) @db.Decimal(12, 2)
+  esiDeduction                 Decimal  @default(0) @db.Decimal(12, 2)
+  ptDeduction                  Decimal  @default(0) @db.Decimal(12, 2)
+  tdsDeduction                 Decimal  @default(0) @db.Decimal(12, 2)
+  advanceDeduction             Decimal  @default(0) @db.Decimal(12, 2)
+  loanDeduction                Decimal  @default(0) @db.Decimal(12, 2)
+  penaltyDeduction             Decimal  @default(0) @db.Decimal(12, 2)
+  otherDeduction               Decimal  @default(0) @db.Decimal(12, 2)
+
+  grossSalary                  Decimal  @default(0) @db.Decimal(12, 2)
+  totalDeductions              Decimal  @default(0) @db.Decimal(12, 2)
+  netPay                       Decimal  @default(0) @db.Decimal(12, 2)
+
+  // Immutability & Snapshot Lock
+  isLocked                     Boolean  @default(false)
+  approvedSnapshot             Json?
+
+  // Manual Payment Tracking (Strictly separated from Payslip/Email status)
+  paymentStatus                String   @default("UNPAID") // UNPAID | PARTIALLY_PAID | PAID
+  paidAmount                   Decimal  @default(0) @db.Decimal(12, 2)
+  balanceAmount                Decimal  @default(0) @db.Decimal(12, 2)
+
+  notes                        String?  @db.Text
+  createdAt                    DateTime @default(now())
+  updatedAt                    DateTime @updatedAt
+
+  adjustments                  PayrollAdjustment[]
+  payslip                      Payslip?
+  payments                     SalaryPayment[]
+
+  @@unique([payrollPeriodId, employeeId])
+  @@index([employeeId])
+  @@index([paymentStatus])
+}
+
+model PayrollAdjustment {
+  id             String       @id @default(cuid())
+  payrollEntryId String
+  payrollEntry   PayrollEntry @relation(fields: [payrollEntryId], references: [id], onDelete: Cascade)
+
+  type           String       // EARNING | DEDUCTION
+  category       String       // OVERTIME, EXTRA_DUTY, BONUS, INCENTIVE, ARREARS, REIMBURSEMENT, OTHER_EARNING, ADVANCE_RECOVERY, LOAN_EMI, PENALTY, OTHER_DEDUCTION, POST_APPROVAL_CORRECTION
+  title          String
+  amount         Decimal      @db.Decimal(12, 2)
+  reason         String       @db.Text
+  isPostApproval Boolean      @default(false)
+  createdById    String?
+  createdByEmail String?
+  createdAt      DateTime     @default(now())
+
+  @@index([payrollEntryId])
+}
+
+model Payslip {
+  id              String        @id @default(cuid())
+  payrollEntryId  String        @unique
+  payrollEntry    PayrollEntry  @relation(fields: [payrollEntryId], references: [id], onDelete: Cascade)
+  payrollPeriodId String
+  payrollPeriod   PayrollPeriod @relation(fields: [payrollPeriodId], references: [id], onDelete: Cascade)
+  employeeId      String
+  employee        Employee      @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  referenceNumber String        @unique // Unique per employee & period
+  monthKey        String
+  version         Int           @default(1)
+  snapshotData    Json          // Immutable employee, bank (masked), attendance & salary breakdown at generation
+  generatedById   String?
+  generatedAt     DateTime      @default(now())
+
+  // Email Delivery Tracking (Strictly independent from salary payment status)
+  emailStatus     String        @default("NOT_SENT") // NOT_SENT | SENT | FAILED | NO_EMAIL
+  emailRecipient  String?
+  lastEmailSentAt DateTime?
+  lastEmailError  String?       @db.Text
+  emailSentCount  Int           @default(0)
+
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  emailLogs       PayslipEmailLog[]
+
+  @@unique([payrollPeriodId, employeeId])
+  @@index([employeeId])
+  @@index([monthKey])
+}
+
+model PayslipEmailLog {
+  id             String   @id @default(cuid())
+  payslipId      String
+  payslip        Payslip  @relation(fields: [payslipId], references: [id], onDelete: Cascade)
+  employeeId     String
+  recipientEmail String
+  subject        String
+  status         String   // SENT | FAILED
+  messageId      String?
+  errorMessage   String?  @db.Text // Never store salary figures here
+  sentById       String?
+  sentByEmail    String?
+  createdAt      DateTime @default(now())
+
+  @@index([payslipId, createdAt])
+  @@index([employeeId])
+}
+
+model SalaryPayment {
+  id              String        @id @default(cuid())
+  payrollEntryId  String
+  payrollEntry    PayrollEntry  @relation(fields: [payrollEntryId], references: [id], onDelete: Cascade)
+  payrollPeriodId String
+  payrollPeriod   PayrollPeriod @relation(fields: [payrollPeriodId], references: [id], onDelete: Cascade)
+  employeeId      String
+  employee        Employee      @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  amount          Decimal       @db.Decimal(12, 2)
+  paymentDate     DateTime
+  paymentMode     String        // BANK_TRANSFER | UPI | CASH | CHEQUE | NEFT | IMPS | RTGS
+  referenceNumber String?
+  remarks         String?       @db.Text
+  recordedById    String?
+  recordedByEmail String?
+  createdAt       DateTime      @default(now())
+
+  @@index([payrollEntryId])
+  @@index([employeeId, paymentDate])
+}
+
+model PayrollAuditLog {
+  id              String         @id @default(cuid())
+  payrollPeriodId String?
+  payrollPeriod   PayrollPeriod? @relation(fields: [payrollPeriodId], references: [id], onDelete: SetNull)
+  payrollEntryId  String?
+  employeeId      String?
+  actorUserId     String
+  actorEmail      String?
+  action          String
+  summary         String
+  metadata        Json?
+  createdAt       DateTime       @default(now())
+
+  @@index([payrollPeriodId, createdAt])
+  @@index([employeeId, createdAt])
 }
 
 

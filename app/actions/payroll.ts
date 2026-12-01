@@ -1,0 +1,315 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { auth } from "@/auth";
+import { AuthorizationService } from "@/lib/services/authorization";
+import { RateLimitService } from "@/lib/services/rate-limit";
+import { PERMISSIONS } from "@/lib/auth/permissions";
+import { PayrollService } from "@/lib/services/payroll/payroll-service";
+import {
+  AdjustmentCategory,
+  AdjustmentType,
+  LwpDeductionBasis,
+} from "@/lib/services/payroll/types";
+import { db } from "@/lib/db";
+
+async function requirePayrollPermission(permission: string) {
+  const session = await auth();
+  if (!session?.user?.id) {
+    throw new Error("Unauthorized access.");
+  }
+  await RateLimitService.checkLimit("ADMINISTRATIVE");
+  await AuthorizationService.require(session.user.id, permission, session.user.email);
+  return { userId: session.user.id, email: session.user.email || "" };
+}
+
+function wrapActionError(error: any, fallback: string) {
+  return {
+    success: false as const,
+    error: error?.message || fallback,
+  };
+}
+
+export async function getPayrollBootstrapAction() {
+  try {
+    await requirePayrollPermission(PERMISSIONS.PAYROLL_VIEW);
+    const [policy, holidays, employees, periods, reports] = await Promise.all([
+      PayrollService.getOrCreatePolicy(),
+      PayrollService.listHolidays(),
+      PayrollService.listEmployeesWithSalaryStructures(),
+      PayrollService.listPayrollPeriods(),
+      PayrollService.getReportsOverview(),
+    ]);
+    return {
+      success: true as const,
+      data: { policy, holidays, employees, periods, reports },
+    };
+  } catch (error: any) {
+    return wrapActionError(error, "Failed to load payroll data.");
+  }
+}
+
+export async function updatePayrollPolicyAction(input: {
+  companyName?: string;
+  companyLegalName?: string;
+  companyAddress?: string;
+  contactEmail?: string;
+  senderEmail?: string;
+  weeklyOffDays?: number[];
+  lwpDeductionBasis?: LwpDeductionBasis;
+  defaultClPerYear?: number;
+  defaultSlPerYear?: number;
+  defaultElPerYear?: number;
+  defaultPayslipNote?: string | null;
+}) {
+  try {
+    const actor = await requirePayrollPermission(PERMISSIONS.PAYROLL_CONFIGURE_SALARY);
+    const policy = await PayrollService.updatePolicy(input, actor);
+    revalidatePath("/admin/payroll");
+    return { success: true as const, policy };
+  } catch (error: any) {
+    return wrapActionError(error, "Failed to update payroll policy.");
+  }
+}
+
+export async function upsertPayrollHolidayAction(input: {
+  dateKey: string;
+  name: string;
+  isPaid?: boolean;
+  notes?: string;
+}) {
+  try {
+    const actor = await requirePayrollPermission(PERMISSIONS.PAYROLL_CONFIGURE_SALARY);
+    const holiday = await PayrollService.upsertHoliday(input, actor);
+    revalidatePath("/admin/payroll");
+    return { success: true as const, holiday };
+  } catch (error: any) {
+    return wrapActionError(error, "Failed to save holiday.");
+  }
+}
+
+export async function deletePayrollHolidayAction(holidayId: string) {
+  try {
+    const actor = await requirePayrollPermission(PERMISSIONS.PAYROLL_CONFIGURE_SALARY);
+    await PayrollService.deleteHoliday(holidayId, actor);
+    revalidatePath("/admin/payroll");
+    return { success: true as const };
+  } catch (error: any) {
+    return wrapActionError(error, "Failed to delete holiday.");
+  }
+}
+
+export async function saveEmployeeSalaryStructureAction(input: {
+  employeeId: string;
+  department?: string | null;
+  dateOfJoining?: string | null;
+  bankName?: string | null;
+  accountHolderName?: string | null;
+  accountNumber?: string | null;
+  ifscCode?: string | null;
+  upiId?: string | null;
+  panNumber?: string | null;
+  paymentPreference?: string;
+  basicSalary: number;
+  hra?: number;
+  conveyanceAllowance?: number;
+  medicalAllowance?: number;
+  specialAllowance?: number;
+  otherAllowance?: number;
+  pfApplicable?: boolean;
+  pfEmployeeAmount?: number;
+  pfEmployerAmount?: number;
+  esiApplicable?: boolean;
+  esiEmployeeAmount?: number;
+  esiEmployerAmount?: number;
+  ptApplicable?: boolean;
+  ptAmount?: number;
+  tdsApplicable?: boolean;
+  tdsAmount?: number;
+  paidLeaveQuotaAnnual?: number;
+  effectiveFrom?: string;
+  revisionReason?: string;
+  isActive?: boolean;
+  notes?: string | null;
+}) {
+  try {
+    const actor = await requirePayrollPermission(PERMISSIONS.PAYROLL_CONFIGURE_SALARY);
+    await PayrollService.saveEmployeeSalaryStructure(input, actor);
+    revalidatePath("/admin/payroll");
+    return { success: true as const };
+  } catch (error: any) {
+    return wrapActionError(error, "Failed to save employee salary structure.");
+  }
+}
+
+export async function prepareOrRefreshPayrollPeriodAction(year: number, month: number) {
+  try {
+    const actor = await requirePayrollPermission(PERMISSIONS.PAYROLL_PREPARE);
+    const period = await PayrollService.prepareOrRefreshPayrollPeriod({ year, month }, actor);
+    revalidatePath("/admin/payroll");
+    return { success: true as const, period };
+  } catch (error: any) {
+    return wrapActionError(error, "Failed to prepare monthly payroll.");
+  }
+}
+
+export async function getPayrollPeriodDetailsAction(periodId: string) {
+  try {
+    await requirePayrollPermission(PERMISSIONS.PAYROLL_VIEW);
+    const period = await PayrollService.getPayrollPeriodDetails(periodId);
+    if (!period) {
+      return { success: false as const, error: "Payroll period not found." };
+    }
+    return { success: true as const, period };
+  } catch (error: any) {
+    return wrapActionError(error, "Failed to load payroll period details.");
+  }
+}
+
+export async function reviewEntryAttendanceAction(input: {
+  payrollEntryId: string;
+  reviewedUnapprovedDeductDays: number;
+  attendanceReviewNotes?: string;
+}) {
+  try {
+    const actor = await requirePayrollPermission(PERMISSIONS.PAYROLL_PREPARE);
+    await PayrollService.reviewEntryAttendance(input, actor);
+    revalidatePath("/admin/payroll");
+    return { success: true as const };
+  } catch (error: any) {
+    return wrapActionError(error, "Failed to update attendance review.");
+  }
+}
+
+export async function updateLeaveCategoryAction(input: {
+  leaveRequestId: string;
+  leaveCategory: "CASUAL" | "SICK" | "EARNED" | "LWP";
+}) {
+  try {
+    await requirePayrollPermission(PERMISSIONS.PAYROLL_PREPARE);
+    await db.employeeLeaveRequest.update({
+      where: { id: input.leaveRequestId },
+      data: { leaveCategory: input.leaveCategory },
+    });
+    revalidatePath("/admin/payroll");
+    return { success: true as const };
+  } catch (error: any) {
+    return wrapActionError(error, "Failed to update leave category.");
+  }
+}
+
+export async function addPayrollAdjustmentAction(input: {
+  payrollEntryId: string;
+  type: AdjustmentType;
+  category: AdjustmentCategory | string;
+  title: string;
+  amount: number;
+  reason: string;
+  allowPostApproval?: boolean;
+}) {
+  try {
+    const perm = input.allowPostApproval
+      ? PERMISSIONS.PAYROLL_APPROVE
+      : PERMISSIONS.PAYROLL_PREPARE;
+    const actor = await requirePayrollPermission(perm);
+    await PayrollService.addAdjustment(input, actor);
+    revalidatePath("/admin/payroll");
+    return { success: true as const };
+  } catch (error: any) {
+    return wrapActionError(error, "Failed to add payroll adjustment.");
+  }
+}
+
+export async function removePayrollAdjustmentAction(adjustmentId: string) {
+  try {
+    const actor = await requirePayrollPermission(PERMISSIONS.PAYROLL_PREPARE);
+    await PayrollService.removeAdjustment(adjustmentId, actor);
+    revalidatePath("/admin/payroll");
+    return { success: true as const };
+  } catch (error: any) {
+    return wrapActionError(error, "Failed to remove payroll adjustment.");
+  }
+}
+
+export async function submitPayrollForApprovalAction(periodId: string) {
+  try {
+    const actor = await requirePayrollPermission(PERMISSIONS.PAYROLL_PREPARE);
+    await PayrollService.submitForApproval(periodId, actor);
+    revalidatePath("/admin/payroll");
+    return { success: true as const };
+  } catch (error: any) {
+    return wrapActionError(error, "Failed to submit payroll for approval.");
+  }
+}
+
+export async function approvePayrollPeriodAction(periodId: string, approvalNotes?: string | null) {
+  try {
+    const actor = await requirePayrollPermission(PERMISSIONS.PAYROLL_APPROVE);
+    await PayrollService.approvePayrollPeriod(periodId, approvalNotes || null, actor);
+    revalidatePath("/admin/payroll");
+    return { success: true as const };
+  } catch (error: any) {
+    return wrapActionError(error, "Failed to approve payroll.");
+  }
+}
+
+export async function generatePayslipsAction(periodId: string, employeeIds?: string[]) {
+  try {
+    const actor = await requirePayrollPermission(PERMISSIONS.PAYROLL_GENERATE_PAYSLIP);
+    const res = await PayrollService.generatePayslipsForPeriod({ periodId, employeeIds }, actor);
+    revalidatePath("/admin/payroll");
+    return { ...res, success: true as const };
+  } catch (error: any) {
+    return wrapActionError(error, "Failed to generate payslips.");
+  }
+}
+
+export async function sendPayslipEmailAction(payslipId: string) {
+  try {
+    const actor = await requirePayrollPermission(PERMISSIONS.PAYROLL_EMAIL);
+    const res = await PayrollService.sendPayslipEmail(payslipId, actor);
+    revalidatePath("/admin/payroll");
+    return res;
+  } catch (error: any) {
+    return wrapActionError(error, "Failed to send payslip email.");
+  }
+}
+
+export async function sendBatchPayslipEmailsAction(payslipIds: string[]) {
+  try {
+    const actor = await requirePayrollPermission(PERMISSIONS.PAYROLL_EMAIL);
+    const res = await PayrollService.sendBatchPayslipEmails(payslipIds, actor);
+    revalidatePath("/admin/payroll");
+    return { success: true as const, ...res };
+  } catch (error: any) {
+    return wrapActionError(error, "Failed to send batch payslip emails.");
+  }
+}
+
+export async function recordSalaryPaymentAction(input: {
+  payrollEntryId: string;
+  amount: number;
+  paymentDate: string;
+  paymentMode: string;
+  referenceNumber?: string;
+  remarks?: string;
+}) {
+  try {
+    const actor = await requirePayrollPermission(PERMISSIONS.PAYROLL_PAYMENT_RECORD);
+    await PayrollService.recordSalaryPayment(input, actor);
+    revalidatePath("/admin/payroll");
+    return { success: true as const };
+  } catch (error: any) {
+    return wrapActionError(error, "Failed to record salary payment.");
+  }
+}
+
+export async function getPayrollReportsAction(filters?: { year?: number; employeeId?: string }) {
+  try {
+    await requirePayrollPermission(PERMISSIONS.PAYROLL_REPORTS);
+    const reports = await PayrollService.getReportsOverview(filters);
+    return { success: true as const, reports };
+  } catch (error: any) {
+    return wrapActionError(error, "Failed to load payroll reports.");
+  }
+}

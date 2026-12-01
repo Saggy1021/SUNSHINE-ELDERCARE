@@ -1,7 +1,7 @@
 import { ReactNode } from "react"
 import { auth } from "@/auth"
 import { redirect } from "next/navigation"
-import { Shield, Users, RefreshCw, MessageSquare, ClipboardList, Package, Activity, Receipt, CalendarDays, Siren, Smartphone, Clock, FileText } from "lucide-react"
+import { Shield, Users, Wallet, RefreshCw, MessageSquare, ClipboardList, Package, Activity, Receipt, CalendarDays, Siren, Smartphone, Clock, FileText } from "lucide-react"
 import { AuthorizationService } from "@/lib/services/authorization"
 import { WorkspaceShell } from "@/components/workspace/workspace-shell"
 import { WorkspaceNavLink } from "@/components/workspace/workspace-nav-link"
@@ -20,15 +20,17 @@ export default async function AdminLayout({ children }: { children: ReactNode })
     hasCommunicationView,
     hasDocumentView,
     hasAdminUserManage,
+    hasPayrollView,
     hasRoleManage,
   ] = isOwner
-    ? [true, true, true, true, true, true]
+    ? [true, true, true, true, true, true, true]
     : await Promise.all([
         AuthorizationService.hasAdminPortalAccess(session.user.id, session.user.email),
         AuthorizationService.can(session.user.id, 'CONTENT_VIEW', session.user.email),
         AuthorizationService.can(session.user.id, 'COMMUNICATION_VIEW', session.user.email),
         AuthorizationService.can(session.user.id, 'DOCUMENT_VIEW', session.user.email),
         AuthorizationService.can(session.user.id, 'ADMIN_USER_MANAGE', session.user.email),
+        AuthorizationService.can(session.user.id, 'PAYROLL_VIEW', session.user.email),
         AuthorizationService.can(session.user.id, 'ROLE_MANAGE', session.user.email),
       ]);
 
@@ -80,6 +82,10 @@ export default async function AdminLayout({ children }: { children: ReactNode })
 
   if (hasAdminUserManage) {
     navItems.push({ name: "Employees", href: "/admin/employees", icon: <Users className="h-4 w-4" /> });
+  }
+
+  if (hasPayrollView) {
+    navItems.push({ name: "Payroll & Payslips", href: "/admin/payroll", icon: <Wallet className="h-4 w-4" /> });
   }
 
   if (hasRoleManage) {
