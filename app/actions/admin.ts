@@ -13,7 +13,14 @@ import { calculateMembershipEndDate } from "@/lib/services/dates"
 import { formatFullMembershipName } from "@/lib/utils/format-membership"
 import { formatPreferredSchedule, normalize12HourTime } from "@/lib/services/preferred-schedule"
 import { RecurringSchedulerService } from "@/lib/services/recurring-scheduler"
-import { EXCLUDED_MEMBER_EMAILS, ADMIN_DISPLAY_EMAILS, DASHBOARD_EXCLUDED_EMAILS } from "@/lib/constants/members"
+import {
+  EXCLUDED_MEMBER_EMAILS,
+  ADMIN_DISPLAY_EMAILS,
+  DASHBOARD_EXCLUDED_EMAILS,
+  PINNED_BOTTOM_MEMBER_EMAILS,
+  PINNED_BOTTOM_MEMBER_NAMES,
+  getPinnedBottomMemberRank,
+} from "@/lib/constants/members"
 
 // --- Authorization Helper ---
 async function requirePermission(permission: string) {
@@ -400,6 +407,60 @@ export const getNeedsAttentionQueue = cache(async () => {
 })
 
 // --- Members Core Query ---
+function compareMembersForSort(
+  a: any,
+  b: any,
+  sortField?: string,
+  sortDirection: "asc" | "desc" = "asc"
+): number {
+  const rankA = getPinnedBottomMemberRank(a);
+  const rankB = getPinnedBottomMemberRank(b);
+  if (rankA !== rankB) {
+    return rankA - rankB;
+  }
+
+  // Keep pinned-bottom entries in their exact fixed order regardless of column sort
+  if (rankA > 0) {
+    return 0;
+  }
+
+  if (!sortField) {
+    return 0;
+  }
+
+  const dir = sortDirection === "desc" ? -1 : 1;
+  switch (sortField) {
+    case "serNo": {
+      if (a.serialNumber == null && b.serialNumber == null) return 0;
+      if (a.serialNumber == null) return 1;
+      if (b.serialNumber == null) return -1;
+      return (a.serialNumber - b.serialNumber) * dir;
+    }
+    case "mid": {
+      const valA = a.memberProfile?.memberId || "ZZZ";
+      const valB = b.memberProfile?.memberId || "ZZZ";
+      return valA.localeCompare(valB) * dir;
+    }
+    case "primaryMember": {
+      const valA = a.name || "";
+      const valB = b.name || "";
+      return valA.localeCompare(valB) * dir;
+    }
+    case "from": {
+      const valA = a.subscriptions?.[0]?.startDate ? new Date(a.subscriptions[0].startDate).getTime() : 0;
+      const valB = b.subscriptions?.[0]?.startDate ? new Date(b.subscriptions[0].startDate).getTime() : 0;
+      return (valA - valB) * dir;
+    }
+    case "to": {
+      const valA = a.subscriptions?.[0]?.endDate ? new Date(a.subscriptions[0].endDate).getTime() : 0;
+      const valB = b.subscriptions?.[0]?.endDate ? new Date(b.subscriptions[0].endDate).getTime() : 0;
+      return (valA - valB) * dir;
+    }
+    default:
+      return 0;
+  }
+}
+
 export async function getMembersCore(
   query?: string,
   page: number = 1,
@@ -469,6 +530,54 @@ export async function getMembersCore(
         ? Prisma.sql`AND u.status = 'ARCHIVED'`
         : Prisma.sql`AND u.status != 'ARCHIVED'`;
 
+      const excludedFromSerialEmails = Array.from(
+        new Set([
+          ...EXCLUDED_MEMBER_EMAILS.map((e) => e.toLowerCase()),
+          ...PINNED_BOTTOM_MEMBER_EMAILS.map((e) => e.toLowerCase()),
+        ])
+      );
+      const pinnedNamesLower = [...PINNED_BOTTOM_MEMBER_NAMES];
+
+      const pinnedRankSql = Prisma.sql`
+        CASE
+          WHEN LOWER(COALESCE(u.email, '')) = 'godgoku1021@gmail.com'
+            OR LOWER(TRIM(COALESCE(u.name, ''))) = 'sagnik kar' THEN 1
+          WHEN LOWER(COALESCE(u.email, '')) = 'tanishalam61@gmail.com'
+            OR LOWER(TRIM(COALESCE(u.name, ''))) = 'tanish alam' THEN 2
+          WHEN LOWER(COALESCE(u.email, '')) = 'docs.sunshineeldercare@gmail.com'
+            OR LOWER(TRIM(COALESCE(u.name, ''))) = 'emergency operations team' THEN 3
+          ELSE 0
+        END
+      `;
+
+      const orderByClause = (() => {
+        const isDesc = sortDirection === "desc";
+        switch (sortField) {
+          case "serNo":
+            return isDesc
+              ? Prisma.sql`(${pinnedRankSql}) ASC, (gu."serialNumber" IS NULL) ASC, gu."serialNumber" DESC, u."createdAt" DESC`
+              : Prisma.sql`(${pinnedRankSql}) ASC, (gu."serialNumber" IS NULL) ASC, gu."serialNumber" ASC, u."createdAt" ASC`;
+          case "mid":
+            return isDesc
+              ? Prisma.sql`(${pinnedRankSql}) ASC, COALESCE(mp."memberId", 'ZZZ') DESC, u."createdAt" DESC`
+              : Prisma.sql`(${pinnedRankSql}) ASC, COALESCE(mp."memberId", 'ZZZ') ASC, u."createdAt" DESC`;
+          case "primaryMember":
+            return isDesc
+              ? Prisma.sql`(${pinnedRankSql}) ASC, COALESCE(u.name, '') DESC, u."createdAt" DESC`
+              : Prisma.sql`(${pinnedRankSql}) ASC, COALESCE(u.name, '') ASC, u."createdAt" DESC`;
+          case "from":
+            return isDesc
+              ? Prisma.sql`(${pinnedRankSql}) ASC, COALESCE(EXTRACT(EPOCH FROM sub."startDate"), 0) DESC, u."createdAt" DESC`
+              : Prisma.sql`(${pinnedRankSql}) ASC, COALESCE(EXTRACT(EPOCH FROM sub."startDate"), 0) ASC, u."createdAt" DESC`;
+          case "to":
+            return isDesc
+              ? Prisma.sql`(${pinnedRankSql}) ASC, COALESCE(EXTRACT(EPOCH FROM sub."endDate"), 0) DESC, u."createdAt" DESC`
+              : Prisma.sql`(${pinnedRankSql}) ASC, COALESCE(EXTRACT(EPOCH FROM sub."endDate"), 0) ASC, u."createdAt" DESC`;
+          default:
+            return Prisma.sql`(${pinnedRankSql}) ASC, u."createdAt" DESC`;
+        }
+      })();
+
       let searchCondition = Prisma.empty;
       if (query && query.trim()) {
         const qTrim = query.trim();
@@ -493,10 +602,11 @@ export async function getMembersCore(
           WITH genuine_users AS (
             SELECT 
               u.id,
-              ROW_NUMBER() OVER (ORDER BY u."createdAt" ASC)::int AS "serialNumber"
+              ROW_NUMBER() OVER (ORDER BY u."createdAt" ASC, u.id ASC)::int AS "serialNumber"
             FROM "User" u
             LEFT JOIN "MemberProfile" mp ON mp."userId" = u.id
-            WHERE u.email NOT IN (${Prisma.join(EXCLUDED_MEMBER_EMAILS)})
+            WHERE LOWER(COALESCE(u.email, '')) NOT IN (${Prisma.join(excludedFromSerialEmails)})
+              AND LOWER(TRIM(COALESCE(u.name, ''))) NOT IN (${Prisma.join(pinnedNamesLower)})
               AND u.status != 'ARCHIVED'
               AND (u.role = 'MEMBER' OR mp."memberId" IS NOT NULL OR EXISTS (SELECT 1 FROM "Subscription" s WHERE s."userId" = u.id))
           )
@@ -507,7 +617,7 @@ export async function getMembersCore(
             u.role,
             u.status,
             u."createdAt",
-            gu."serialNumber",
+            CASE WHEN (${pinnedRankSql}) > 0 THEN NULL ELSE gu."serialNumber" END AS "serialNumber",
             mp.id AS "profileId",
             mp."memberId",
             mp.salutation,
@@ -558,7 +668,7 @@ export async function getMembersCore(
           WHERE u.email NOT IN (${Prisma.join(EXCLUDED_MEMBER_EMAILS)})
             ${statusCondition}
             ${searchCondition}
-          ORDER BY u."createdAt" DESC
+          ORDER BY ${orderByClause}
           LIMIT ${limit} OFFSET ${offset};
         `),
         database.user.count({ where }),
@@ -570,7 +680,7 @@ export async function getMembersCore(
         }),
       ]);
 
-      let enrichedMembers = (rawRows as any[]).map((r) => {
+      const enrichedMembers = (rawRows as any[]).map((r) => {
         const planName = r.carePlanName;
         const service = formatFullMembershipName(planName, r.subVariantType, r.subDurationMonths);
 
@@ -649,38 +759,6 @@ export async function getMembersCore(
             : [],
         };
       });
-
-      if (sortField) {
-        const dir = sortDirection === "desc" ? -1 : 1;
-        enrichedMembers.sort((a: any, b: any) => {
-          let valA: any = "";
-          let valB: any = "";
-          switch (sortField) {
-            case "serNo":
-              valA = a.serialNumber ?? 999999;
-              valB = b.serialNumber ?? 999999;
-              return (valA - valB) * dir;
-            case "mid":
-              valA = a.memberProfile?.memberId || "ZZZ";
-              valB = b.memberProfile?.memberId || "ZZZ";
-              return valA.localeCompare(valB) * dir;
-            case "primaryMember":
-              valA = a.name || "";
-              valB = b.name || "";
-              return valA.localeCompare(valB) * dir;
-            case "from":
-              valA = a.subscriptions?.[0]?.startDate ? new Date(a.subscriptions[0].startDate).getTime() : 0;
-              valB = b.subscriptions?.[0]?.startDate ? new Date(b.subscriptions[0].startDate).getTime() : 0;
-              return (valA - valB) * dir;
-            case "to":
-              valA = a.subscriptions?.[0]?.endDate ? new Date(a.subscriptions[0].endDate).getTime() : 0;
-              valB = b.subscriptions?.[0]?.endDate ? new Date(b.subscriptions[0].endDate).getTime() : 0;
-              return (valA - valB) * dir;
-            default:
-              return 0;
-          }
-        });
-      }
 
       return { members: enrichedMembers, total, pages: Math.ceil(total / limit), archivedCount };
     } catch (sqlErr) {
@@ -778,13 +856,13 @@ export async function getMembersCore(
         }
       },
       orderBy: { createdAt: 'desc' },
-      skip: (page - 1) * limit,
-      take: limit
+      skip: 0,
+      take: 10000
     }),
     database.user.count({ where }),
     database.user.findMany({
       where: {
-        email: { notIn: [...EXCLUDED_MEMBER_EMAILS, ...ADMIN_DISPLAY_EMAILS] },
+        email: { notIn: [...EXCLUDED_MEMBER_EMAILS, ...PINNED_BOTTOM_MEMBER_EMAILS] },
         status: { not: "ARCHIVED" },
         OR: [
           { role: "MEMBER" },
@@ -803,10 +881,19 @@ export async function getMembersCore(
     }),
   ]);
 
+  const pinnedMemberIds = new Set(
+    members
+      .filter((m: any) => getPinnedBottomMemberRank(m) > 0)
+      .map((m: any) => m.id)
+  );
   const genuineSerialMap = new Map<string, number>();
-  genuineMembers.forEach((m: any, idx: number) => {
-    genuineSerialMap.set(m.id, idx + 1);
-  });
+  let nextSerial = 1;
+  [...genuineMembers]
+    .sort((a: any, b: any) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+    .forEach((m: any) => {
+      if (pinnedMemberIds.has(m.id)) return;
+      genuineSerialMap.set(m.id, nextSerial++);
+    });
 
   let enrichedMembers = members.map((m: any) => {
     const sub = m.subscriptions?.[0];
@@ -841,7 +928,7 @@ export async function getMembersCore(
     return {
       ...m,
       name: m.name,
-      serialNumber: genuineSerialMap.get(m.id) ?? null,
+      serialNumber: getPinnedBottomMemberRank(m) > 0 ? null : (genuineSerialMap.get(m.id) ?? null),
       service,
       secondaryName: secondaryName || null,
       primaryMobile: m.memberProfile?.mobileNumber || null,
@@ -858,40 +945,15 @@ export async function getMembersCore(
     };
   });
 
-  // Optional server-side sorting
-  if (sortField) {
-    const dir = sortDirection === "desc" ? -1 : 1;
-    enrichedMembers.sort((a: any, b: any) => {
-      let valA: any = "";
-      let valB: any = "";
-      switch (sortField) {
-        case "serNo":
-          valA = a.serialNumber ?? 999999;
-          valB = b.serialNumber ?? 999999;
-          return (valA - valB) * dir;
-        case "mid":
-          valA = a.memberProfile?.memberId || "ZZZ";
-          valB = b.memberProfile?.memberId || "ZZZ";
-          return valA.localeCompare(valB) * dir;
-        case "primaryMember":
-          valA = a.name || "";
-          valB = b.name || "";
-          return valA.localeCompare(valB) * dir;
-        case "from":
-          valA = a.subscriptions?.[0]?.startDate ? new Date(a.subscriptions[0].startDate).getTime() : 0;
-          valB = b.subscriptions?.[0]?.startDate ? new Date(b.subscriptions[0].startDate).getTime() : 0;
-          return (valA - valB) * dir;
-        case "to":
-          valA = a.subscriptions?.[0]?.endDate ? new Date(a.subscriptions[0].endDate).getTime() : 0;
-          valB = b.subscriptions?.[0]?.endDate ? new Date(b.subscriptions[0].endDate).getTime() : 0;
-          return (valA - valB) * dir;
-        default:
-          return 0;
-      }
-    });
-  }
+  // Always place pinned-bottom entries at the bottom in fixed order and apply optional column sort
+  enrichedMembers.sort((a: any, b: any) =>
+    compareMembersForSort(a, b, sortField, sortDirection)
+  );
 
-  return { members: enrichedMembers, total, pages: Math.ceil(total / limit), archivedCount };
+  const offset = (page - 1) * limit;
+  const paginatedMembers = enrichedMembers.slice(offset, offset + limit);
+
+  return { members: paginatedMembers, total, pages: Math.ceil(total / limit), archivedCount };
 }
 
 // --- Members Server Action ---

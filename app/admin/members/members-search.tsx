@@ -14,6 +14,9 @@ export function MembersSearch() {
   const [searchTerm, setSearchTerm] = useState(defaultQuery)
 
   useEffect(() => {
+    const currentQuery = searchParams.get('q')?.toString() || ''
+    if (searchTerm === currentQuery) return
+
     const delayDebounceFn = setTimeout(() => {
       startTransition(() => {
         const params = new URLSearchParams(searchParams)
@@ -22,7 +25,9 @@ export function MembersSearch() {
         } else {
           params.delete('q')
         }
-        replace(`${pathname}?${params.toString()}`)
+        params.delete('p')
+        const qs = params.toString()
+        replace(qs ? `${pathname}?${qs}` : pathname)
       })
     }, 300)
 

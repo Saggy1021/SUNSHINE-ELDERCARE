@@ -58,13 +58,46 @@ async function runMembershipDatesAndTableTests() {
       elders: [],
     },
     {
+      id: 'usr_basudeb',
+      name: 'Mr BASUDEB KUNDU',
+      email: 'javeetaprantik@gmail.com',
+      role: 'MEMBER',
+      status: 'ACTIVE',
+      createdAt: new Date('2026-11-17T04:43:33.834Z'),
+      memberProfile: {
+        memberId: 'SECD1002BADU',
+        firstName: 'BASUDEB',
+        lastName: 'KUNDU',
+        spouseFirstName: null,
+        spouseLastName: null,
+        serviceAddress: 'Salt Lake Kolkata',
+        mobileNumber: '9830011223',
+        bloodGroup: 'B+',
+        medicalConditions: null,
+        insuranceDetails: null,
+      },
+      subscriptions: [
+        {
+          id: 'sub_basudeb',
+          status: 'ACTIVE',
+          startDate: new Date('2026-11-17T00:00:00.000Z'),
+          endDate: new Date('2027-05-17T00:00:00.000Z'),
+          durationMonths: 6,
+          carePlan: { name: 'Shield Shine' },
+          careCases: [],
+        },
+      ],
+      elders: [],
+    },
+    {
       id: 'usr_tanish',
       name: 'Tanish Alam',
       email: 'tanishalam61@gmail.com',
-      role: 'ADMIN',
-      createdAt: new Date('2026-10-01T00:00:00.000Z'),
+      role: 'MEMBER',
+      status: 'ACTIVE',
+      createdAt: new Date('2026-10-12T17:35:53.462Z'),
       memberProfile: {
-        memberId: null,
+        memberId: 'SECD1000TAAM',
         firstName: 'Tanish',
         lastName: 'Alam',
         spouseFirstName: null,
@@ -75,15 +108,26 @@ async function runMembershipDatesAndTableTests() {
         medicalConditions: null,
         insuranceDetails: null,
       },
-      subscriptions: [],
+      subscriptions: [
+        {
+          id: 'sub_tanish',
+          status: 'ACTIVE',
+          startDate: new Date('2026-10-12T00:00:00.000Z'),
+          endDate: new Date('2027-04-12T00:00:00.000Z'),
+          durationMonths: 6,
+          carePlan: { name: 'Shield Shine' },
+          careCases: [],
+        },
+      ],
       elders: [],
     },
     {
       id: 'usr_sagnik',
       name: 'Sagnik Kar',
       email: 'godgoku1021@gmail.com',
-      role: 'SUPER_ADMIN',
-      createdAt: new Date('2026-10-02T00:00:00.000Z'),
+      role: 'USER',
+      status: 'ACTIVE',
+      createdAt: new Date('2026-10-08T20:20:45.691Z'),
       memberProfile: {
         memberId: null,
         firstName: 'Sagnik',
@@ -96,6 +140,17 @@ async function runMembershipDatesAndTableTests() {
         medicalConditions: 'Hypertension',
         insuranceDetails: { providerName: 'Star Health' },
       },
+      subscriptions: [],
+      elders: [],
+    },
+    {
+      id: 'usr_emergency_ops',
+      name: 'Emergency Operations Team',
+      email: 'docs.sunshineeldercare@gmail.com',
+      role: 'STAFF',
+      status: 'ACTIVE',
+      createdAt: new Date('2026-11-23T09:10:41.170Z'),
+      memberProfile: null,
       subscriptions: [],
       elders: [],
     },
@@ -144,8 +199,11 @@ async function runMembershipDatesAndTableTests() {
 
   const mockDbListing: any = {
     user: {
-      findMany: async ({ where, skip = 0, take = 50 }: any) => {
+      findMany: async ({ where, orderBy, skip = 0, take = 50 }: any) => {
         let list = mockUsersInDb.filter((u) => {
+          if (where?.status === 'ARCHIVED') {
+            return false;
+          }
           if (where?.email?.notIn) {
             if (where.email.notIn.includes(u.email)) return false;
           }
@@ -176,6 +234,11 @@ async function runMembershipDatesAndTableTests() {
           }
           return true;
         });
+        if (orderBy?.createdAt === 'asc') {
+          list = [...list].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+        } else if (orderBy?.createdAt === 'desc') {
+          list = [...list].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+        }
         return list.slice(skip, skip + take);
       },
       count: async ({ where }: any) => {
@@ -321,12 +384,15 @@ async function runMembershipDatesAndTableTests() {
   console.log('\n--- TEST 8, 9, 10, 11, 12: Enriched Field Mapping & Account Integrity ---');
   const result = await getMembersCore(undefined, 1, 50, mockDbListing, true);
 
-  // Only 3 accounts visible
-  assert.strictEqual(result.members.length, 3, 'Exactly 3 accounts visible in listing');
+  // Only 5 accounts visible (2 regular + 3 pinned bottom)
+  assert.strictEqual(result.members.length, 5, 'Exactly 5 accounts visible in listing');
+  assert.strictEqual(result.total, 5, 'Total member count must remain accurate');
   const visibleEmails = result.members.map((m: any) => m.email);
   assert.ok(visibleEmails.includes('p.chakraverty47@gmail.com'));
+  assert.ok(visibleEmails.includes('javeetaprantik@gmail.com'));
   assert.ok(visibleEmails.includes('tanishalam61@gmail.com'));
   assert.ok(visibleEmails.includes('godgoku1021@gmail.com'));
+  assert.ok(visibleEmails.includes('docs.sunshineeldercare@gmail.com'));
 
   // Requirement 12: Excluded accounts untouched
   for (const excluded of EXCLUDED_MEMBER_EMAILS) {
@@ -334,11 +400,14 @@ async function runMembershipDatesAndTableTests() {
   }
 
   const prabirMember = result.members.find((m: any) => m.email === 'p.chakraverty47@gmail.com');
+  const basudebMember = result.members.find((m: any) => m.email === 'javeetaprantik@gmail.com');
   const tanishMember = result.members.find((m: any) => m.email === 'tanishalam61@gmail.com');
   const sagnikMember = result.members.find((m: any) => m.email === 'godgoku1021@gmail.com');
+  const emergencyOpsMember = result.members.find((m: any) => m.email === 'docs.sunshineeldercare@gmail.com');
 
-  // Prabir mappings
-  assert.strictEqual(prabirMember.serialNumber, 1, 'Prabir Ser No must be 1');
+  // Regular members receive uninterrupted sequential serial numbers unaffected by Tanish/Sagnik/Emergency Ops
+  assert.strictEqual(prabirMember.serialNumber, 1, 'Prabir Ser No must be 1 (unaffected by Tanish Alam)');
+  assert.strictEqual(basudebMember.serialNumber, 2, 'Basudeb Ser No must be 2');
   assert.strictEqual(prabirMember.memberProfile?.memberId, 'SECD1001PRTY', 'Prabir MID must be SECD1001PRTY');
   assert.strictEqual(prabirMember.name, 'Wg Cdr PRABIR CHAKRAVERTY');
   assert.strictEqual(prabirMember.secondaryName, null, 'Prabir secondary member is null');
@@ -347,9 +416,27 @@ async function runMembershipDatesAndTableTests() {
   assert.strictEqual(formatMembershipDate(prabirMember.subscriptions[0].endDate), '04 Apr 2027', 'Prabir To date');
   assert.strictEqual(formatMembershipDate(prabirMember.scheduledVisitDate), '10 Dec 2026', 'Prabir SCH Visit');
 
+  // Three pinned-bottom entries must always have null serialNumber and appear at bottom in exact order
+  assert.strictEqual(sagnikMember.serialNumber, null, 'Sagnik serial number must be null');
+  assert.strictEqual(tanishMember.serialNumber, null, 'Tanish serial number must be null even with MEMBER role/subscription');
+  assert.strictEqual(emergencyOpsMember.serialNumber, null, 'Emergency Operations Team serial number must be null');
+  assert.deepStrictEqual(
+    result.members.slice(-3).map((m: any) => m.name),
+    ['Sagnik Kar', 'Tanish Alam', 'Emergency Operations Team'],
+    'Pinned entries must appear at the bottom in exact order: Sagnik Kar, Tanish Alam, Emergency Operations Team'
+  );
+
+  // Verify Members table UI renders blank Ser No cell (no dash or 0/1 fallback) when serialNumber is null
+  const tbodySlice = membersPageContent.slice(membersPageContent.indexOf('<tbody'));
+  const serNoCellMatch = tbodySlice.match(/\{\/\*\s*1\. Ser No\s*\*\/\}[\s\S]*?<\/td>/);
+  assert.ok(serNoCellMatch, 'Ser No table cell must exist in page.tsx');
+  assert.ok(
+    !serNoCellMatch[0].includes('—') && serNoCellMatch[0].includes(': null'),
+    'Ser No cell must render blank (null) without a dash when member.serialNumber is null'
+  );
+
   // Sagnik secondary member and medical condition mappings
   assert.strictEqual(sagnikMember.secondaryName, 'Rina Kar', 'Sagnik secondary member name must be mapped');
-  assert.strictEqual(sagnikMember.serialNumber, null, 'Sagnik serial number must be null (displaying —)');
   assert.strictEqual(sagnikMember.memberProfile.memberId, null, 'Sagnik Member ID must be null (displaying —)');
   assert.strictEqual(sagnikMember.maskedMedicalConditions, 'Hypertension', 'Medical condition visible to authorized admin');
   assert.strictEqual(sagnikMember.insuranceProvider, 'Star Health', 'Health insurance provider mapped');
@@ -433,14 +520,57 @@ async function runMembershipDatesAndTableTests() {
   assert.strictEqual(emailSearch.members.length, 1);
   assert.strictEqual(emailSearch.members[0].email, 'tanishalam61@gmail.com');
 
-  // Sorting by Ser No (asc & desc)
+  // Sorting by Ser No (asc & desc) — pinned bottom entries ALWAYS stay at bottom
   const sortedAsc = await getMembersCore(undefined, 1, 50, mockDbListing, true, 'serNo', 'asc');
-  assert.strictEqual(sortedAsc.members[0].serialNumber, 1, 'Ser No 1 must be first in asc');
+  assert.deepStrictEqual(
+    sortedAsc.members.map((m: any) => m.serialNumber),
+    [1, 2, null, null, null],
+    'Ser No asc must order regular members 1, 2 followed by 3 unnumbered entries'
+  );
+  assert.deepStrictEqual(
+    sortedAsc.members.slice(-3).map((m: any) => m.name),
+    ['Sagnik Kar', 'Tanish Alam', 'Emergency Operations Team']
+  );
 
   const sortedDesc = await getMembersCore(undefined, 1, 50, mockDbListing, true, 'serNo', 'desc');
-  assert.strictEqual(sortedDesc.members[sortedDesc.members.length - 1].serialNumber, 1, 'Ser No 1 must be last in desc');
+  assert.deepStrictEqual(
+    sortedDesc.members.map((m: any) => m.serialNumber),
+    [2, 1, null, null, null],
+    'Ser No desc must order regular members 2, 1 followed by 3 unnumbered entries at bottom'
+  );
+  assert.deepStrictEqual(
+    sortedDesc.members.slice(-3).map((m: any) => m.name),
+    ['Sagnik Kar', 'Tanish Alam', 'Emergency Operations Team']
+  );
 
-  console.log('  ✓ Requirement 14 passed: Search matches name, email, canonical MID, and legacy slashed MID; sorting works asc & desc.');
+  // Sorting by Name & MID also keeps pinned entries at bottom
+  const sortedByName = await getMembersCore(undefined, 1, 50, mockDbListing, true, 'primaryMember', 'asc');
+  assert.deepStrictEqual(
+    sortedByName.members.slice(-3).map((m: any) => m.name),
+    ['Sagnik Kar', 'Tanish Alam', 'Emergency Operations Team'],
+    'Name sort must still keep pinned entries at bottom'
+  );
+
+  // Pagination preserves regular numbering and bottom pinning
+  const page1 = await getMembersCore(undefined, 1, 2, mockDbListing, true, 'serNo', 'asc');
+  const page2 = await getMembersCore(undefined, 2, 2, mockDbListing, true, 'serNo', 'asc');
+  const page3 = await getMembersCore(undefined, 3, 2, mockDbListing, true, 'serNo', 'asc');
+  assert.deepStrictEqual(page1.members.map((m: any) => m.serialNumber), [1, 2]);
+  assert.deepStrictEqual(page2.members.map((m: any) => m.name), ['Sagnik Kar', 'Tanish Alam']);
+  assert.deepStrictEqual(page3.members.map((m: any) => m.name), ['Emergency Operations Team']);
+  assert.strictEqual(page1.total, 5);
+  assert.strictEqual(page1.pages, 3);
+
+  // Search matching both regular and pinned entries keeps regular serial numbers intact and pinned at bottom
+  const mixedSearch = await getMembersCore('a', 1, 50, mockDbListing, true);
+  assert.strictEqual(mixedSearch.members[0].serialNumber, 2);
+  assert.strictEqual(mixedSearch.members[1].serialNumber, 1);
+  assert.deepStrictEqual(
+    mixedSearch.members.slice(2).map((m: any) => m.name),
+    ['Sagnik Kar', 'Tanish Alam', 'Emergency Operations Team']
+  );
+
+  console.log('  ✓ Requirement 14 passed: Search, sorting (asc & desc), pagination, and pinned bottom order all verified.');
 
   console.log('\n================================================================');
   console.log('ALL 15 MEMBERS MANAGEMENT, 15-COLUMN TABLE & DATES TESTS PASSED');

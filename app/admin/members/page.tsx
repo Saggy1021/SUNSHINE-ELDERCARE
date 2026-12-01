@@ -38,6 +38,17 @@ export default async function AdminMembersPage({
     return `/admin/members?${params.toString()}`;
   };
 
+  const getPageUrl = (targetPage: number) => {
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    if (sort) {
+      params.set("sort", sort);
+      params.set("dir", sortDirection);
+    }
+    params.set("p", String(targetPage));
+    return `/admin/members?${params.toString()}`;
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -202,11 +213,9 @@ export default async function AdminMembersPage({
                   <tr key={member.id} className="hover:bg-slate-50/70 transition-colors">
                     {/* 1. Ser No */}
                     <td className="px-3.5 py-3 text-center font-mono text-xs text-slate-500 whitespace-nowrap w-16">
-                      {member.serialNumber !== null ? (
+                      {member.serialNumber !== null && member.serialNumber !== undefined ? (
                         <span className="font-semibold text-slate-800">{member.serialNumber}</span>
-                      ) : (
-                        <span className="text-slate-400 font-mono">—</span>
-                      )}
+                      ) : null}
                     </td>
 
                     {/* 2. MID */}
@@ -322,12 +331,12 @@ export default async function AdminMembersPage({
           </div>
           <div className="flex gap-2">
             {page > 1 && (
-              <Link href={`/admin/members?${q ? 'q=' + q + '&' : ''}${sort ? 'sort=' + sort + '&dir=' + sortDirection + '&' : ''}p=${page - 1}`} className="px-3 py-1.5 bg-white border border-slate-200 text-slate-700 text-xs font-medium rounded-md hover:bg-slate-50 shadow-2xs transition-colors">
+              <Link href={getPageUrl(page - 1)} className="px-3 py-1.5 bg-white border border-slate-200 text-slate-700 text-xs font-medium rounded-md hover:bg-slate-50 shadow-2xs transition-colors">
                 Previous
               </Link>
             )}
             {page < pages && (
-              <Link href={`/admin/members?${q ? 'q=' + q + '&' : ''}${sort ? 'sort=' + sort + '&dir=' + sortDirection + '&' : ''}p=${page + 1}`} className="px-3 py-1.5 bg-white border border-slate-200 text-slate-700 text-xs font-medium rounded-md hover:bg-slate-50 shadow-2xs transition-colors">
+              <Link href={getPageUrl(page + 1)} className="px-3 py-1.5 bg-white border border-slate-200 text-slate-700 text-xs font-medium rounded-md hover:bg-slate-50 shadow-2xs transition-colors">
                 Next
               </Link>
             )}
