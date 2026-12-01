@@ -4,13 +4,14 @@ import crypto from "crypto";
 import { maskEmail } from "@/lib/auth/employee-auth";
 import { EmailService } from "@/lib/services/email";
 import { employeeActivationOtpEmail } from "@/lib/services/email/templates";
+import { EmployeeIdentityService } from "@/lib/services/employee-identity";
 
 const emailService = new EmailService();
 
 export async function POST(req: Request) {
   try {
     const body = await req.json().catch(() => ({}));
-    const employeeId = body.employeeId?.trim()?.toUpperCase();
+    const employeeId = EmployeeIdentityService.normalizeEmployeeId(body.employeeId || "");
 
     if (!employeeId) {
       return NextResponse.json(

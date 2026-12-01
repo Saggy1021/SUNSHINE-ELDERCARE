@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import crypto from "crypto";
+import { EmployeeIdentityService } from "@/lib/services/employee-identity";
 
 export async function POST(req: Request) {
   try {
     const body = await req.json().catch(() => ({}));
-    const employeeId = body.employeeId?.trim()?.toUpperCase();
+    const employeeId = EmployeeIdentityService.normalizeEmployeeId(body.employeeId || "");
     const rawOtp = body.otp?.trim();
 
     if (!employeeId || !rawOtp) {

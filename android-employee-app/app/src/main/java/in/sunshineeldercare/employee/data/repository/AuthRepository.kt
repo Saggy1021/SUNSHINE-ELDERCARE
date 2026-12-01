@@ -124,6 +124,7 @@ class AuthRepository(
                     department = rawEmp.displayDepartment
                 )
                 _profile.value = emp
+                tokenManager.employeeId = emp.employeeId
                 tokenManager.employeeName = emp.name
                 tokenManager.employeeDesignation = emp.designation
                 tokenManager.employeeEmail = emp.email

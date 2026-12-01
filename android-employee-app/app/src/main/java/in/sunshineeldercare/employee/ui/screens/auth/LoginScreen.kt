@@ -146,7 +146,7 @@ fun LoginScreen(
                         value = uiState.employeeId,
                         onValueChange = { viewModel.onEmployeeIdChange(it) },
                         label = { Text("Employee ID") },
-                        placeholder = { Text("e.g. SEC185TAAM") },
+                        placeholder = { Text("e.g. SE098TANA13") },
                         leadingIcon = {
                             Icon(Icons.Default.Badge, contentDescription = null, tint = Slate400)
                         },

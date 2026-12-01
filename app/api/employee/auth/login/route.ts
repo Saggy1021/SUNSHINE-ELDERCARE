@@ -2,11 +2,12 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import bcrypt from "bcryptjs";
 import { createEmployeeSession } from "@/lib/auth/employee-auth";
+import { EmployeeIdentityService } from "@/lib/services/employee-identity";
 
 export async function POST(req: Request) {
   try {
     const body = await req.json().catch(() => ({}));
-    const employeeId = body.employeeId?.trim()?.toUpperCase();
+    const employeeId = EmployeeIdentityService.normalizeEmployeeId(body.employeeId || "");
     const password = body.password;
 
     if (!employeeId || !password) {

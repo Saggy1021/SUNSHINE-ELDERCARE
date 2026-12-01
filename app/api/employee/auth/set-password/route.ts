@@ -3,11 +3,12 @@ import { db } from "@/lib/db";
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import { createEmployeeSession } from "@/lib/auth/employee-auth";
+import { EmployeeIdentityService } from "@/lib/services/employee-identity";
 
 export async function POST(req: Request) {
   try {
     const body = await req.json().catch(() => ({}));
-    const employeeId = body.employeeId?.trim()?.toUpperCase();
+    const employeeId = EmployeeIdentityService.normalizeEmployeeId(body.employeeId || "");
     const rawActivationToken = body.activationToken?.trim();
     const newPassword = body.newPassword;
     const confirmPassword = body.confirmPassword;

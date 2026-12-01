@@ -151,7 +151,7 @@ fun ActivationScreen(
                                 )
                             )
                             Text(
-                                text = "Provide your assigned Employee ID (e.g. SEC185TAAM). A one-time verification code will be sent to your registered email.",
+                                text = "Provide your assigned Employee ID (e.g. SE098TANA13). A one-time verification code will be sent to your registered email.",
                                 style = MaterialTheme.typography.bodySmall.copy(color = Slate500),
                                 modifier = Modifier.padding(top = 4.dp, bottom = 16.dp)
                             )
@@ -160,7 +160,7 @@ fun ActivationScreen(
                                 value = uiState.employeeId,
                                 onValueChange = { viewModel.onEmployeeIdChange(it) },
                                 label = { Text("Employee ID") },
-                                placeholder = { Text("e.g. SEC185TAAM") },
+                                placeholder = { Text("e.g. SE098TANA13") },
                                 leadingIcon = {
                                     Icon(Icons.Default.Badge, contentDescription = null, tint = Slate400)
                                 },
