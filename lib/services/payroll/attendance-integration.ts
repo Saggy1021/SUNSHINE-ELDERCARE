@@ -336,3 +336,116 @@ export async function aggregateMonthlyAttendanceForEmployees(params: {
 
   return result;
 }
+
+export interface PayslipLeaveSummary {
+  sickLeaveUsed: number | null;
+  earnedLeaveUsed: number | null;
+  casualLeaveUsed: number | null;
+  balanceSl: number | null;
+  balanceEl: number | null;
+  balanceCl: number | null;
+}
+
+/**
+ * Computes monthly leave usage (SL/EL/CL) and remaining annual leave balances
+ * from approved EmployeeLeaveRequest records up to the end of the payroll month.
+ */
+export async function getEmployeeLeaveSummariesForPayrollPeriod(params: {
+  employeeIds: string[];
+  year: number;
+  month: number;
+  defaultSlPerYear?: number;
+  defaultElPerYear?: number;
+  defaultClPerYear?: number;
+  prismaClient?: any;
+}): Promise<Map<string, PayslipLeaveSummary>> {
+  const client = params.prismaClient || db;
+  const output = new Map<string, PayslipLeaveSummary>();
+  if (params.employeeIds.length === 0) return output;
+
+  const bounds = getMonthBoundsIST(params.year, params.month);
+  const yearStart = new Date(`${params.year}-01-01T00:00:00.000+05:30`);
+  const slQuota = Math.max(0, Number(params.defaultSlPerYear ?? 6));
+  const elQuota = Math.max(0, Number(params.defaultElPerYear ?? 12));
+  const clQuota = Math.max(0, Number(params.defaultClPerYear ?? 6));
+
+  const yearKeys: string[] = [];
+  for (let m = 1; m <= params.month; m++) {
+    const mBounds = getMonthBoundsIST(params.year, m);
+    yearKeys.push(...mBounds.dateKeys);
+  }
+  const yearKeySet = new Set(yearKeys);
+  const monthKeySet = new Set(bounds.dateKeys);
+
+  let approvedLeaves: any[] = [];
+  try {
+    if (typeof client?.employeeLeaveRequest?.findMany === "function") {
+      approvedLeaves = await client.employeeLeaveRequest.findMany({
+        where: {
+          employeeId: { in: params.employeeIds },
+          status: "APPROVED",
+          startDate: { lte: bounds.periodEnd },
+          endDate: { gte: yearStart },
+        },
+        select: {
+          employeeId: true,
+          startDate: true,
+          endDate: true,
+          leaveCategory: true,
+        },
+      });
+    }
+  } catch {
+    approvedLeaves = [];
+  }
+
+  for (const empId of params.employeeIds) {
+    output.set(empId, {
+      sickLeaveUsed: 0,
+      earnedLeaveUsed: 0,
+      casualLeaveUsed: 0,
+      balanceSl: slQuota,
+      balanceEl: elQuota,
+      balanceCl: clQuota,
+    });
+  }
+
+  const ytdByEmp = new Map<string, { sl: number; el: number; cl: number }>();
+  for (const empId of params.employeeIds) {
+    ytdByEmp.set(empId, { sl: 0, el: 0, cl: 0 });
+  }
+
+  for (const leave of approvedLeaves) {
+    const summary = output.get(leave.employeeId);
+    const ytd = ytdByEmp.get(leave.employeeId);
+    if (!summary || !ytd) continue;
+
+    const category = String(leave.leaveCategory || "CASUAL").toUpperCase();
+    const ytdDays = expandIntervalToDateKeys(new Date(leave.startDate), new Date(leave.endDate), yearKeySet);
+    let monthDaysCount = 0;
+    for (const k of ytdDays) {
+      if (monthKeySet.has(k)) monthDaysCount++;
+    }
+
+    if (category === "SICK") {
+      summary.sickLeaveUsed = (summary.sickLeaveUsed ?? 0) + monthDaysCount;
+      ytd.sl += ytdDays.size;
+    } else if (category === "EARNED") {
+      summary.earnedLeaveUsed = (summary.earnedLeaveUsed ?? 0) + monthDaysCount;
+      ytd.el += ytdDays.size;
+    } else if (category === "CASUAL") {
+      summary.casualLeaveUsed = (summary.casualLeaveUsed ?? 0) + monthDaysCount;
+      ytd.cl += ytdDays.size;
+    }
+  }
+
+  for (const empId of params.employeeIds) {
+    const summary = output.get(empId)!;
+    const ytd = ytdByEmp.get(empId)!;
+    summary.balanceSl = Math.max(0, slQuota - ytd.sl);
+    summary.balanceEl = Math.max(0, elQuota - ytd.el);
+    summary.balanceCl = Math.max(0, clQuota - ytd.cl);
+  }
+
+  return output;
+}

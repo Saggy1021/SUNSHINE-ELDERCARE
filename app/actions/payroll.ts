@@ -201,6 +201,10 @@ export async function saveEmployeeSalaryStructureAction(input: {
   ifscCode?: string | null;
   upiId?: string | null;
   panNumber?: string | null;
+  uanNumber?: string | null;
+  aadhaarNumber?: string | null;
+  epfNumber?: string | null;
+  esicNumber?: string | null;
   paymentPreference?: string;
   basicSalary: number;
   hra?: number;

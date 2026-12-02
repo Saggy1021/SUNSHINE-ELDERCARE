@@ -277,6 +277,17 @@ export function maskBankAccount(accountNumber: string | null | undefined): strin
 }
 
 /**
+ * Masks sensitive Aadhaar number, revealing only the last 4 digits.
+ */
+export function maskAadhaarNumber(aadhaarNumber: string | null | undefined): string | null {
+  if (!aadhaarNumber) return null;
+  const cleaned = aadhaarNumber.replace(/\s+/g, "").trim();
+  if (!cleaned) return null;
+  if (cleaned.length <= 4) return cleaned;
+  return `${"X".repeat(cleaned.length - 4)}${cleaned.slice(-4)}`;
+}
+
+/**
  * Converts a non-negative INR amount into Indian numbering system words
  * (e.g. 24500.50 -> "Rupees Twenty Four Thousand Five Hundred and Fifty Paise Only").
  */

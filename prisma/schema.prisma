@@ -1541,6 +1541,10 @@ model EmployeeSalaryStructure {
   ifscCode             String?
   upiId                String?
   panNumber            String?
+  uanNumber            String?
+  aadhaarNumber        String?
+  epfNumber            String?
+  esicNumber           String?
   paymentPreference    String   @default("BANK_TRANSFER") // BANK_TRANSFER, UPI, CASH, CHEQUE
 
   // Fixed Monthly Earnings Components (INR)

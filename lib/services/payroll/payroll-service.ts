@@ -4,12 +4,14 @@ import { logger } from "@/lib/logger";
 import {
   calculateMonthlyPayroll,
   computeFixedMonthlyGross,
+  maskAadhaarNumber,
   maskBankAccount,
   roundINR,
   toNumber,
 } from "./calculator";
 import {
   aggregateMonthlyAttendanceForEmployees,
+  getEmployeeLeaveSummariesForPayrollPeriod,
   getMonthBoundsIST,
 } from "./attendance-integration";
 import { generatePayslipPdfBuffer } from "./payslip-pdf";
@@ -318,6 +320,7 @@ export class PayrollService {
             ptAmount: toNumber(emp.salaryStructure.ptAmount),
             tdsAmount: toNumber(emp.salaryStructure.tdsAmount),
             maskedAccountNumber: maskBankAccount(emp.salaryStructure.accountNumber),
+            maskedAadhaarNumber: maskAadhaarNumber(emp.salaryStructure.aadhaarNumber),
             revisions: (emp.salaryStructure.revisions || []).map((rev: any) => ({
               ...rev,
               previousGross: rev.previousGross !== null ? toNumber(rev.previousGross) : null,
@@ -338,6 +341,10 @@ export class PayrollService {
       ifscCode?: string | null;
       upiId?: string | null;
       panNumber?: string | null;
+      uanNumber?: string | null;
+      aadhaarNumber?: string | null;
+      epfNumber?: string | null;
+      esicNumber?: string | null;
       paymentPreference?: string;
       basicSalary: number;
       hra?: number;
@@ -401,6 +408,10 @@ export class PayrollService {
       ifscCode: input.ifscCode?.trim().toUpperCase() || null,
       upiId: input.upiId?.trim() || null,
       panNumber: input.panNumber?.trim().toUpperCase() || null,
+      uanNumber: input.uanNumber?.replace(/\s+/g, "").trim() || null,
+      aadhaarNumber: input.aadhaarNumber?.replace(/\s+/g, "").trim() || null,
+      epfNumber: input.epfNumber?.trim().toUpperCase() || null,
+      esicNumber: input.esicNumber?.trim().toUpperCase() || null,
       paymentPreference: input.paymentPreference || "BANK_TRANSFER",
       ...components,
       grossMonthlySalary,
@@ -1147,6 +1158,15 @@ export class PayrollService {
           where: { payrollEntryId: entry.id },
           orderBy: { createdAt: "asc" },
         });
+        const leaveMap = await getEmployeeLeaveSummariesForPayrollPeriod({
+          employeeIds: [entry.employeeId],
+          year: entry.payrollPeriod.year,
+          month: entry.payrollPeriod.month,
+          defaultSlPerYear: policy.defaultSlPerYear,
+          defaultElPerYear: policy.defaultElPerYear,
+          defaultClPerYear: policy.defaultClPerYear,
+          prismaClient: tx,
+        });
         const newSnapshot = buildPayslipSnapshot({
           referenceNumber:
             entry.payslip?.referenceNumber ||
@@ -1158,6 +1178,7 @@ export class PayrollService {
           salaryStructure: entry.employee.salaryStructure,
           entry: updatedEntry,
           adjustments: refreshedAdjustments,
+          leaveSummary: leaveMap.get(entry.employeeId) || null,
         });
 
         await tx.payrollEntry.update({
@@ -1383,6 +1404,18 @@ export class PayrollService {
     this.assertReadyForApproval(period.entries);
     const policy = await this.getOrCreatePolicy();
     const now = new Date();
+    const activeEmployeeIds = period.entries
+      .filter((e: any) => !e.isVoided)
+      .map((e: any) => e.employeeId);
+    const leaveSummaryByEmp = await getEmployeeLeaveSummariesForPayrollPeriod({
+      employeeIds: activeEmployeeIds,
+      year: period.year,
+      month: period.month,
+      defaultSlPerYear: policy.defaultSlPerYear,
+      defaultElPerYear: policy.defaultElPerYear,
+      defaultClPerYear: policy.defaultClPerYear,
+      prismaClient: activeDb,
+    });
 
     await activeDb.$transaction(async (tx: any) => {
       for (const entry of period.entries) {
@@ -1397,6 +1430,7 @@ export class PayrollService {
           salaryStructure: entry.employee.salaryStructure,
           entry,
           adjustments: entry.adjustments,
+          leaveSummary: leaveSummaryByEmp.get(entry.employeeId) || null,
         });
 
         await tx.payrollEntry.update({
@@ -1720,6 +1754,15 @@ export class PayrollService {
     this.assertReadyForApproval([entry]);
     const policy = await this.getOrCreatePolicy();
     const now = new Date();
+    const leaveSummaryByEmp = await getEmployeeLeaveSummariesForPayrollPeriod({
+      employeeIds: [entry.employeeId],
+      year: entry.payrollPeriod.year,
+      month: entry.payrollPeriod.month,
+      defaultSlPerYear: policy.defaultSlPerYear,
+      defaultElPerYear: policy.defaultElPerYear,
+      defaultClPerYear: policy.defaultClPerYear,
+      prismaClient: activeDb,
+    });
     const refNumber = formatPayslipReferenceNumber(entry.payrollPeriod.monthKey, entry.employee.employeeId);
     const snapshot = buildPayslipSnapshot({
       referenceNumber: refNumber,
@@ -1730,6 +1773,7 @@ export class PayrollService {
       salaryStructure: entry.employee.salaryStructure,
       entry,
       adjustments: entry.adjustments,
+      leaveSummary: leaveSummaryByEmp.get(entry.employeeId) || null,
     });
 
     await activeDb.$transaction(async (tx: any) => {
@@ -1806,6 +1850,15 @@ export class PayrollService {
     }
 
     const policy = await this.getOrCreatePolicy();
+    const leaveSummaryByEmp = await getEmployeeLeaveSummariesForPayrollPeriod({
+      employeeIds: targetEntries.map((e: any) => e.employeeId),
+      year: period.year,
+      month: period.month,
+      defaultSlPerYear: policy.defaultSlPerYear,
+      defaultElPerYear: policy.defaultElPerYear,
+      defaultClPerYear: policy.defaultClPerYear,
+      prismaClient: activeDb,
+    });
     let createdCount = 0;
     let skippedExistingCount = 0;
     let failedCount = 0;
@@ -1861,6 +1914,7 @@ export class PayrollService {
               salaryStructure: entry.employee.salaryStructure,
               entry,
               adjustments: entry.adjustments,
+              leaveSummary: leaveSummaryByEmp.get(entry.employeeId) || null,
             });
 
           await tx.payslip.create({
@@ -1933,12 +1987,61 @@ export class PayrollService {
   }> {
     const payslip = await activeDb.payslip.findUnique({
       where: { id: payslipId },
-      include: { employee: true },
+      include: {
+        employee: { include: { salaryStructure: true } },
+        payrollPeriod: true,
+        payrollEntry: true,
+      },
     });
     if (!payslip) throw new Error("Payslip record not found.");
 
-    const snapshot = payslip.snapshotData as PayslipSnapshot;
-    const pdfBytes = await generatePayslipPdfBuffer(snapshot);
+    const rawSnapshot = payslip.snapshotData as PayslipSnapshot;
+    const salaryStructure = payslip.employee?.salaryStructure || null;
+    const policy = await this.getOrCreatePolicy().catch(() => null);
+
+    let leaveSummary = rawSnapshot.attendance?.leaveSummary;
+    if (!leaveSummary && payslip.payrollPeriod?.year && payslip.payrollPeriod?.month) {
+      const leaveMap = await getEmployeeLeaveSummariesForPayrollPeriod({
+        employeeIds: [payslip.employeeId],
+        year: payslip.payrollPeriod.year,
+        month: payslip.payrollPeriod.month,
+        defaultSlPerYear: policy?.defaultSlPerYear,
+        defaultElPerYear: policy?.defaultElPerYear,
+        defaultClPerYear: policy?.defaultClPerYear,
+        prismaClient: activeDb,
+      });
+      leaveSummary = leaveMap.get(payslip.employeeId);
+    }
+
+    const hydratedSnapshot: PayslipSnapshot = {
+      ...rawSnapshot,
+      company: {
+        name: rawSnapshot.company?.name || policy?.companyName || "SUNSHINE ELDERCARE",
+        legalName: rawSnapshot.company?.legalName || policy?.companyLegalName || "Sunshine Eldercare Private Limited",
+        address: rawSnapshot.company?.address || policy?.companyAddress || "",
+        contactEmail: rawSnapshot.company?.contactEmail || policy?.contactEmail || "info.sunshineeldercare@gmail.com",
+      },
+      employee: {
+        ...rawSnapshot.employee,
+        uanNumber: rawSnapshot.employee?.uanNumber ?? salaryStructure?.uanNumber ?? null,
+        maskedAadhaarNumber:
+          rawSnapshot.employee?.maskedAadhaarNumber ??
+          maskAadhaarNumber(salaryStructure?.aadhaarNumber),
+        epfNumber: rawSnapshot.employee?.epfNumber ?? salaryStructure?.epfNumber ?? null,
+        esicNumber: rawSnapshot.employee?.esicNumber ?? salaryStructure?.esicNumber ?? null,
+      },
+      attendance: {
+        ...rawSnapshot.attendance,
+        leaveSummary,
+      },
+      breakdown: rawSnapshot.breakdown ?? {
+        incentiveAmount: roundINR(toNumber(payslip.payrollEntry?.incentiveAmount)),
+        advanceBonusAmount: roundINR(toNumber(payslip.payrollEntry?.bonusAmount)),
+        advanceSalaryAmount: roundINR(toNumber(payslip.payrollEntry?.advanceDeduction)),
+      },
+    };
+
+    const pdfBytes = await generatePayslipPdfBuffer(hydratedSnapshot);
     const safeCode = payslip.employee.employeeId.replace(/[^A-Za-z0-9_-]/g, "_");
     const filename = `Payslip-${safeCode}-${payslip.monthKey}.pdf`;
 

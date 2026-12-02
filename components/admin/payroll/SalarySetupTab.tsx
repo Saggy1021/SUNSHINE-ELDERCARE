@@ -99,6 +99,10 @@ export function SalarySetupTab({
   const [ifscCode, setIfscCode] = useState("");
   const [upiId, setUpiId] = useState("");
   const [panNumber, setPanNumber] = useState("");
+  const [uanNumber, setUanNumber] = useState("");
+  const [aadhaarNumber, setAadhaarNumber] = useState("");
+  const [epfNumber, setEpfNumber] = useState("");
+  const [esicNumber, setEsicNumber] = useState("");
 
   const [basicSalary, setBasicSalary] = useState("0");
   const [hra, setHra] = useState("0");
@@ -145,6 +149,10 @@ export function SalarySetupTab({
     setIfscCode(s?.ifscCode || "");
     setUpiId(s?.upiId || "");
     setPanNumber(s?.panNumber || "");
+    setUanNumber(s?.uanNumber || "");
+    setAadhaarNumber(s?.aadhaarNumber || "");
+    setEpfNumber(s?.epfNumber || "");
+    setEsicNumber(s?.esicNumber || "");
 
     setBasicSalary(String(s?.basicSalary ?? "15000"));
     setHra(String(s?.hra ?? "0"));
@@ -264,6 +272,10 @@ export function SalarySetupTab({
         ifscCode,
         upiId,
         panNumber,
+        uanNumber,
+        aadhaarNumber,
+        epfNumber,
+        esicNumber,
         basicSalary: Number(basicSalary) || 0,
         hra: Number(hra) || 0,
         conveyanceAllowance: Number(conveyanceAllowance) || 0,
@@ -928,6 +940,45 @@ export function SalarySetupTab({
                         placeholder="PAN"
                         value={panNumber}
                         onChange={(e) => setPanNumber(e.target.value)}
+                        className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs uppercase"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">UAN Number</label>
+                    <input
+                      type="text"
+                      placeholder="12-digit UAN"
+                      value={uanNumber}
+                      onChange={(e) => setUanNumber(e.target.value)}
+                      className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">Aadhaar Number (Masked on Payslips)</label>
+                    <input
+                      type="text"
+                      placeholder="12-digit Aadhaar"
+                      value={aadhaarNumber}
+                      onChange={(e) => setAadhaarNumber(e.target.value)}
+                      className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">EPF / ESIC Number</label>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        type="text"
+                        placeholder="EPF No."
+                        value={epfNumber}
+                        onChange={(e) => setEpfNumber(e.target.value)}
+                        className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs uppercase"
+                      />
+                      <input
+                        type="text"
+                        placeholder="ESIC No."
+                        value={esicNumber}
+                        onChange={(e) => setEsicNumber(e.target.value)}
                         className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs uppercase"
                       />
                     </div>

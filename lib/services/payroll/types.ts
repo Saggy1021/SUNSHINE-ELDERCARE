@@ -141,6 +141,10 @@ export interface PayslipSnapshot {
     email: string | null;
     contactNumber: string | null;
     panNumber: string | null;
+    uanNumber?: string | null;
+    maskedAadhaarNumber?: string | null;
+    epfNumber?: string | null;
+    esicNumber?: string | null;
     paymentPreference: string;
     bankName: string | null;
     maskedAccountNumber: string | null;
@@ -157,9 +161,22 @@ export interface PayslipSnapshot {
     reviewedUnapprovedDeductDays: number;
     totalPayableDays: number;
     totalDutyHoursLabel: string;
+    leaveSummary?: {
+      sickLeaveUsed: number | null;
+      earnedLeaveUsed: number | null;
+      casualLeaveUsed: number | null;
+      balanceSl: number | null;
+      balanceEl: number | null;
+      balanceCl: number | null;
+    };
   };
   earnings: Array<{ label: string; amount: number }>;
   deductions: Array<{ label: string; amount: number }>;
+  breakdown?: {
+    incentiveAmount: number;
+    advanceBonusAmount: number;
+    advanceSalaryAmount: number;
+  };
   totals: {
     fixedMonthlySalary: number;
     grossSalary: number;

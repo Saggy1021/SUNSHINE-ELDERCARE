@@ -6,6 +6,7 @@ import {
   amountToIndianWords,
   calculateMonthlyPayroll,
   computeFixedMonthlyGross,
+  maskAadhaarNumber,
   maskBankAccount,
 } from "../../lib/services/payroll/calculator";
 import {
@@ -722,13 +723,70 @@ async function runPayrollTests() {
   assert.strictEqual(afterVoidRegen.voidedEntries.length, 1);
   console.log("PASS: 7. Bulk/individual email isolation, UTR+Cheque payments, & authorised void+regeneration");
 
-  // 8. PDF Generation + WinAnsi + 4-Section Navigation Verification
+  // 8. PDF Generation + Traditional Tabular Reference Layout + WinAnsi + 4-Section Navigation Verification
   const emp1Payslip = store.payslip.find((ps) => ps.employeeId === "emp_1" && !ps.isVoided);
   const { pdfBytes } = await PayrollService.generatePayslipPdfBytes(emp1Payslip.id);
   const parsedPdf = await PDFDocument.load(pdfBytes);
   assert.strictEqual(parsedPdf.getPageCount(), 1);
+  const pdfSize = parsedPdf.getPage(0).getSize();
+  assert.ok(Math.abs(pdfSize.width - 595.28) < 1 && Math.abs(pdfSize.height - 841.89) < 1, "Payslip must use A4 Portrait");
   assert.strictEqual(maskBankAccount("50100123456789"), "XXXXXXXXXX6789");
+  assert.strictEqual(maskAadhaarNumber("7012 7685 5678"), "XXXXXXXX5678");
   assert.strictEqual(amountToIndianWords(25000), "Rupees Twenty Five Thousand Only");
+
+  const payslipPdfSrc = fs.readFileSync(
+    path.join(process.cwd(), "lib/services/payroll/payslip-pdf.ts"),
+    "utf-8"
+  );
+  for (const requiredMarker of [
+    "logo-new.png",
+    "Payslip for the month of",
+    "Employee Code",
+    "Employee Name",
+    "Department",
+    "Designation",
+    "Date of Joining",
+    "UAN Number",
+    "Bank Name",
+    "Bank Account Number",
+    "PAN Number",
+    "Aadhaar Number",
+    "EPF Number",
+    "ESIC Number",
+    "Month Days",
+    "Paid Days",
+    "Present Days",
+    "Holiday",
+    "Off Day",
+    "LWP/Absent",
+    "Sick Leave",
+    "Earn Leave",
+    "Casual Leave",
+    "Balance SL",
+    "Balance EL",
+    "Balance CL",
+    "Total Earnings :",
+    "Total Deductions :",
+    "Net Pay :",
+    "Advance Bonus",
+    "Advance Salary",
+    "*** System generated, signature is not required ***",
+    "N.B.: The above leave balance is not applicable for staff under probationary period.",
+    "You are required to report discrepancies or errors within 7 days, failing which the contents of this mail are deemed correct.",
+    "In case of clarifications, please contact Sunshine Eldercare office.",
+  ]) {
+    assert.ok(payslipPdfSrc.includes(requiredMarker), `Missing payslip reference section/marker: ${requiredMarker}`);
+  }
+  assert.ok(!payslipPdfSrc.includes("SALARY SLIP"), "Old colourful SALARY SLIP banner must be replaced");
+
+  const payrollServiceSrc = fs.readFileSync(
+    path.join(process.cwd(), "lib/services/payroll/payroll-service.ts"),
+    "utf-8"
+  );
+  assert.ok(
+    payrollServiceSrc.includes("await this.generatePayslipPdfBytes(payslip.id)"),
+    "Email delivery must reuse the exact same generatePayslipPdfBytes template"
+  );
 
   const payrollClientSrc = fs.readFileSync(
     path.join(process.cwd(), "components/admin/payroll/PayrollClient.tsx"),

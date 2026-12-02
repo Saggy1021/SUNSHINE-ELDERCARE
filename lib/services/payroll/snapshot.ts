@@ -1,12 +1,14 @@
 import {
   amountToIndianWords,
   formatINRCurrency,
+  maskAadhaarNumber,
   maskBankAccount,
   roundINR,
   toNumber,
 } from "./calculator";
 import { PayslipSnapshot } from "./types";
 import { parseCalendarDateToUTC } from "../../utils/calendar-date";
+import type { PayslipLeaveSummary } from "./attendance-integration";
 
 function formatDurationMinutesLabel(totalMinutes: number): string {
   const safe = Math.max(0, Math.round(totalMinutes || 0));
@@ -48,6 +50,10 @@ export function buildPayslipSnapshot(params: {
   salaryStructure: {
     department?: string | null;
     panNumber?: string | null;
+    uanNumber?: string | null;
+    aadhaarNumber?: string | null;
+    epfNumber?: string | null;
+    esicNumber?: string | null;
     paymentPreference?: string | null;
     bankName?: string | null;
     accountNumber?: string | null;
@@ -60,6 +66,7 @@ export function buildPayslipSnapshot(params: {
     title: string;
     amount: unknown;
   }>;
+  leaveSummary?: PayslipLeaveSummary | null;
 }): PayslipSnapshot {
   const { entry, employee, salaryStructure, period, policy } = params;
 
@@ -71,24 +78,32 @@ export function buildPayslipSnapshot(params: {
     }
   };
 
-  pushEarning("Basic Salary", entry.basicSalary, true);
-  pushEarning("House Rent Allowance (HRA)", entry.hra);
-  pushEarning("Conveyance Allowance", entry.conveyanceAllowance);
-  pushEarning("Medical Allowance", entry.medicalAllowance);
+  pushEarning("Basic Pay and DA", entry.basicSalary, true);
+  pushEarning("HRA", entry.hra);
   pushEarning("Special Allowance", entry.specialAllowance);
-  pushEarning("Other Fixed Allowance", entry.otherAllowance);
+  pushEarning("Conveyance/Mobile Allowance", entry.conveyanceAllowance);
+  pushEarning("Medical Allowance", entry.medicalAllowance);
+  pushEarning("Other Allowances", entry.otherAllowance);
 
   // Itemize variable adjustments clearly if provided, else use aggregate columns
   const variableAdjustments = (params.adjustments || []).filter((a) => a.type === "EARNING");
+  let incentiveFromAdjustments = 0;
+  let bonusFromAdjustments = 0;
   if (variableAdjustments.length > 0) {
     for (const adj of variableAdjustments) {
-      pushEarning(`${adj.title} (${adj.category.replace(/_/g, " ")})`, adj.amount);
+      const adjAmt = roundINR(toNumber(adj.amount));
+      if (adj.category === "INCENTIVE") incentiveFromAdjustments = roundINR(incentiveFromAdjustments + adjAmt);
+      if (adj.category === "BONUS") bonusFromAdjustments = roundINR(bonusFromAdjustments + adjAmt);
+      pushEarning(
+        adj.category === "INCENTIVE" ? `Incentive - ${adj.title}` : `${adj.title} (${adj.category.replace(/_/g, " ")})`,
+        adj.amount
+      );
     }
   } else {
+    pushEarning("Incentive", entry.incentiveAmount);
     pushEarning("Overtime", entry.overtimeAmount);
     pushEarning("Extra Duty Allowance", entry.extraDutyAmount);
     pushEarning("Bonus", entry.bonusAmount);
-    pushEarning("Performance Incentive", entry.incentiveAmount);
     pushEarning("Arrears", entry.arrearsAmount);
     pushEarning("Reimbursements", entry.reimbursementAmount);
     pushEarning("Other Earnings", entry.otherEarningsAmount);
@@ -109,14 +124,17 @@ export function buildPayslipSnapshot(params: {
       entry.lwpDeduction
     );
   }
-  pushDeduction("Provident Fund (PF)", entry.pfDeduction);
-  pushDeduction("Employee State Insurance (ESI)", entry.esiDeduction);
-  pushDeduction("Professional Tax (PT)", entry.ptDeduction);
-  pushDeduction("Tax Deducted at Source (TDS)", entry.tdsDeduction);
+  pushDeduction("Provident Fund", entry.pfDeduction);
+  pushDeduction("Professional Tax", entry.ptDeduction);
+  pushDeduction("ESI", entry.esiDeduction);
+  pushDeduction("TDS", entry.tdsDeduction);
 
   const dedAdjustments = (params.adjustments || []).filter((a) => a.type === "DEDUCTION");
+  let advanceFromAdjustments = 0;
   if (dedAdjustments.length > 0) {
     for (const adj of dedAdjustments) {
+      const adjAmt = roundINR(toNumber(adj.amount));
+      if (adj.category === "ADVANCE_RECOVERY") advanceFromAdjustments = roundINR(advanceFromAdjustments + adjAmt);
       pushDeduction(`${adj.title} (${adj.category.replace(/_/g, " ")})`, adj.amount);
     }
   } else {
@@ -125,6 +143,16 @@ export function buildPayslipSnapshot(params: {
     pushDeduction("Penalty Deduction", entry.penaltyDeduction);
     pushDeduction("Other Deductions", entry.otherDeduction);
   }
+
+  const incentiveAmount = roundINR(
+    toNumber(entry.incentiveAmount) > 0 ? toNumber(entry.incentiveAmount) : incentiveFromAdjustments
+  );
+  const advanceBonusAmount = roundINR(
+    toNumber(entry.bonusAmount) > 0 ? toNumber(entry.bonusAmount) : bonusFromAdjustments
+  );
+  const advanceSalaryAmount = roundINR(
+    toNumber(entry.advanceDeduction) > 0 ? toNumber(entry.advanceDeduction) : advanceFromAdjustments
+  );
 
   const fixedMonthlySalary = roundINR(
     toNumber(entry.basicSalary) +
@@ -167,6 +195,10 @@ export function buildPayslipSnapshot(params: {
       email: employee.email || null,
       contactNumber: employee.contactNumber || null,
       panNumber: salaryStructure?.panNumber || null,
+      uanNumber: salaryStructure?.uanNumber || null,
+      maskedAadhaarNumber: maskAadhaarNumber(salaryStructure?.aadhaarNumber),
+      epfNumber: salaryStructure?.epfNumber || null,
+      esicNumber: salaryStructure?.esicNumber || null,
       paymentPreference: salaryStructure?.paymentPreference || "BANK_TRANSFER",
       bankName: salaryStructure?.bankName || null,
       maskedAccountNumber: maskBankAccount(salaryStructure?.accountNumber),
@@ -183,9 +215,15 @@ export function buildPayslipSnapshot(params: {
       reviewedUnapprovedDeductDays: entry.reviewedUnapprovedDeductDays,
       totalPayableDays: entry.totalPayableDays,
       totalDutyHoursLabel: formatDurationMinutesLabel(entry.totalDutyMinutes),
+      leaveSummary: params.leaveSummary || undefined,
     },
     earnings,
     deductions,
+    breakdown: {
+      incentiveAmount,
+      advanceBonusAmount,
+      advanceSalaryAmount,
+    },
     totals: {
       fixedMonthlySalary,
       grossSalary,
