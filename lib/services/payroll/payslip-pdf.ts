@@ -3,6 +3,7 @@ import path from "path";
 import { PDFDocument, PDFFont, PDFPage, rgb, StandardFonts } from "pdf-lib";
 import { PayslipSnapshot } from "./types";
 import { formatINRCurrency } from "./calculator";
+import { formatCalendarDate } from "../../utils/calendar-date";
 
 /**
  * Replaces characters unsupported by StandardFonts WinAnsi encoding (e.g. ₹ or em-dashes)
@@ -61,15 +62,7 @@ function drawRightAlignedText(
 }
 
 function formatDisplayDate(iso: string | null | undefined): string {
-  if (!iso) return "-";
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return "-";
-  return new Intl.DateTimeFormat("en-IN", {
-    timeZone: "Asia/Kolkata",
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  }).format(d);
+  return formatCalendarDate(iso, "short");
 }
 
 function tryLoadBrandLogoBytes(): Buffer | null {

@@ -7,6 +7,7 @@ import { EmployeeIdentityService } from "@/lib/services/employee-identity"
 import { employeeSchema, EmployeeInput } from "@/lib/validations/employee"
 import { revalidatePath } from "next/cache"
 import { RateLimitService } from "@/lib/services/rate-limit"
+import { parseCalendarDateToUTC } from "@/lib/utils/calendar-date"
 
 async function requirePermission(permission: string): Promise<{ userId: string; email: string }> {
   const session = await auth()
@@ -72,8 +73,8 @@ export async function createEmployeeCore(
 
   let parsedJoiningDate: Date | null = null;
   if (joiningDate && joiningDate.trim()) {
-    const jd = new Date(`${joiningDate.trim()}T00:00:00.000+05:30`);
-    if (isNaN(jd.getTime())) {
+    const jd = parseCalendarDateToUTC(joiningDate);
+    if (!jd) {
       return { success: false, error: "Invalid Joining Date format." };
     }
     parsedJoiningDate = jd;
@@ -265,8 +266,8 @@ export async function updateEmployee(id: string, data: Partial<EmployeeInput>): 
       if (!jdStr) {
         parsedJoiningDate = null;
       } else {
-        const jd = new Date(`${jdStr}T00:00:00.000+05:30`);
-        if (isNaN(jd.getTime())) {
+        const jd = parseCalendarDateToUTC(jdStr);
+        if (!jd) {
           return { success: false, error: "Invalid Joining Date format." };
         }
         parsedJoiningDate = jd;

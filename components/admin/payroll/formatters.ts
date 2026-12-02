@@ -1,3 +1,5 @@
+import { formatCalendarDate } from "@/lib/utils/calendar-date";
+
 export function formatINR(amount: number | string | null | undefined): string {
   const num = typeof amount === "number" ? amount : Number(amount || 0);
   const safe = Number.isFinite(num) ? num : 0;
@@ -8,15 +10,7 @@ export function formatINR(amount: number | string | null | undefined): string {
 }
 
 export function formatShortDate(input: string | Date | null | undefined): string {
-  if (!input) return "-";
-  const d = new Date(input);
-  if (isNaN(d.getTime())) return "-";
-  return new Intl.DateTimeFormat("en-IN", {
-    timeZone: "Asia/Kolkata",
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  }).format(d);
+  return formatCalendarDate(input, "short");
 }
 
 export function getPeriodStatusBadge(status: string): { label: string; className: string } {

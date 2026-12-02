@@ -22,6 +22,7 @@ import {
   deleteEmployee
 } from "@/app/actions/employee";
 import { useRouter } from "next/navigation";
+import { formatCalendarDate, toCalendarDateInputValue } from "@/lib/utils/calendar-date";
 
 interface EmployeesClientProps {
   initialUsers?: any[];
@@ -43,18 +44,7 @@ interface EmployeesClientProps {
 }
 
 function formatDate(dateInput: any): string {
-  if (!dateInput) return "-";
-  try {
-    const d = new Date(dateInput);
-    if (isNaN(d.getTime())) return "-";
-    const day = String(d.getUTCDate()).padStart(2, "0");
-    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    const month = months[d.getUTCMonth()];
-    const year = d.getUTCFullYear();
-    return `${day} ${month} ${year}`;
-  } catch {
-    return "-";
-  }
+  return formatCalendarDate(dateInput, "short");
 }
 
 export function EmployeesClient({
@@ -1322,11 +1312,7 @@ export function EmployeesClient({
                   <input
                     type="date"
                     name="dateOfBirth"
-                    defaultValue={
-                      editingEmployee.dateOfBirth
-                        ? new Date(editingEmployee.dateOfBirth).toISOString().split("T")[0]
-                        : ""
-                    }
+                    defaultValue={toCalendarDateInputValue(editingEmployee.dateOfBirth)}
                     required={Boolean(editingEmployee.dateOfBirth)}
                     max={new Date().toISOString().split("T")[0]}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-[#1A365D] outline-none"
@@ -1357,11 +1343,7 @@ export function EmployeesClient({
                 <input
                   type="date"
                   name="joiningDate"
-                  defaultValue={
-                    editingEmployee.joiningDate
-                      ? new Date(editingEmployee.joiningDate).toISOString().split("T")[0]
-                      : ""
-                  }
+                  defaultValue={toCalendarDateInputValue(editingEmployee.joiningDate)}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-[#1A365D] outline-none"
                 />
               </div>

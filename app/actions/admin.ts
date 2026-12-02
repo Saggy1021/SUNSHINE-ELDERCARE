@@ -72,7 +72,7 @@ export async function getAdminDashboardMetricsCore(database: any = db, now: Date
             LEFT JOIN "MemberProfile" mp ON mp."userId" = u.id
             LEFT JOIN "Subscription" s ON s."userId" = u.id
             WHERE u.email NOT IN (${Prisma.join(excluded)})
-              AND u.status != 'ARCHIVED'
+              AND u.status NOT IN ('ARCHIVED', 'DELETED')
               AND u.role != 'ADMIN'
               AND NOT EXISTS (
                 SELECT 1 FROM "UserRole" ur JOIN "Role" r ON ur."roleId" = r.id WHERE ur."userId" = u.id AND r.name IN ('Owner', 'Admin')
@@ -86,7 +86,7 @@ export async function getAdminDashboardMetricsCore(database: any = db, now: Date
             JOIN "Subscription" s ON s."userId" = u.id
             WHERE u.email NOT IN (${Prisma.join(excluded)})
               AND u.email NOT LIKE '%@example.com'
-              AND u.status != 'ARCHIVED'
+              AND u.status NOT IN ('ARCHIVED', 'DELETED')
               AND u.role != 'ADMIN'
               AND NOT EXISTS (
                 SELECT 1 FROM "UserRole" ur JOIN "Role" r ON ur."roleId" = r.id WHERE ur."userId" = u.id AND r.name IN ('Owner', 'Admin')
@@ -169,7 +169,7 @@ export async function getAdminDashboardMetricsCore(database: any = db, now: Date
       database.user.count({
         where: {
           email: { notIn: DASHBOARD_EXCLUDED_EMAILS },
-          status: { not: "ARCHIVED" },
+          status: { notIn: ["ARCHIVED", "DELETED"] },
           role: { not: "ADMIN" },
           userRoles: { none: { role: { name: { in: ["Owner", "Admin"] } } } },
           OR: [
@@ -189,7 +189,7 @@ export async function getAdminDashboardMetricsCore(database: any = db, now: Date
             notIn: DASHBOARD_EXCLUDED_EMAILS,
             not: { endsWith: "@example.com" },
           },
-          status: { not: "ARCHIVED" },
+          status: { notIn: ["ARCHIVED", "DELETED"] },
           role: { not: "ADMIN" },
           userRoles: { none: { role: { name: { in: ["Owner", "Admin"] } } } },
           memberProfile: { isNot: null },
@@ -259,7 +259,7 @@ export async function getAdminDashboardMetricsCore(database: any = db, now: Date
     database.user.count({
       where: {
         email: { notIn: DASHBOARD_EXCLUDED_EMAILS },
-        status: { not: "ARCHIVED" },
+        status: { notIn: ["ARCHIVED", "DELETED"] },
         role: { not: "ADMIN" },
         userRoles: { none: { role: { name: { in: ["Owner", "Admin"] } } } },
         OR: [
@@ -275,7 +275,7 @@ export async function getAdminDashboardMetricsCore(database: any = db, now: Date
           notIn: DASHBOARD_EXCLUDED_EMAILS,
           not: { endsWith: "@example.com" },
         },
-        status: { not: "ARCHIVED" },
+        status: { notIn: ["ARCHIVED", "DELETED"] },
         role: { not: "ADMIN" },
         userRoles: { none: { role: { name: { in: ["Owner", "Admin"] } } } },
         memberProfile: { isNot: null },
@@ -475,7 +475,7 @@ export async function getMembersCore(
     email: {
       notIn: EXCLUDED_MEMBER_EMAILS,
     },
-    status: onlyArchived ? "ARCHIVED" : { not: "ARCHIVED" },
+    status: onlyArchived ? "ARCHIVED" : { notIn: ["ARCHIVED", "DELETED"] },
   };
 
   let where: any = baseWhere;
@@ -528,7 +528,7 @@ export async function getMembersCore(
       const offset = (page - 1) * limit;
       const statusCondition = onlyArchived
         ? Prisma.sql`AND u.status = 'ARCHIVED'`
-        : Prisma.sql`AND u.status != 'ARCHIVED'`;
+        : Prisma.sql`AND u.status NOT IN ('ARCHIVED', 'DELETED')`;
 
       const excludedFromSerialEmails = Array.from(
         new Set([
@@ -607,7 +607,7 @@ export async function getMembersCore(
             LEFT JOIN "MemberProfile" mp ON mp."userId" = u.id
             WHERE LOWER(COALESCE(u.email, '')) NOT IN (${Prisma.join(excludedFromSerialEmails)})
               AND LOWER(TRIM(COALESCE(u.name, ''))) NOT IN (${Prisma.join(pinnedNamesLower)})
-              AND u.status != 'ARCHIVED'
+              AND u.status NOT IN ('ARCHIVED', 'DELETED')
               AND (u.role = 'MEMBER' OR mp."memberId" IS NOT NULL OR EXISTS (SELECT 1 FROM "Subscription" s WHERE s."userId" = u.id))
           )
           SELECT 
@@ -863,7 +863,7 @@ export async function getMembersCore(
     database.user.findMany({
       where: {
         email: { notIn: [...EXCLUDED_MEMBER_EMAILS, ...PINNED_BOTTOM_MEMBER_EMAILS] },
-        status: { not: "ARCHIVED" },
+        status: { notIn: ["ARCHIVED", "DELETED"] },
         OR: [
           { role: "MEMBER" },
           { memberProfile: { memberId: { not: null } } },

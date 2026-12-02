@@ -22,6 +22,7 @@ export async function GET(req: Request) {
       const members = await db.user.findMany({
         where: { 
           role: 'MEMBER',
+          status: { notIn: ['ARCHIVED', 'DELETED'] },
           ...(q ? {
             OR: [
               { name: { contains: q, mode: 'insensitive' } },

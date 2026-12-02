@@ -6,6 +6,7 @@ import {
   toNumber,
 } from "./calculator";
 import { PayslipSnapshot } from "./types";
+import { parseCalendarDateToUTC } from "../../utils/calendar-date";
 
 function formatDurationMinutesLabel(totalMinutes: number): string {
   const safe = Math.max(0, Math.round(totalMinutes || 0));
@@ -139,7 +140,8 @@ export function buildPayslipSnapshot(params: {
 
   // Single source of truth: retrieve Date of Joining exclusively from Employee Management
   const doj = employee.joiningDate
-    ? new Date(employee.joiningDate).toISOString()
+    ? (parseCalendarDateToUTC(employee.joiningDate)?.toISOString() ||
+        new Date(employee.joiningDate).toISOString())
     : null;
 
   return {

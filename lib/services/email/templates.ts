@@ -538,26 +538,39 @@ export function memberDeletionOtpEmail(data: {
   memberId: string
   otp: string
   reason: string
+  hasFinancialDependencies?: boolean
+  dependencies?: string[]
 }): { subject: string; html: string; text: string } {
-  const subject = `CRITICAL: Verification Code for Permanent Member Deletion (${data.memberId})`
+  const isRetainedMode = Boolean(data.hasFinancialDependencies && data.dependencies && data.dependencies.length > 0);
+  const subject = `CRITICAL: Verification Code for Member Deletion (${data.memberId})`
+  const retentionNoticeHtml = isRetainedMode
+    ? `<div style="background-color:#fffbeb;border:1px solid #fde68a;padding:12px 16px;border-radius:10px;margin:16px 0;">
+        <p style="margin:0 0 4px 0;color:#92400e;font-weight:700;font-size:12px;">CONTROLLED ANONYMISATION &amp; STATUTORY RETENTION MODE</p>
+        <p style="margin:0;color:#78350f;font-size:12px;">This member has protected records (${data.dependencies!.join(', ')}). Invoices, payments, receipts, compliance documents, and audit history will be legally preserved while personal profile details and operational access are removed/anonymised.</p>
+      </div>`
+    : '';
   const html = baseLayout(`
     ${heading('Member Deletion Authorization')}
     ${paragraph(`Dear ${data.adminName},`)}
-    ${paragraph('A request has been initiated to permanently delete a member record from Sunshine Eldercare:')}
+    ${paragraph('A request has been initiated to permanently remove a member account from Sunshine Eldercare:')}
     <div style="background-color:#fff1f2;border:1px solid #fecdd3;padding:16px;border-radius:12px;margin:20px 0;">
       <p style="margin:0 0 8px 0;color:#9f1239;font-weight:700;font-size:14px;letter-spacing:0.5px;">⚠️ PERMANENT DELETION WARNING</p>
       <p style="margin:0 0 6px 0;color:#881337;font-size:13px;"><strong>Member Name:</strong> ${data.memberName}</p>
       <p style="margin:0 0 6px 0;color:#881337;font-size:13px;"><strong>Member ID:</strong> ${data.memberId}</p>
       <p style="margin:0;color:#881337;font-size:13px;"><strong>Reason:</strong> ${data.reason}</p>
     </div>
+    ${retentionNoticeHtml}
     ${paragraph('Enter the 6-digit one-time verification code below to authorize this deletion request:')}
     <div style="margin:24px 0;text-align:center;">
       <span style="display:inline-block;padding:16px 32px;background-color:#f8fafc;color:#091329;font-size:32px;font-weight:700;letter-spacing:8px;border:1px solid #e2e8f0;border-radius:12px;">${data.otp}</span>
     </div>
-    ${securityNotice('This code expires in 5 minutes and is single-use. Final execution strictly requires separate Primary Owner approval. Do not share this OTP.')}
+    ${securityNotice('This code expires in 5 minutes and is single-use. Final confirmation is still required after verifying this code. Do not share this OTP.')}
     ${paragraph('If you did not initiate this deletion request, please alert the Primary Owner immediately.')}
   `)
-  const text = `CRITICAL: Member Deletion Verification Code\n\nMember: ${data.memberName} (${data.memberId})\nReason: ${data.reason}\n\nYour 6-digit OTP is: ${data.otp}\n\nExpires in 5 minutes. Single-use only.`
+  const retentionText = isRetainedMode
+    ? `\nControlled Retention Mode: Statutory financial/operational records (${data.dependencies!.join(', ')}) will be preserved while personal details & access are anonymised.\n`
+    : '';
+  const text = `CRITICAL: Member Deletion Verification Code\n\nMember: ${data.memberName} (${data.memberId})\nReason: ${data.reason}\n${retentionText}\nYour 6-digit OTP is: ${data.otp}\n\nExpires in 5 minutes. Single-use only.`
   return { subject, html, text }
 }
 

@@ -24,6 +24,7 @@ import {
   upsertPayrollHolidayAction,
 } from "@/app/actions/payroll";
 import { formatINR, formatShortDate } from "./formatters";
+import { parseCalendarDateToUTC } from "@/lib/utils/calendar-date";
 
 interface SalarySetupTabProps {
   employees: any[];
@@ -205,7 +206,8 @@ export function SalarySetupTab({
       }
       const persistedJoiningISO =
         res.employee?.joiningDate ||
-        new Date(`${joiningDateFixValue.trim()}T00:00:00.000+05:30`).toISOString();
+        parseCalendarDateToUTC(joiningDateFixValue.trim())?.toISOString() ||
+        null;
       setEditingEmployee((prev: any) =>
         prev ? { ...prev, joiningDate: persistedJoiningISO } : prev
       );

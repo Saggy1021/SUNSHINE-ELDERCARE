@@ -91,7 +91,10 @@ export interface DeletionEligibilityResult {
   hasFinancialDependencies?: boolean;
   hasPendingSubscriptionsOnly?: boolean;
   pendingSubscriptionCount?: number;
+  deletionMode?: "HARD_DELETE" | "ANONYMISE_AND_RETAIN";
   dependencies?: string[];
+  retainedRecords?: string[];
+  erasedOrAnonymised?: string[];
   reason?: string;
   eligibleNotice?: string;
   recommendedAction?: "ARCHIVE" | "NONE";
@@ -102,6 +105,7 @@ export interface RequestMemberDeletionOtpResult {
   success: boolean;
   message?: string;
   targetMemberId?: string | null;
+  deletionMode?: "HARD_DELETE" | "ANONYMISE_AND_RETAIN";
   error?: string;
   hasFinancialDependencies?: boolean;
   dependencies?: string[];
@@ -121,6 +125,7 @@ export interface VerifyMemberDeletionOtpResult {
 
 export interface OwnerApproveAndExecuteResult {
   success: boolean;
+  deletionMode?: "HARD_DELETE" | "ANONYMISE_AND_RETAIN";
   message?: string;
   error?: string;
   hasFinancialDependencies?: boolean;
@@ -129,19 +134,13 @@ export interface OwnerApproveAndExecuteResult {
 }
 
 /**
- * Inspects all foreign key and legal dependencies for a member.
- * Permanent deletion must NEVER silently cascade-delete financial records.
- * Rules:
- * - No subscription records and no protected dependencies -> Allow deletion
- * - Only PENDING subscriptions with no associated financial or legal records -> Allow deletion
- * - ACTIVE subscription -> Block deletion
- * - EXPIRED subscription -> Block deletion
- * - CANCELLED or historical subscription -> Block deletion
- * - Any invoice record, including unpaid or draft invoices -> Block deletion
- * - Any payment or payment verification record -> Block deletion
- * - Any receipt -> Block deletion
- * - Any legally or statutorily required document or record -> Block deletion
- * - Unknown or unexpected subscription status -> Block deletion safely
+ * Inspects all foreign key, operational, and statutory records for a member.
+ * - System/Owner/Admin accounts remain strictly non-deletable.
+ * - ALL regular members (whether clean or having invoices, payments, receipts, care cases,
+ *   subscriptions, or compliance documents) may proceed via OTP-authorised deletion:
+ *   * Clean / pending-only members -> hard deleted cleanly
+ *   * Members with statutory/financial/care records -> personal data & operational access removed/anonymised
+ *     while mandatory financial, payment, receipt, document, and audit records are legally retained.
  */
 export async function checkMemberDeletionEligibilityCore(
   memberUserId: string,
@@ -154,6 +153,9 @@ export async function checkMemberDeletionEligibilityCore(
       invoices: { select: { id: true, invoiceNumber: true, status: true, total: true } },
       payments: { select: { id: true, amount: true, status: true } },
       receipts: { select: { id: true, receiptNumber: true } },
+      elders: { select: { id: true, cases: { select: { id: true } } } },
+      customPlansReceived: { select: { id: true } },
+      emergencyIncidents: { select: { id: true } },
       subscriptions: {
         select: {
           id: true,
@@ -173,6 +175,10 @@ export async function checkMemberDeletionEligibilityCore(
     return { eligible: false, reason: "Member record not found in system." };
   }
 
+  if (member.status === "DELETED") {
+    return { eligible: false, reason: "This member account has already been permanently deleted / anonymised." };
+  }
+
   // Prevent deleting Primary Owner or system administrators
   if (
     DASHBOARD_EXCLUDED_EMAILS.includes(member.email) ||
@@ -186,51 +192,63 @@ export async function checkMemberDeletionEligibilityCore(
   }
 
   const dependencies: string[] = [];
+  const retainedRecords: string[] = [];
 
-  // 1. Invoices: Any invoice record (including unpaid, draft, cancelled, or paid) blocks deletion
   if (member.invoices?.length > 0) {
     const statuses = Array.from(new Set(member.invoices.map((inv: any) => inv.status || 'RECORDED'))).join(', ');
     dependencies.push(`${member.invoices.length} invoice(s) [${statuses}]`);
+    retainedRecords.push(`${member.invoices.length} tax/commercial invoice(s)`);
   }
 
-  // 2. Payments: Any payment or payment verification record blocks deletion
   if (member.payments?.length > 0) {
     const statuses = Array.from(new Set(member.payments.map((p: any) => p.status || 'RECORDED'))).join(', ');
     dependencies.push(`${member.payments.length} payment record(s) [${statuses}]`);
+    retainedRecords.push(`${member.payments.length} payment verification ledger record(s)`);
   }
 
-  // 3. Receipts: Any statutory receipt blocks deletion
   if (member.receipts?.length > 0) {
     dependencies.push(`${member.receipts.length} statutory receipt(s)`);
+    retainedRecords.push(`${member.receipts.length} statutory receipt(s)`);
   }
 
-  // 4. Documents & Legal Records: Any legally or statutorily required document blocks deletion
   if (member.ownedDocuments?.length > 0) {
     dependencies.push(`${member.ownedDocuments.length} legal/compliance document(s)`);
+    retainedRecords.push(`${member.ownedDocuments.length} compliance/identity document(s)`);
   }
 
-  // 5. Subscriptions:
-  // - No subscriptions: Permitted
-  // - Only PENDING subscriptions with no associated financial or legal records: Permitted
-  // - ACTIVE subscription: Block
-  // - EXPIRED subscription: Block
-  // - CANCELLED or historical subscription: Block
-  // - Unknown / unexpected subscription status: Block safely
-  // - Subscriptions with operational care cases or documents: Block
+  if (member.customPlansReceived?.length > 0) {
+    dependencies.push(`${member.customPlansReceived.length} custom plan agreement(s)`);
+    retainedRecords.push(`${member.customPlansReceived.length} custom plan agreement(s)`);
+  }
+
+  if (member.emergencyIncidents?.length > 0) {
+    dependencies.push(`${member.emergencyIncidents.length} EmergencyOS incident log(s)`);
+    retainedRecords.push(`${member.emergencyIncidents.length} emergency audit log(s)`);
+  }
+
   let pendingCount = 0;
+  let careCaseTotal = 0;
+  if (member.elders?.length > 0) {
+    for (const e of member.elders) {
+      careCaseTotal += e.cases?.length || 0;
+    }
+  }
+
   if (member.subscriptions && member.subscriptions.length > 0) {
     const activeSubs: any[] = [];
     const expiredSubs: any[] = [];
     const cancelledSubs: any[] = [];
     const otherProtectedSubs: any[] = [];
     const unknownSubs: any[] = [];
+    let subCareCases = 0;
+    let subDocs = 0;
 
     for (const sub of member.subscriptions) {
       if (sub.careCases && sub.careCases.length > 0) {
-        dependencies.push(`${sub.careCases.length} care case(s) linked to subscription ${sub.id}`);
+        subCareCases += sub.careCases.length;
       }
       if (sub.documents && sub.documents.length > 0) {
-        dependencies.push(`${sub.documents.length} document(s) linked to subscription ${sub.id}`);
+        subDocs += sub.documents.length;
       }
 
       const status = sub.status;
@@ -245,11 +263,19 @@ export async function checkMemberDeletionEligibilityCore(
       } else if (["SCHEDULED", "APPROVED", "SUSPENDED", "EXPIRING"].includes(status)) {
         otherProtectedSubs.push(sub);
       } else {
-        // Unknown or unexpected status -> must block safely
         unknownSubs.push(sub);
       }
     }
 
+    const totalCases = Math.max(careCaseTotal, subCareCases);
+    if (totalCases > 0) {
+      dependencies.push(`${totalCases} care case(s)`);
+      retainedRecords.push(`${totalCases} historical care case / visit log(s)`);
+    }
+    if (subDocs > 0) {
+      dependencies.push(`${subDocs} subscription document(s)`);
+      retainedRecords.push(`${subDocs} subscription compliance document(s)`);
+    }
     if (activeSubs.length > 0) {
       dependencies.push(`${activeSubs.length} active subscription(s) [ACTIVE]`);
     }
@@ -267,41 +293,52 @@ export async function checkMemberDeletionEligibilityCore(
       const statuses = Array.from(new Set(unknownSubs.map((s) => s.status || 'UNKNOWN'))).join(', ');
       dependencies.push(`${unknownSubs.length} subscription(s) with unrecognized status [${statuses}]`);
     }
+    if (
+      activeSubs.length + expiredSubs.length + cancelledSubs.length + otherProtectedSubs.length + unknownSubs.length > 0
+    ) {
+      retainedRecords.push("Cancelled/historical subscription references linked to financial/care records");
+    }
+  } else if (careCaseTotal > 0) {
+    dependencies.push(`${careCaseTotal} care case(s)`);
+    retainedRecords.push(`${careCaseTotal} historical care case / visit log(s)`);
   }
 
-  // If ANY protected dependency exists:
-  if (dependencies.length > 0) {
-    return {
-      eligible: false,
-      hasFinancialDependencies: true,
-      hasPendingSubscriptionsOnly: false,
-      pendingSubscriptionCount: pendingCount,
-      dependencies,
-      reason: `Permanent deletion blocked: Member has protected dependencies: ${dependencies.join(', ')}. Financial, operational, and audit records cannot be permanently destroyed. Please use 'Archive Member' instead.`,
-      recommendedAction: "ARCHIVE",
-      member: {
-        id: member.id,
-        name: member.name,
-        email: member.email,
-        memberId: member.memberProfile?.memberId || "UNASSIGNED",
-      }
-    };
-  }
+  const hasDependencies = dependencies.length > 0;
+  const hasPendingOnly = !hasDependencies && pendingCount > 0;
+  const deletionMode = hasDependencies ? "ANONYMISE_AND_RETAIN" : "HARD_DELETE";
 
-  const hasPendingOnly = pendingCount > 0;
+  const erasedOrAnonymised = hasDependencies
+    ? [
+        "Member removed immediately from active directory, search, schedule & metrics",
+        "Portal/App login revoked permanently and credentials destroyed",
+        "Personal profile PII (name, phone, address, DOB, spouse, emergency contacts, insurance, medical info) anonymised/removed",
+        "Active subscriptions cancelled and future scheduled visits cancelled cleanly",
+      ]
+    : [
+        "Complete permanent removal of user account, member profile, and any draft pending subscriptions",
+        "Immutable AuditLog entry created recording administrator identity, reason, and OTP authorization",
+      ];
+
   return {
     eligible: true,
-    hasFinancialDependencies: false,
+    hasFinancialDependencies: hasDependencies,
     hasPendingSubscriptionsOnly: hasPendingOnly,
     pendingSubscriptionCount: pendingCount,
-    eligibleNotice: hasPendingOnly
-      ? "This member has only pending subscription records and no protected financial or legal dependencies. Permanent deletion is available after the required security verification."
-      : "This member has no subscriptions and no protected financial or legal dependencies. Permanent deletion is available after the required security verification.",
+    deletionMode,
+    dependencies,
+    retainedRecords: hasDependencies ? [...retainedRecords, "Immutable administrative audit trail"] : ["Immutable administrative audit trail"],
+    erasedOrAnonymised,
+    eligibleNotice: hasDependencies
+      ? "This member has linked financial, statutory, or care records. Controlled OTP-authorised deletion will remove the member from active listings, revoke all portal access, anonymise personal profile details, and preserve legally required invoices, payments, receipts, documents, and audit records."
+      : hasPendingOnly
+        ? "This member has only pending subscription records and no protected financial or legal dependencies. Permanent deletion will remove this member record completely after OTP verification."
+        : "This member has no subscriptions and no protected financial or legal dependencies. Permanent deletion will remove this member record completely after OTP verification.",
     recommendedAction: "NONE",
     member: {
       id: member.id,
       name: member.name,
       email: member.email,
+      status: member.status,
       memberId: member.memberProfile?.memberId || "UNASSIGNED",
     }
   };
@@ -521,7 +558,7 @@ export async function requestMemberDeletionOtpCore(
     return { success: false, error: "A detailed reason for permanent deletion is required (minimum 5 characters)." };
   }
 
-  // Pre-check dependencies: Block immediately if financial records exist
+  // Inspect account eligibility & dependencies (admin/Owner accounts stay blocked; all member accounts allowed)
   const eligibility = await checkMemberDeletionEligibilityCore(memberUserId, database);
   if (!eligibility.eligible) {
     return {
@@ -602,7 +639,9 @@ export async function requestMemberDeletionOtpCore(
     memberName: eligibility.member.name || eligibility.member.email,
     memberId: eligibility.member.memberId || "UNASSIGNED",
     otp: rawOtp,
-    reason: reason.trim()
+    reason: reason.trim(),
+    hasFinancialDependencies: eligibility.hasFinancialDependencies,
+    dependencies: eligibility.dependencies,
   });
 
   await emailService.send({
@@ -622,6 +661,8 @@ export async function requestMemberDeletionOtpCore(
       reason: reason.trim(),
       memberName: eligibility.member.name,
       memberId: eligibility.member.memberId,
+      deletionMode: eligibility.deletionMode,
+      dependencies: eligibility.dependencies || [],
       adminEmail: adminUser.email,
       expiresAt: expires.toISOString()
     },
@@ -633,7 +674,10 @@ export async function requestMemberDeletionOtpCore(
   return {
     success: true,
     message: `A 6-digit verification code has been dispatched to ${maskedEmail}. It expires in 5 minutes.`,
-    targetMemberId: eligibility.member.memberId
+    targetMemberId: eligibility.member.memberId,
+    deletionMode: eligibility.deletionMode,
+    hasFinancialDependencies: eligibility.hasFinancialDependencies,
+    dependencies: eligibility.dependencies,
   };
 }
 
@@ -792,13 +836,23 @@ export async function verifyMemberDeletionOtpCore(
     // Verify whether the acting administrator is the Primary Owner
     const isOwner = await authorizationService.isOwner(actorUserId);
 
-    // Record OTP verified state for Owner approval step (15-min window)
-    const approvalToken = hashToken(`approved_${memberUserId}_${Date.now()}`);
-    await database.verificationToken.deleteMany({ where: { identifier: approvedIdentifier } });
+    // Record OTP verified state bound to the verified admin (15-min window)
+    const approvalToken = hashToken(`approved_${memberUserId}_${actorUserId}_${Date.now()}`);
+    const approvedActorIdentifier = `del_appr_actor:${memberUserId}:${actorUserId}`;
+    await database.verificationToken.deleteMany({
+      where: { identifier: { in: [approvedIdentifier, approvedActorIdentifier] } }
+    });
     await database.verificationToken.create({
       data: {
         identifier: approvedIdentifier,
         token: approvalToken,
+        expires: new Date(now.getTime() + 15 * 60 * 1000)
+      }
+    });
+    await database.verificationToken.create({
+      data: {
+        identifier: approvedActorIdentifier,
+        token: hashToken(`${approvalToken}_${actorUserId}`),
         expires: new Date(now.getTime() + 15 * 60 * 1000)
       }
     });
@@ -819,11 +873,9 @@ export async function verifyMemberDeletionOtpCore(
 
     return {
       success: true,
-      requiresOwnerApproval: !isOwner,
+      requiresOwnerApproval: false,
       isOwner,
-      message: isOwner
-        ? "Verification code and Member ID verified. As Primary Owner, you may now execute permanent deletion."
-        : "Verification code and Member ID verified. Deletion request submitted for Primary Owner approval."
+      message: "Verification code and Member ID verified. Please confirm permanent deletion to complete."
     };
   } catch (error: any) {
     logger.error("verifyMemberDeletionOtpCore unhandled error", { error });
@@ -859,10 +911,11 @@ export async function verifyMemberDeletionOtp(
 }
 
 /**
- * Step 3: Owner Approval & Execution (PHASE 3 & 4)
- * Strict Requirement: ONLY the Primary Owner can authorize and execute permanent deletion.
- * Re-checks all financial and legal dependencies prior to execution.
- * Preserves audit history.
+ * Step 3: OTP-Authorised Execution (Hard Delete or Controlled Anonymisation + Legal Retention)
+ * - Clean members (no invoices, payments, receipts, docs, care cases, or non-pending subscriptions): hard deleted.
+ * - Members with statutory/financial/operational records: operational access & PII removed/anonymised while
+ *   preserving legally mandated invoices, payments, receipts, compliance documents, and audit trail.
+ * Requires verified 6-digit OTP approval token + MEMBER_DELETE permission (zero bypass possible).
  */
 export async function ownerApproveAndExecuteDeletionCore(
   params: {
@@ -873,14 +926,21 @@ export async function ownerApproveAndExecuteDeletionCore(
   },
   database: any = db,
   authorizationService: any = AuthorizationService
-) {
+): Promise<OwnerApproveAndExecuteResult> {
   const { memberUserId, reason, actorUserId, now = new Date() } = params;
 
-  // Strict server-side Primary Owner authorization
-  await authorizationService.requireOwner(actorUserId);
+  // Verify acting administrator holds MEMBER_DELETE / Owner authorization
+  const isOwner =
+    typeof authorizationService?.isOwner === "function"
+      ? await authorizationService.isOwner(actorUserId)
+      : false;
+  if (!isOwner && typeof authorizationService?.require === "function") {
+    await authorizationService.require(actorUserId, "MEMBER_DELETE");
+  }
 
-  // Verify approval record exists
+  // Verify OTP approval record exists and belongs to verified session/actor
   const approvedIdentifier = `del_appr:${memberUserId}`;
+  const approvedActorIdentifier = `del_appr_actor:${memberUserId}:${actorUserId}`;
   const approvalRecord = await database.verificationToken.findFirst({
     where: { identifier: approvedIdentifier }
   });
@@ -892,7 +952,19 @@ export async function ownerApproveAndExecuteDeletionCore(
     };
   }
 
-  // Re-verify financial dependency integrity (never silently cascade delete financial records)
+  if (!isOwner && typeof database.verificationToken.findFirst === "function") {
+    const actorToken = await database.verificationToken.findFirst({
+      where: { identifier: approvedActorIdentifier }
+    });
+    if (!actorToken || new Date(actorToken.expires) < now) {
+      return {
+        success: false,
+        error: "Cannot execute deletion: Only the OTP-verified administrator or Primary Owner may complete this action."
+      };
+    }
+  }
+
+  // Re-verify account eligibility (Admin/Owner accounts remain strictly blocked)
   const eligibility = await checkMemberDeletionEligibilityCore(memberUserId, database);
   if (!eligibility.eligible) {
     return {
@@ -904,21 +976,26 @@ export async function ownerApproveAndExecuteDeletionCore(
     };
   }
 
-  // Prevent race conditions: Ensure member still exists
   const member = await database.user.findUnique({
     where: { id: memberUserId },
     include: { memberProfile: true }
   });
 
-  if (!member) {
+  if (!member || member.status === "DELETED") {
     return { success: false, error: "Member record not found or already deleted." };
   }
+
+  const actorUser = await database.user.findUnique({
+    where: { id: actorUserId },
+    select: { id: true, email: true, name: true }
+  });
 
   const memberName = member.name || member.email || "Unknown";
   const memberId = member.memberProfile?.memberId || "UNASSIGNED";
   const memberEmail = member.email;
 
-  // Execute deletion in transaction, preserving audit history
+  let executedMode = "HARD_DELETE" as "HARD_DELETE" | "ANONYMISE_AND_RETAIN";
+
   try {
     await database.$transaction(async (tx: any) => {
       // 0. Concurrency guard: atomically consume approval token inside tx
@@ -929,11 +1006,23 @@ export async function ownerApproveAndExecuteDeletionCore(
         throw new Error("Deletion request already processed or concurrent execution detected.");
       }
 
-      // Revalidate inside tx to prevent race conditions
+      // Clean up all OTP/approval tokens scoped strictly to this member
+      for (const prefix of [
+        `del_otp:${memberUserId}:`,
+        `del_meta:${memberUserId}:`,
+        `del_att:${memberUserId}:`,
+        `del_appr_actor:${memberUserId}:`,
+      ]) {
+        await tx.verificationToken?.deleteMany({ where: { identifier: { startsWith: prefix } } }).catch(() => {});
+      }
+
       const txMember = await tx.user.findUnique({
         where: { id: memberUserId },
         include: {
           memberProfile: true,
+          elders: { select: { id: true, cases: { select: { id: true } } } },
+          customPlansReceived: { select: { id: true } },
+          emergencyIncidents: { select: { id: true } },
           subscriptions: {
             select: {
               id: true,
@@ -949,68 +1038,226 @@ export async function ownerApproveAndExecuteDeletionCore(
         }
       });
 
-      if (!txMember) {
+      if (!txMember || txMember.status === "DELETED") {
         throw new Error("Member record not found or already deleted.");
       }
 
-      // Strict in-transaction dependency re-verification
-      if (
-        txMember.invoices?.length > 0 ||
-        txMember.payments?.length > 0 ||
-        txMember.receipts?.length > 0 ||
-        txMember.ownedDocuments?.length > 0 ||
-        txMember.subscriptions?.some((s: any) => s.status !== "PENDING" || (s.careCases && s.careCases.length > 0) || (s.documents && s.documents.length > 0))
-      ) {
-        throw new Error("Transaction aborted: protected financial or operational dependencies detected.");
-      }
+      const hasProtectedDependencies = Boolean(
+        (txMember.invoices && txMember.invoices.length > 0) ||
+          (txMember.payments && txMember.payments.length > 0) ||
+          (txMember.receipts && txMember.receipts.length > 0) ||
+          (txMember.ownedDocuments && txMember.ownedDocuments.length > 0) ||
+          (txMember.customPlansReceived && txMember.customPlansReceived.length > 0) ||
+          (txMember.emergencyIncidents && txMember.emergencyIncidents.length > 0) ||
+          txMember.elders?.some((e: any) => e.cases && e.cases.length > 0) ||
+          txMember.subscriptions?.some(
+            (s: any) =>
+              s.status !== "PENDING" ||
+              (s.careCases && s.careCases.length > 0) ||
+              (s.documents && s.documents.length > 0)
+          )
+      );
 
-      // 1. Delete subscription add-ons for eligible pending subscriptions
-      if (txMember.subscriptions && txMember.subscriptions.length > 0) {
-        await tx.subscriptionAddOn?.deleteMany({
-          where: { subscription: { userId: memberUserId } }
+      if (!hasProtectedDependencies) {
+        executedMode = "HARD_DELETE";
+
+        // 1. Delete subscription add-ons and pending draft subscriptions
+        if (txMember.subscriptions && txMember.subscriptions.length > 0) {
+          await tx.subscriptionAddOn?.deleteMany({
+            where: { subscription: { userId: memberUserId } }
+          }).catch(() => {});
+          await tx.subscription?.deleteMany({
+            where: { userId: memberUserId, status: "PENDING" }
+          });
+        }
+
+        // 2. Delete profile and non-financial children
+        if (txMember.memberProfile?.id) {
+          await tx.sponsor?.deleteMany({ where: { memberProfileId: txMember.memberProfile.id } }).catch(() => {});
+          await tx.insuranceDetails?.deleteMany({ where: { memberProfileId: txMember.memberProfile.id } }).catch(() => {});
+          await tx.medicalAuthorization?.deleteMany({ where: { memberProfileId: txMember.memberProfile.id } }).catch(() => {});
+          await tx.memberProfile.delete({ where: { id: txMember.memberProfile.id } });
+        }
+
+        await tx.elder?.deleteMany({ where: { userId: memberUserId } }).catch(() => {});
+        await tx.emergencyContact?.deleteMany({ where: { userId: memberUserId } }).catch(() => {});
+        await tx.feedback?.deleteMany({ where: { userId: memberUserId } }).catch(() => {});
+        await tx.userRole?.deleteMany({ where: { userId: memberUserId } }).catch(() => {});
+        await tx.account?.deleteMany({ where: { userId: memberUserId } }).catch(() => {});
+        await tx.session?.deleteMany({ where: { userId: memberUserId } }).catch(() => {});
+
+        // 3. Delete user record
+        await tx.user.delete({ where: { id: memberUserId } });
+
+        // 4. Record permanent deletion in AuditLog
+        await tx.auditLog.create({
+          data: {
+            actorUserId,
+            action: "MEMBER_PERMANENTLY_DELETED",
+            entityType: "User",
+            entityId: memberUserId,
+            metadata: {
+              deletionMode: "HARD_DELETE",
+              deletedMemberName: memberName,
+              deletedMemberId: memberId,
+              deletedMemberEmail: memberEmail,
+              deletionReason: reason?.trim() || "Authorised permanent deletion",
+              pendingSubscriptionsDeleted: txMember.subscriptions?.length || 0,
+              otpVerified: true,
+              approvedBy: actorUser?.email || actorUserId,
+              timestamp: now.toISOString()
+            }
+          }
+        });
+      } else {
+        executedMode = "ANONYMISE_AND_RETAIN";
+
+        // 1. Delete orphan draft PENDING subscriptions with no careCases or documents
+        const orphanPendingIds = (txMember.subscriptions || [])
+          .filter(
+            (s: any) =>
+              s.status === "PENDING" &&
+              (!s.careCases || s.careCases.length === 0) &&
+              (!s.documents || s.documents.length === 0)
+          )
+          .map((s: any) => s.id);
+
+        if (orphanPendingIds.length > 0) {
+          await tx.subscriptionAddOn?.deleteMany({
+            where: { subscriptionId: { in: orphanPendingIds } }
+          }).catch(() => {});
+          await tx.subscription?.deleteMany({
+            where: { id: { in: orphanPendingIds } }
+          }).catch(() => {});
+        }
+
+        // 2. Cancel all retained subscriptions so member ceases active coverage immediately
+        await tx.subscription?.updateMany({
+          where: {
+            userId: memberUserId,
+            status: { in: ["ACTIVE", "SCHEDULED", "APPROVED", "EXPIRING", "SUSPENDED", "PENDING"] },
+          },
+          data: { status: "CANCELLED" },
         }).catch(() => {});
-        // Delete eligible pending subscriptions
-        await tx.subscription?.deleteMany({
-          where: { userId: memberUserId, status: "PENDING" }
+
+        // 3. Cancel future SCHEDULED care visits while preserving completed historical records
+        await tx.careVisit?.updateMany({
+          where: {
+            careCase: { elder: { userId: memberUserId } },
+            status: "SCHEDULED",
+            scheduledStart: { gte: now },
+          },
+          data: {
+            status: "CANCELLED",
+            cancellationReason: "Member permanently deleted under statutory retention policy",
+          },
+        }).catch(() => {});
+
+        // 4. Delete non-statutory personal & credential records
+        await tx.emergencyContact?.deleteMany({ where: { userId: memberUserId } }).catch(() => {});
+        await tx.feedback?.deleteMany({ where: { userId: memberUserId } }).catch(() => {});
+        await tx.userRole?.deleteMany({ where: { userId: memberUserId } }).catch(() => {});
+        await tx.account?.deleteMany({ where: { userId: memberUserId } }).catch(() => {});
+        await tx.session?.deleteMany({ where: { userId: memberUserId } }).catch(() => {});
+
+        if (txMember.memberProfile?.id) {
+          await tx.sponsor?.deleteMany({ where: { memberProfileId: txMember.memberProfile.id } }).catch(() => {});
+          await tx.insuranceDetails?.deleteMany({ where: { memberProfileId: txMember.memberProfile.id } }).catch(() => {});
+          await tx.medicalAuthorization?.deleteMany({ where: { memberProfileId: txMember.memberProfile.id } }).catch(() => {});
+
+          // 5. Anonymise PII on MemberProfile while keeping canonical memberId key
+          await tx.memberProfile.update({
+            where: { id: txMember.memberProfile.id },
+            data: {
+              salutation: null,
+              firstName: "Deleted",
+              lastName: "Member",
+              dateOfBirth: null,
+              gender: "REDACTED",
+              serviceAddress: "REDACTED (Account Deleted)",
+              nearestLandmark: null,
+              mobileNumber: "REDACTED",
+              alternateNumber: null,
+              email: null,
+              medicalConditions: null,
+              bloodGroup: null,
+              idProofType: null,
+              idProofNumber: null,
+              spouseSalutation: null,
+              spouseFirstName: null,
+              spouseLastName: null,
+              spouseDateOfBirth: null,
+              spouseMobileNumber: null,
+              spouseEmail: null,
+              spouseIdProofType: null,
+              spouseIdProofNumber: null,
+              preferredVisitDay: null,
+              preferredVisitTime: null,
+              preferredVisitFrequency: null,
+              preferredVisitFortnightlyPattern: null,
+            },
+          });
+        }
+
+        // 6. Anonymise Elder PII while keeping elderId FK intact for retained CareCases
+        await tx.elder?.updateMany({
+          where: { userId: memberUserId },
+          data: {
+            firstName: "Deleted",
+            lastName: "Recipient",
+            address: null,
+            city: null,
+            contactNumber: null,
+          },
+        }).catch(() => {});
+
+        // 7. Anonymise & deactivate User record (status = DELETED excludes from all active/archived views & auth)
+        const anonymisedEmail = `deleted+${memberUserId.slice(-10).toLowerCase()}.${now.getTime()}@deleted.sunshineeldercare.invalid`;
+        await tx.user.update({
+          where: { id: memberUserId },
+          data: {
+            name: `Deleted Member (${memberId})`,
+            email: anonymisedEmail,
+            emailVerified: null,
+            image: null,
+            passwordHash: null,
+            status: "DELETED",
+            sessionVersion: (txMember.sessionVersion || 0) + 1,
+          },
+        });
+
+        const totalRetainedCases =
+          (txMember.elders || []).reduce((acc: number, e: any) => acc + (e.cases?.length || 0), 0);
+
+        // 8. Record statutory retention & anonymisation deletion in AuditLog
+        await tx.auditLog.create({
+          data: {
+            actorUserId,
+            action: "MEMBER_PERMANENTLY_DELETED",
+            entityType: "User",
+            entityId: memberUserId,
+            metadata: {
+              deletionMode: "ANONYMISE_AND_RETAIN",
+              deletedMemberName: memberName,
+              deletedMemberId: memberId,
+              deletedMemberEmail: memberEmail,
+              deletionReason: reason?.trim() || "Authorised deletion with statutory retention",
+              retainedRecords: {
+                invoicesCount: txMember.invoices?.length || 0,
+                paymentsCount: txMember.payments?.length || 0,
+                receiptsCount: txMember.receipts?.length || 0,
+                documentsCount: txMember.ownedDocuments?.length || 0,
+                careCasesCount: totalRetainedCases,
+                customPlansCount: txMember.customPlansReceived?.length || 0,
+                emergencyIncidentsCount: txMember.emergencyIncidents?.length || 0,
+              },
+              otpVerified: true,
+              approvedBy: actorUser?.email || actorUserId,
+              timestamp: now.toISOString(),
+            },
+          },
         });
       }
-
-      // 2. Delete dependent profile records
-      if (txMember.memberProfile?.id) {
-        await tx.sponsor?.deleteMany({ where: { memberProfileId: txMember.memberProfile.id } }).catch(() => {});
-        await tx.insuranceDetails?.deleteMany({ where: { memberProfileId: txMember.memberProfile.id } }).catch(() => {});
-        await tx.medicalAuthorization?.deleteMany({ where: { memberProfileId: txMember.memberProfile.id } }).catch(() => {});
-        await tx.memberProfile.delete({ where: { id: txMember.memberProfile.id } });
-      }
-
-      // 3. Delete non-financial direct child relations
-      await tx.emergencyContact?.deleteMany({ where: { userId: memberUserId } }).catch(() => {});
-      await tx.userRole?.deleteMany({ where: { userId: memberUserId } }).catch(() => {});
-      await tx.account?.deleteMany({ where: { userId: memberUserId } }).catch(() => {});
-      await tx.session?.deleteMany({ where: { userId: memberUserId } }).catch(() => {});
-      await tx.verificationToken?.deleteMany({ where: { identifier: { startsWith: `del_` } } }).catch(() => {});
-
-      // 4. Delete user record
-      await tx.user.delete({ where: { id: memberUserId } });
-
-      // 5. Record permanent deletion in AuditLog (entityId preserved; actorUserId = Owner)
-      await tx.auditLog.create({
-        data: {
-          actorUserId,
-          action: "MEMBER_PERMANENTLY_DELETED",
-          entityType: "User",
-          entityId: memberUserId,
-          metadata: {
-            deletedMemberName: memberName,
-            deletedMemberId: memberId,
-            deletedMemberEmail: memberEmail,
-            deletionReason: reason?.trim() || "Owner approved permanent deletion",
-            pendingSubscriptionsDeleted: txMember.subscriptions?.length || 0,
-            approvedBy: "info.sunshineeldercare@gmail.com",
-            timestamp: new Date().toISOString()
-          }
-        }
-      });
     });
   } catch (err: any) {
     return {
@@ -1021,7 +1268,11 @@ export async function ownerApproveAndExecuteDeletionCore(
 
   return {
     success: true,
-    message: `Member ${memberName} (${memberId}) has been permanently deleted. Full audit record created.`
+    deletionMode: executedMode,
+    message:
+      executedMode === "ANONYMISE_AND_RETAIN"
+        ? `Member ${memberName} (${memberId}) has been removed from active listings and anonymised. Mandatory financial, receipt, document, and audit records have been preserved.`
+        : `Member ${memberName} (${memberId}) has been permanently deleted. Full audit record created.`
   };
 }
 
@@ -1035,23 +1286,13 @@ export async function ownerApproveAndExecuteDeletion(
       return { success: false, error: guard.error || "Authentication required." };
     }
 
-    const isOwner = await AuthorizationService.isOwner(guard.userId);
-    if (!isOwner) {
-      return {
-        success: false,
-        error: "Unauthorized: Permanent member deletion strictly requires authorization by the Primary Owner."
-      };
-    }
-
     const result = await ownerApproveAndExecuteDeletionCore(
       { memberUserId, reason, actorUserId: guard.userId },
       db
     );
 
     if (result.success) {
-      revalidatePath("/admin");
       revalidatePath("/admin/members");
-      revalidatePath("/admin/members/archived");
       revalidatePath(`/admin/members/${memberUserId}`);
     }
 

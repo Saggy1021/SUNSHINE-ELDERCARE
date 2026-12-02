@@ -23,7 +23,8 @@ export default async function AdminMembersPage({
 }: {
   searchParams: Promise<{ q?: string; p?: string; sort?: string; dir?: string }>
 }) {
-  const { q, p, sort, dir } = await searchParams;
+  const { q, p, sort: rawSort, dir } = await searchParams;
+  const sort = rawSort || "serNo";
   const page = p ? parseInt(p, 10) : 1;
   const limit = 50;
   const sortDirection = dir === "desc" ? "desc" : "asc";

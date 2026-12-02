@@ -1040,8 +1040,8 @@ export async function searchScheduleMembers(query: string = ""): Promise<Schedul
 
   const caseWhere =
     caseTermConditions.length > 0
-      ? Prisma.sql`cc.status = 'ACTIVE' AND ${Prisma.join(caseTermConditions, " AND ")}`
-      : Prisma.sql`cc.status = 'ACTIVE'`;
+      ? Prisma.sql`cc.status = 'ACTIVE' AND u.status NOT IN ('ARCHIVED', 'DELETED') AND ${Prisma.join(caseTermConditions, " AND ")}`
+      : Prisma.sql`cc.status = 'ACTIVE' AND u.status NOT IN ('ARCHIVED', 'DELETED')`;
 
   const subTermConditions = terms.map((t) => {
     const pattern = `%${t}%`;
@@ -1064,8 +1064,8 @@ export async function searchScheduleMembers(query: string = ""): Promise<Schedul
 
   const subWhere =
     subTermConditions.length > 0
-      ? Prisma.sql`s.status = 'ACTIVE' AND NOT EXISTS (SELECT 1 FROM "CareCase" cc_sub WHERE cc_sub."subscriptionId" = s.id) AND ${Prisma.join(subTermConditions, " AND ")}`
-      : Prisma.sql`s.status = 'ACTIVE' AND NOT EXISTS (SELECT 1 FROM "CareCase" cc_sub WHERE cc_sub."subscriptionId" = s.id)`;
+      ? Prisma.sql`s.status = 'ACTIVE' AND u.status NOT IN ('ARCHIVED', 'DELETED') AND NOT EXISTS (SELECT 1 FROM "CareCase" cc_sub WHERE cc_sub."subscriptionId" = s.id) AND ${Prisma.join(subTermConditions, " AND ")}`
+      : Prisma.sql`s.status = 'ACTIVE' AND u.status NOT IN ('ARCHIVED', 'DELETED') AND NOT EXISTS (SELECT 1 FROM "CareCase" cc_sub WHERE cc_sub."subscriptionId" = s.id)`;
 
   const querySql = Prisma.sql`
     SELECT * FROM (

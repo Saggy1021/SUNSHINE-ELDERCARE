@@ -15,6 +15,7 @@ import {
   LwpDeductionBasis,
 } from "@/lib/services/payroll/types";
 import { db } from "@/lib/db";
+import { parseCalendarDateToUTC } from "@/lib/utils/calendar-date";
 
 async function requirePayrollPermission(permission: string) {
   const session = await auth();
@@ -148,11 +149,8 @@ export async function updateEmployeeJoiningDateFromPayrollAction(input: {
     if (!jdStr) {
       throw new Error("Please select a valid Joining Date.");
     }
-    const match = jdStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    const parsed = match
-      ? new Date(`${jdStr}T00:00:00.000+05:30`)
-      : new Date(jdStr);
-    if (isNaN(parsed.getTime())) {
+    const parsed = parseCalendarDateToUTC(jdStr);
+    if (!parsed) {
       throw new Error("Invalid Joining Date format.");
     }
 

@@ -25,6 +25,11 @@ async function runMemberArchivingAndDeletionTests() {
   // Mock Authorization Service
   const mockAuthService = {
     isOwner: async (userId: string) => userId === ownerUserId,
+    require: async (userId: string, perm: string) => {
+      if (userId !== ownerUserId && userId !== adminUserId) {
+        throw new Error(`Unauthorized: Missing permission ${perm}`);
+      }
+    },
     requireOwner: async (userId: string) => {
       if (userId !== ownerUserId) {
         throw new Error('Unauthorized: Owner access required.');
@@ -336,6 +341,8 @@ async function runMemberArchivingAndDeletionTests() {
         if (where?.status) {
           if (typeof where.status === 'string') {
             list = list.filter((u) => u.status === where.status);
+          } else if (where.status.notIn) {
+            list = list.filter((u) => !where.status.notIn.includes(u.status));
           } else if (where.status.not) {
             list = list.filter((u) => u.status !== where.status.not);
           }
@@ -347,6 +354,8 @@ async function runMemberArchivingAndDeletionTests() {
         if (where?.status) {
           if (typeof where.status === 'string') {
             list = list.filter((u) => u.status === where.status);
+          } else if (where.status.notIn) {
+            list = list.filter((u) => !where.status.notIn.includes(u.status));
           } else if (where.status.not) {
             list = list.filter((u) => u.status !== where.status.not);
           }
@@ -366,17 +375,49 @@ async function runMemberArchivingAndDeletionTests() {
       },
     },
     memberProfile: {
+      update: async ({ where, data }: any) => {
+        const u = usersDb.find((x) => x.memberProfile?.id === where.id);
+        if (u && u.memberProfile) {
+          u.memberProfile = { ...u.memberProfile, ...data };
+        }
+        return u?.memberProfile || null;
+      },
       delete: async ({ where }: any) => {
         const u = usersDb.find((x) => x.memberProfile?.id === where.id);
         if (u) u.memberProfile = null;
         return { success: true };
       },
     },
+    elder: {
+      deleteMany: async () => ({ count: 0 }),
+      updateMany: async () => ({ count: 0 }),
+    },
+    careVisit: {
+      updateMany: async () => ({ count: 0 }),
+    },
+    feedback: {
+      deleteMany: async () => ({ count: 0 }),
+    },
     subscription: {
-      deleteMany: async ({ where }: any) => {
+      updateMany: async ({ where, data }: any) => {
         const u = usersDb.find((x) => x.id === where.userId);
+        let count = 0;
         if (u && u.subscriptions) {
-          if (where.status) {
+          for (const s of u.subscriptions) {
+            if (!where.status?.in || where.status.in.includes(s.status)) {
+              Object.assign(s, data);
+              count++;
+            }
+          }
+        }
+        return { count };
+      },
+      deleteMany: async ({ where }: any) => {
+        const u = usersDb.find((x) => x.id === where.userId || where.id?.in);
+        if (u && u.subscriptions) {
+          if (where.id?.in) {
+            u.subscriptions = u.subscriptions.filter((s: any) => !where.id.in.includes(s.id));
+          } else if (where.status) {
             u.subscriptions = u.subscriptions.filter((s: any) => s.status !== where.status);
           } else {
             u.subscriptions = [];
@@ -437,6 +478,9 @@ async function runMemberArchivingAndDeletionTests() {
         const result = await fn({
           user: mockDb.user,
           memberProfile: mockDb.memberProfile,
+          elder: mockDb.elder,
+          careVisit: mockDb.careVisit,
+          feedback: mockDb.feedback,
           subscription: mockDb.subscription,
           subscriptionAddOn: mockDb.subscriptionAddOn,
           verificationToken: mockDb.verificationToken,
@@ -489,61 +533,65 @@ async function runMemberArchivingAndDeletionTests() {
   assert.strictEqual(resMultiPending.pendingSubscriptionCount, 2);
   console.log('✓ PASS: Deletion permitted for member with multiple PENDING subscriptions.\n');
 
-  console.log('--- TEST 4: Member with an ACTIVE subscription – blocked ---');
+  console.log('--- TEST 4: Member with an ACTIVE subscription – eligible for ANONYMISE_AND_RETAIN deletion ---');
   const resActive = await checkMemberDeletionEligibilityCore(memberActiveSub.id, mockDb);
-  assert.strictEqual(resActive.eligible, false);
+  assert.strictEqual(resActive.eligible, true);
+  assert.strictEqual(resActive.deletionMode, 'ANONYMISE_AND_RETAIN');
   assert.ok(resActive.dependencies?.some((d) => d.includes('active subscription(s) [ACTIVE]')));
-  assert.strictEqual(resActive.recommendedAction, 'ARCHIVE');
-  console.log('✓ PASS: Member with ACTIVE subscription is strictly blocked.\n');
+  console.log('✓ PASS: Active subscription disclosed and allowed via OTP-authorised retention mode.\n');
 
-  console.log('--- TEST 5: Member with an EXPIRED subscription – blocked ---');
+  console.log('--- TEST 5: Member with an EXPIRED subscription – eligible for ANONYMISE_AND_RETAIN ---');
   const resExpired = await checkMemberDeletionEligibilityCore(memberExpiredSub.id, mockDb);
-  assert.strictEqual(resExpired.eligible, false);
+  assert.strictEqual(resExpired.eligible, true);
+  assert.strictEqual(resExpired.deletionMode, 'ANONYMISE_AND_RETAIN');
   assert.ok(resExpired.dependencies?.some((d) => d.includes('expired subscription(s) [EXPIRED]')));
-  assert.strictEqual(resExpired.recommendedAction, 'ARCHIVE');
-  console.log('✓ PASS: Member with EXPIRED subscription is strictly blocked.\n');
+  console.log('✓ PASS: Expired subscription disclosed and allowed via OTP-authorised retention mode.\n');
 
-  console.log('--- TEST 6: Member with a CANCELLED subscription – blocked ---');
+  console.log('--- TEST 6: Member with a CANCELLED subscription – eligible for ANONYMISE_AND_RETAIN ---');
   const resCancelled = await checkMemberDeletionEligibilityCore(memberCancelledSub.id, mockDb);
-  assert.strictEqual(resCancelled.eligible, false);
+  assert.strictEqual(resCancelled.eligible, true);
+  assert.strictEqual(resCancelled.deletionMode, 'ANONYMISE_AND_RETAIN');
   assert.ok(resCancelled.dependencies?.some((d) => d.includes('historical subscription(s) [CANCELLED]')));
-  assert.strictEqual(resCancelled.recommendedAction, 'ARCHIVE');
-  console.log('✓ PASS: Member with CANCELLED subscription is strictly blocked.\n');
+  console.log('✓ PASS: Cancelled subscription disclosed and allowed via OTP-authorised retention mode.\n');
 
-  console.log('--- TEST 7: Member with a PENDING subscription and an invoice – blocked ---');
+  console.log('--- TEST 7: Member with a PENDING subscription and an invoice – retains invoice & anonymises ---');
   const resPendingInvoice = await checkMemberDeletionEligibilityCore(memberPendingAndInvoice.id, mockDb);
-  assert.strictEqual(resPendingInvoice.eligible, false);
+  assert.strictEqual(resPendingInvoice.eligible, true);
+  assert.strictEqual(resPendingInvoice.deletionMode, 'ANONYMISE_AND_RETAIN');
   assert.ok(resPendingInvoice.dependencies?.some((d) => d.includes('invoice(s)')));
-  assert.strictEqual(resPendingInvoice.recommendedAction, 'ARCHIVE');
-  console.log('✓ PASS: PENDING subscription with invoice is strictly blocked.\n');
+  console.log('✓ PASS: Invoice dependency disclosed for legal retention.\n');
 
-  console.log('--- TEST 8: Member with a PENDING subscription and a payment – blocked ---');
+  console.log('--- TEST 8: Member with a PENDING subscription and a payment – retains payment & anonymises ---');
   const resPendingPayment = await checkMemberDeletionEligibilityCore(memberPendingAndPayment.id, mockDb);
-  assert.strictEqual(resPendingPayment.eligible, false);
+  assert.strictEqual(resPendingPayment.eligible, true);
+  assert.strictEqual(resPendingPayment.deletionMode, 'ANONYMISE_AND_RETAIN');
   assert.ok(resPendingPayment.dependencies?.some((d) => d.includes('payment record(s)')));
-  assert.strictEqual(resPendingPayment.recommendedAction, 'ARCHIVE');
-  console.log('✓ PASS: PENDING subscription with payment record is strictly blocked.\n');
+  console.log('✓ PASS: Payment dependency disclosed for legal retention.\n');
 
-  console.log('--- TEST 9: Member with a PENDING subscription and a receipt – blocked ---');
+  console.log('--- TEST 9: Member with a PENDING subscription and a receipt – retains receipt & anonymises ---');
   const resPendingReceipt = await checkMemberDeletionEligibilityCore(memberPendingAndReceipt.id, mockDb);
-  assert.strictEqual(resPendingReceipt.eligible, false);
+  assert.strictEqual(resPendingReceipt.eligible, true);
+  assert.strictEqual(resPendingReceipt.deletionMode, 'ANONYMISE_AND_RETAIN');
   assert.ok(resPendingReceipt.dependencies?.some((d) => d.includes('receipt(s)')));
-  assert.strictEqual(resPendingReceipt.recommendedAction, 'ARCHIVE');
-  console.log('✓ PASS: PENDING subscription with statutory receipt is strictly blocked.\n');
+  console.log('✓ PASS: Statutory receipt disclosed for legal retention.\n');
 
-  console.log('--- TEST 10: Member with a PENDING subscription and a legal record/document – blocked ---');
+  console.log('--- TEST 10: Member with a PENDING subscription and a legal document – retains document & anonymises ---');
   const resPendingDocument = await checkMemberDeletionEligibilityCore(memberPendingAndDocument.id, mockDb);
-  assert.strictEqual(resPendingDocument.eligible, false);
+  assert.strictEqual(resPendingDocument.eligible, true);
+  assert.strictEqual(resPendingDocument.deletionMode, 'ANONYMISE_AND_RETAIN');
   assert.ok(resPendingDocument.dependencies?.some((d) => d.includes('document(s)')));
-  assert.strictEqual(resPendingDocument.recommendedAction, 'ARCHIVE');
-  console.log('✓ PASS: PENDING subscription with legal/compliance document is strictly blocked.\n');
+  console.log('✓ PASS: Legal/compliance document disclosed for retention.\n');
 
-  console.log('--- TEST 11: Member with an unknown subscription status – blocked ---');
+  console.log('--- TEST 11: Member with unknown subscription status & Admin account check ---');
   const resUnknown = await checkMemberDeletionEligibilityCore(memberUnknownSubStatus.id, mockDb);
-  assert.strictEqual(resUnknown.eligible, false);
+  assert.strictEqual(resUnknown.eligible, true);
+  assert.strictEqual(resUnknown.deletionMode, 'ANONYMISE_AND_RETAIN');
   assert.ok(resUnknown.dependencies?.some((d) => d.includes('unrecognized status [PROVISIONAL_CUSTOM]')));
-  assert.strictEqual(resUnknown.recommendedAction, 'ARCHIVE');
-  console.log('✓ PASS: Member with unknown subscription status is safely blocked.\n');
+  const resOwnerBlocked = await checkMemberDeletionEligibilityCore(ownerUser.id, mockDb);
+  assert.strictEqual(resOwnerBlocked.eligible, false);
+  const resAdminBlocked = await checkMemberDeletionEligibilityCore(adminUser.id, mockDb);
+  assert.strictEqual(resAdminBlocked.eligible, false);
+  console.log('✓ PASS: Administrative/Owner accounts strictly blocked while member dependencies are safely preserved.\n');
 
   // ===========================================================================
   // SECTION 6 TEST CASES: SECURITY CONTROLS, OTP & APPROVAL WORKFLOW
@@ -678,25 +726,38 @@ async function runMemberArchivingAndDeletionTests() {
   assert.ok(secondVerify.error?.includes('already been used') || secondVerify.error?.includes('No active verification code'));
   console.log('✓ PASS: Invalid, expired, exhausted, and reused OTPs strictly rejected.\n');
 
-  console.log('--- TEST 13: Non-Primary Owner attempting permanent deletion – rejected ---');
-  let nonOwnerBlocked = false;
+  console.log('--- TEST 13: Unauthorized user or missing/bypassed OTP – strictly rejected ---');
+  let unauthorizedBlocked = false;
   try {
     await ownerApproveAndExecuteDeletionCore(
       {
         memberUserId: cleanUserOnePendingSub.id,
-        reason: 'Unauthorized execution by non-owner',
-        actorUserId: adminUserId, // non-owner
+        reason: 'Unauthorized execution by non-admin user',
+        actorUserId: 'usr_random_non_admin',
         now,
       },
       mockDb,
       mockAuthService
     );
   } catch (err: any) {
-    nonOwnerBlocked = true;
-    assert.ok(err.message.includes('Owner access required'));
+    unauthorizedBlocked = true;
+    assert.ok(err.message.includes('Missing permission MEMBER_DELETE'));
   }
-  assert.strictEqual(nonOwnerBlocked, true);
-  console.log('✓ PASS: Non-owner administrator rejected from executing deletion.\n');
+  assert.strictEqual(unauthorizedBlocked, true);
+
+  const noOtpBypassRes = await ownerApproveAndExecuteDeletionCore(
+    {
+      memberUserId: prabirUser.id, // Never ran OTP verify for prabirUser
+      reason: 'Attempting execution without OTP',
+      actorUserId: ownerUserId,
+      now,
+    },
+    mockDb,
+    mockAuthService
+  );
+  assert.strictEqual(noOtpBypassRes.success, false);
+  assert.ok(noOtpBypassRes.error?.includes('not verified or has expired'));
+  console.log('✓ PASS: Unauthorized actors and missing-OTP bypass attempts strictly rejected.\n');
 
   console.log('--- TEST 14: Failed transaction – complete rollback ---');
   // Setup a scenario where user.delete throws an error inside transaction
@@ -872,8 +933,92 @@ async function runMemberArchivingAndDeletionTests() {
   usersDb.find((u) => u.id === prabirUser.id)!.status = 'ACTIVE';
   console.log('✓ PASS: Active and archived listings properly segregated.\n');
 
+  console.log('--- TEST 19: OTP-authorised controlled deletion with retained financial/invoice/receipt records ---');
+  sentEmails = [];
+  const prevRateLimitEnabled = process.env.RATE_LIMIT_ENABLED;
+  process.env.RATE_LIMIT_ENABLED = 'false';
+  let finOtpReq: any;
+  try {
+    finOtpReq = await requestMemberDeletionOtpCore(
+      {
+        memberUserId: prabirUser.id,
+        reason: 'Duplicate mistaken registration under retention',
+        actorUserId: adminUserId,
+        now,
+      },
+      mockDb,
+      mockEmailService
+    );
+  } finally {
+    if (prevRateLimitEnabled === undefined) {
+      delete process.env.RATE_LIMIT_ENABLED;
+    } else {
+      process.env.RATE_LIMIT_ENABLED = prevRateLimitEnabled;
+    }
+  }
+  assert.strictEqual(finOtpReq.success, true);
+  assert.strictEqual(finOtpReq.deletionMode, 'ANONYMISE_AND_RETAIN');
+  assert.strictEqual(finOtpReq.hasFinancialDependencies, true);
+  const finOtp = sentEmails[0].text.match(/\b\d{6}\b/)![0];
+
+  const finVerify = await verifyMemberDeletionOtpCore(
+    {
+      memberUserId: prabirUser.id,
+      otp: finOtp,
+      confirmedMemberId: 'SECD1001PRTY',
+      actorUserId: adminUserId,
+      now,
+    },
+    mockDb,
+    mockAuthService
+  );
+  assert.strictEqual(finVerify.success, true);
+  assert.strictEqual(finVerify.requiresOwnerApproval, false);
+
+  const finExec = await ownerApproveAndExecuteDeletionCore(
+    {
+      memberUserId: prabirUser.id,
+      reason: 'Duplicate mistaken registration under retention',
+      actorUserId: adminUserId,
+      now,
+    },
+    mockDb,
+    mockAuthService
+  );
+  assert.strictEqual(finExec.success, true);
+  assert.strictEqual(finExec.deletionMode, 'ANONYMISE_AND_RETAIN');
+
+  const deletedUserRecord = usersDb.find((u) => u.id === prabirUser.id);
+  assert.ok(deletedUserRecord, 'Underlying FK anchor user retained for statutory invoices/payments/receipts');
+  assert.strictEqual(deletedUserRecord.status, 'DELETED');
+  assert.strictEqual(deletedUserRecord.passwordHash, null);
+  assert.ok(deletedUserRecord.email.endsWith('@deleted.sunshineeldercare.invalid'));
+  assert.strictEqual(deletedUserRecord.memberProfile.firstName, 'Deleted');
+  assert.strictEqual(deletedUserRecord.memberProfile.mobileNumber, 'REDACTED');
+  assert.strictEqual(deletedUserRecord.memberProfile.memberId, 'SECD1001PRTY');
+  assert.strictEqual(deletedUserRecord.subscriptions[0].status, 'CANCELLED');
+  assert.strictEqual(deletedUserRecord.invoices.length, 1);
+  assert.strictEqual(deletedUserRecord.payments.length, 1);
+  assert.strictEqual(deletedUserRecord.receipts.length, 1);
+
+  const activeAfterFinDel = await getMembersCore(undefined, 1, 50, mockDb, true, undefined, undefined, false);
+  assert.ok(!activeAfterFinDel.members.some((m: any) => m.id === prabirUser.id), 'Deleted member excluded from active roster');
+  const archivedAfterFinDel = await getMembersCore(undefined, 1, 50, mockDb, true, undefined, undefined, true);
+  assert.ok(!archivedAfterFinDel.members.some((m: any) => m.id === prabirUser.id), 'Deleted member excluded from archived roster');
+
+  const retentionAudit = auditLogsDb.find(
+    (a) => a.action === 'MEMBER_PERMANENTLY_DELETED' && a.entityId === prabirUser.id
+  );
+  assert.ok(retentionAudit);
+  assert.strictEqual(retentionAudit.metadata.deletionMode, 'ANONYMISE_AND_RETAIN');
+  assert.strictEqual(retentionAudit.metadata.otpVerified, true);
+  assert.strictEqual(retentionAudit.metadata.retainedRecords.invoicesCount, 1);
+  assert.strictEqual(retentionAudit.metadata.retainedRecords.paymentsCount, 1);
+  assert.strictEqual(retentionAudit.metadata.retainedRecords.receiptsCount, 1);
+  console.log('✓ PASS: Financial/receipt/invoice records legally retained while PII anonymised & member removed from listings.\n');
+
   console.log('================================================================');
-  console.log('🎉 ALL 18 AUTOMATED LIFECYCLE & PENDING SUBSCRIPTION TESTS PASSED!');
+  console.log('🎉 ALL 19 AUTOMATED LIFECYCLE & OTP RETENTION DELETION TESTS PASSED!');
   console.log('================================================================\n');
 }
 

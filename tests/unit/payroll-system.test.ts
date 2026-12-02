@@ -553,7 +553,7 @@ async function runPayrollTests() {
     salaryStructure: emp2Sal,
     entry: { calendarDays: 30, presentDays: 25, preTrackingDays: 18, weeklyOffDays: 5, holidayDays: 0, paidLeaveDays: 0, unpaidLeaveDays: 0, reviewedUnapprovedDeductDays: 0, totalPayableDays: 30, totalDutyMinutes: 0, basicSalary: 23000, grossSalary: 23000, totalDeductions: 0, netPay: 23000 },
   });
-  assert.strictEqual(snapEmp1.employee.dateOfJoiningISO, new Date("2026-04-01T00:00:00+05:30").toISOString());
+  assert.strictEqual(snapEmp1.employee.dateOfJoiningISO, "2026-04-01T00:00:00.000Z");
   assert.strictEqual(snapEmp2.employee.dateOfJoiningISO, null, "Missing Employee.joiningDate must stay null, never default to today");
   console.log("PASS: 3. Single source of truth Date of Joining & null preservation");
 

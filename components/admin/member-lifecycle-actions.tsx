@@ -42,40 +42,56 @@ export function MemberLifecycleActions({
   const [archiveError, setArchiveError] = useState<string | null>(null)
 
   // Permanent Delete Multi-step states
-  const [deleteStep, setDeleteStep] = useState<"checking" | "blocked" | "reason" | "otp" | "owner_approval" | "done">("checking")
+  const [deleteStep, setDeleteStep] = useState<"checking" | "unavailable" | "reason" | "otp" | "final_confirm" | "done">("checking")
   const [deleteReason, setDeleteReason] = useState("")
   const [otpInput, setOtpInput] = useState("")
   const [confirmedIdInput, setConfirmedIdInput] = useState("")
   const [dependencies, setDependencies] = useState<string[]>([])
+  const [retainedRecords, setRetainedRecords] = useState<string[]>([])
+  const [erasedOrAnonymised, setErasedOrAnonymised] = useState<string[]>([])
+  const [deletionMode, setDeletionMode] = useState<"HARD_DELETE" | "ANONYMISE_AND_RETAIN">("HARD_DELETE")
+  const [targetEmail, setTargetEmail] = useState<string | null>(null)
   const [blockedReason, setBlockedReason] = useState<string | null>(null)
   const [eligibleNotice, setEligibleNotice] = useState<string | null>(null)
+  const [doneMessage, setDoneMessage] = useState<string | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [otpMessage, setOtpMessage] = useState<string | null>(null)
 
-  // Open Delete Modal & check eligibility
+  // Open Delete Modal & inspect linked records
   const handleOpenDelete = async () => {
     setDeleteModalOpen(true)
     setDeleteStep("checking")
     setDeleteError(null)
     setBlockedReason(null)
     setEligibleNotice(null)
+    setDoneMessage(null)
+    setDependencies([])
+    setRetainedRecords([])
+    setErasedOrAnonymised([])
+    setDeletionMode("HARD_DELETE")
+    setTargetEmail(null)
     setOtpInput("")
     setConfirmedIdInput("")
 
     try {
       const res = await checkMemberDeletionEligibility(memberUserId)
       if (!res.eligible) {
-        setDeleteStep("blocked")
+        setDeleteStep("unavailable")
         setDependencies(res.dependencies || [])
-        setBlockedReason(res.reason || "Member cannot be permanently deleted.")
+        setBlockedReason(res.reason || "This account cannot be permanently deleted.")
       } else {
+        setDependencies(res.dependencies || [])
+        setRetainedRecords(res.retainedRecords || [])
+        setErasedOrAnonymised(res.erasedOrAnonymised || [])
+        setDeletionMode(res.deletionMode || (res.hasFinancialDependencies ? "ANONYMISE_AND_RETAIN" : "HARD_DELETE"))
+        setTargetEmail(res.member?.email || null)
         setEligibleNotice(res.eligibleNotice || null)
         setDeleteStep("reason")
       }
     } catch (err: any) {
-      setDeleteStep("blocked")
-      setBlockedReason(err?.message || "Failed to check deletion eligibility.")
+      setDeleteStep("unavailable")
+      setBlockedReason(err?.message || "Failed to inspect member records.")
     }
   }
 
@@ -138,11 +154,6 @@ export function MemberLifecycleActions({
       const res = await requestMemberDeletionOtp(memberUserId, deleteReason.trim())
       if (!res.success) {
         setDeleteError(res.error || "Failed to request verification code.")
-        if (res.hasFinancialDependencies) {
-          setDeleteStep("blocked")
-          setBlockedReason(res.error || "Financial dependencies prevent permanent deletion.")
-          setDependencies(res.dependencies || [])
-        }
       } else {
         setOtpMessage(res.message || "A 6-digit verification code has been sent.")
         setDeleteStep("otp")
@@ -178,7 +189,7 @@ export function MemberLifecycleActions({
       if (!res.success) {
         setDeleteError(res.error || "Verification failed.")
       } else {
-        setDeleteStep("owner_approval")
+        setDeleteStep("final_confirm")
       }
     } catch (err: any) {
       const msg = err?.message || ""
@@ -202,6 +213,7 @@ export function MemberLifecycleActions({
       if (!res.success) {
         setDeleteError(res.error || "Failed to execute deletion.")
       } else {
+        setDoneMessage(res.message || "Member deletion completed.")
         setDeleteStep("done")
         setTimeout(() => {
           router.push("/admin/members")
@@ -444,35 +456,17 @@ export function MemberLifecycleActions({
               </div>
             )}
 
-            {/* STEP: BLOCKED BY FINANCIAL DEPENDENCIES (PHASE 4) */}
-            {deleteStep === "blocked" && (
+            {/* STEP: UNAVAILABLE (ADMIN / SYSTEM ACCOUNTS OR ALREADY DELETED) */}
+            {deleteStep === "unavailable" && (
               <div className="space-y-4">
                 <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl space-y-2">
                   <div className="flex items-center gap-2 text-rose-800 font-bold text-xs uppercase tracking-wider">
                     <AlertTriangle className="h-4 w-4 text-rose-600" />
-                    Permanent Deletion Blocked
+                    Action Not Permitted
                   </div>
                   <p className="text-xs text-rose-900 leading-relaxed">
-                    This member cannot be permanently deleted because they have legally binding financial and operational records:
+                    {blockedReason || "This account cannot be permanently deleted."}
                   </p>
-                  <ul className="list-disc pl-5 text-xs text-rose-950 font-medium space-y-0.5">
-                    {dependencies.map((dep, idx) => (
-                      <li key={idx}>{dep}</li>
-                    ))}
-                  </ul>
-                  <p className="text-[11px] text-rose-800 pt-1 border-t border-rose-200/60">
-                    To maintain statutory financial accounting, GST records, and legal compliance, these records cannot be destroyed.
-                  </p>
-                </div>
-
-                <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-2.5 text-xs text-amber-900">
-                  <Info className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
-                  <div>
-                    <span className="font-semibold">Recommended Solution: Archive Member</span>
-                    <p className="text-[11px] text-amber-800 mt-0.5">
-                      Archiving will immediately hide this member from active listings while safely preserving all historical records.
-                    </p>
-                  </div>
                 </div>
 
                 <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
@@ -482,31 +476,61 @@ export function MemberLifecycleActions({
                   >
                     Close
                   </button>
-                  <button
-                    onClick={() => {
-                      setDeleteModalOpen(false)
-                      setArchiveReason("Financial records present; archived in lieu of permanent deletion.")
-                      setArchiveModalOpen(true)
-                    }}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-lg shadow-sm"
-                  >
-                    <Archive className="h-3.5 w-3.5" /> Archive Member Instead
-                  </button>
                 </div>
               </div>
             )}
 
-            {/* STEP 1: REASON & DISPATCH OTP */}
+            {/* STEP 1 & 2: IDENTITY, LINKED RECORDS DISCLOSURE, REASON & SEND OTP */}
             {deleteStep === "reason" && (
               <div className="space-y-4 text-xs">
-                <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-900 space-y-1">
-                  <p className="font-bold flex items-center gap-1.5">
-                    <AlertTriangle className="h-4 w-4 text-rose-600" /> Irreversible Action
-                  </p>
-                  <p className="text-[11px] text-rose-800 leading-relaxed font-medium">
-                    {eligibleNotice || "Zero financial dependencies were found for this account. Permanent deletion will completely wipe this member's profile and user record."}
-                  </p>
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1 text-slate-700">
+                  <p className="font-bold text-slate-900 text-xs">Member Identity</p>
+                  <p><strong>Name:</strong> {memberName}</p>
+                  <p><strong>Member ID:</strong> <span className="font-mono">{memberId || "UNASSIGNED"}</span></p>
+                  {targetEmail && <p><strong>Email:</strong> {targetEmail}</p>}
                 </div>
+
+                {dependencies.length > 0 ? (
+                  <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl space-y-2 text-amber-950">
+                    <div className="flex items-center gap-1.5 font-bold text-amber-900">
+                      <Info className="h-4 w-4 text-amber-700 shrink-0" />
+                      Linked Financial / Operational Records Found — Statutory Retention Applies
+                    </div>
+                    <ul className="list-disc pl-5 text-[11px] space-y-0.5 font-medium text-amber-900">
+                      {dependencies.map((dep, idx) => (
+                        <li key={idx}>{dep}</li>
+                      ))}
+                    </ul>
+                    <p className="text-[11px] leading-relaxed text-amber-900 pt-1 border-t border-amber-200/70">
+                      {eligibleNotice}
+                    </p>
+                    {retainedRecords.length > 0 && (
+                      <div className="pt-1">
+                        <p className="text-[11px] font-semibold text-amber-950">Retained under legal &amp; audit policy:</p>
+                        <ul className="list-disc pl-5 text-[11px] text-amber-900">
+                          {retainedRecords.map((r, i) => <li key={i}>{r}</li>)}
+                        </ul>
+                      </div>
+                    )}
+                    {erasedOrAnonymised.length > 0 && (
+                      <div className="pt-1">
+                        <p className="text-[11px] font-semibold text-rose-900">Removed / anonymised upon completion:</p>
+                        <ul className="list-disc pl-5 text-[11px] text-rose-800">
+                          {erasedOrAnonymised.map((e, i) => <li key={i}>{e}</li>)}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-900 space-y-1">
+                    <p className="font-bold flex items-center gap-1.5">
+                      <AlertTriangle className="h-4 w-4 text-rose-600" /> Irreversible Full Account Removal
+                    </p>
+                    <p className="text-[11px] text-rose-800 leading-relaxed font-medium">
+                      {eligibleNotice || "No linked financial or statutory records were found. Permanent deletion will completely remove this member record."}
+                    </p>
+                  </div>
+                )}
 
                 <div>
                   <label className="block font-semibold text-slate-800 mb-1">
@@ -527,27 +551,44 @@ export function MemberLifecycleActions({
                   </div>
                 )}
 
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-                  <button
-                    onClick={() => setDeleteModalOpen(false)}
-                    disabled={isDeleting}
-                    className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={handleRequestOtp}
-                    disabled={isDeleting || deleteReason.trim().length < 5}
-                    className="inline-flex items-center gap-2 px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg shadow-sm"
-                  >
-                    {isDeleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-                    Send Verification Code
-                  </button>
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 flex-wrap">
+                  {dependencies.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDeleteModalOpen(false)
+                        setArchiveReason("Financial/operational records present; archived instead of deletion.")
+                        setArchiveModalOpen(true)
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg"
+                    >
+                      <Archive className="h-3.5 w-3.5" /> Archive Instead
+                    </button>
+                  ) : (
+                    <span />
+                  )}
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => setDeleteModalOpen(false)}
+                      disabled={isDeleting}
+                      className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      onClick={handleRequestOtp}
+                      disabled={isDeleting || deleteReason.trim().length < 5}
+                      className="inline-flex items-center gap-2 px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg shadow-sm"
+                    >
+                      {isDeleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                      Confirm &amp; Send Verification OTP
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
 
-            {/* STEP 2: ENTER OTP & EXACT MEMBER ID CONFIRMATION */}
+            {/* STEP 3 & 4: ENTER OTP & EXACT MEMBER ID CONFIRMATION */}
             {deleteStep === "otp" && (
               <div className="space-y-4 text-xs">
                 {otpMessage && (
@@ -618,49 +659,42 @@ export function MemberLifecycleActions({
                       className="inline-flex items-center gap-2 px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg shadow-sm"
                     >
                       {isDeleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-                      Verify & Proceed
+                      Verify OTP &amp; Continue
                     </button>
                   </div>
                 </div>
               </div>
             )}
 
-            {/* STEP 3: OWNER APPROVAL & FINAL EXECUTION */}
-            {deleteStep === "owner_approval" && (
+            {/* STEP 5 & 6: FINAL PERMANENT DELETION CONFIRMATION & EXECUTION */}
+            {deleteStep === "final_confirm" && (
               <div className="space-y-4 text-xs">
                 <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-900 flex items-start gap-2">
                   <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
                   <div>
-                    <span className="font-bold">Verification Successful</span>
+                    <span className="font-bold">OTP &amp; Member ID Verified</span>
                     <p className="text-[11px] text-emerald-800 mt-0.5">
-                      6-digit code and Member ID verified.
+                      Security verification succeeded. Confirm final execution below.
                     </p>
                   </div>
                 </div>
 
-                {isOwner ? (
-                  <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-rose-900 space-y-2">
-                    <div className="flex items-center gap-2 font-bold text-xs uppercase tracking-wider text-rose-800">
-                      <ShieldAlert className="h-4 w-4 text-rose-600" />
-                      Primary Owner Final Authorization
-                    </div>
+                <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-rose-900 space-y-2">
+                  <div className="flex items-center gap-2 font-bold text-xs uppercase tracking-wider text-rose-800">
+                    <ShieldAlert className="h-4 w-4 text-rose-600" />
+                    Final Permanent Deletion Confirmation
+                  </div>
+                  {deletionMode === "ANONYMISE_AND_RETAIN" ? (
                     <p className="text-xs leading-relaxed text-rose-950">
-                      As the Primary Owner, clicking below will permanently delete <strong>{memberName}</strong> ({memberId || "UNASSIGNED"}).
+                      Executing below will immediately remove <strong>{memberName}</strong> ({memberId || "UNASSIGNED"}) from all active member listings, revoke portal/app access, cancel active subscriptions and future visits, and anonymise personal data — while preserving legally mandated invoices, payment records, receipts, documents, and audit logs.
+                    </p>
+                  ) : (
+                    <p className="text-xs leading-relaxed text-rose-950">
+                      Executing below will permanently delete <strong>{memberName}</strong> ({memberId || "UNASSIGNED"}) from the database.
                       This action cannot be undone.
                     </p>
-                  </div>
-                ) : (
-                  <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 space-y-2">
-                    <div className="flex items-center gap-2 font-bold text-xs uppercase tracking-wider text-amber-800">
-                      <Info className="h-4 w-4 text-amber-600" />
-                      Awaiting Primary Owner Approval
-                    </div>
-                    <p className="text-xs leading-relaxed text-amber-950">
-                      Your deletion request and verification have been logged. In accordance with security protocol,
-                      final deletion strictly requires authorization from the Primary Owner.
-                    </p>
-                  </div>
-                )}
+                  )}
+                </div>
 
                 {deleteError && (
                   <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-lg text-xs">
@@ -674,18 +708,16 @@ export function MemberLifecycleActions({
                     disabled={isDeleting}
                     className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg"
                   >
-                    Close
+                    Cancel
                   </button>
-                  {isOwner && (
-                    <button
-                      onClick={handleOwnerApproveAndExecute}
-                      disabled={isDeleting}
-                      className="inline-flex items-center gap-2 px-4 py-2 bg-rose-700 hover:bg-rose-800 disabled:opacity-50 text-white text-xs font-bold rounded-lg shadow-sm"
-                    >
-                      {isDeleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
-                      Approve & Permanently Delete
-                    </button>
-                  )}
+                  <button
+                    onClick={handleOwnerApproveAndExecute}
+                    disabled={isDeleting}
+                    className="inline-flex items-center gap-2 px-4 py-2 bg-rose-700 hover:bg-rose-800 disabled:opacity-50 text-white text-xs font-bold rounded-lg shadow-sm"
+                  >
+                    {isDeleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+                    {deletionMode === "ANONYMISE_AND_RETAIN" ? "Confirm & Execute Controlled Deletion" : "Confirm & Permanently Delete"}
+                  </button>
                 </div>
               </div>
             )}
@@ -694,8 +726,10 @@ export function MemberLifecycleActions({
             {deleteStep === "done" && (
               <div className="py-8 flex flex-col items-center justify-center space-y-2 text-emerald-700 text-center">
                 <CheckCircle2 className="h-10 w-10 text-emerald-600" />
-                <h4 className="text-sm font-bold text-slate-900">Member Permanently Deleted</h4>
-                <p className="text-xs text-slate-500">Redirecting to members listing...</p>
+                <h4 className="text-sm font-bold text-slate-900">Member Permanently Removed</h4>
+                <p className="text-xs text-slate-600 max-w-sm">
+                  {doneMessage || "Redirecting to members listing..."}
+                </p>
               </div>
             )}
 
