@@ -50,11 +50,12 @@ async function runMemberArchivingAndDeletionTests() {
   // Test Data Fixtures
   // ---------------------------------------------------------------------------
 
-  // Prabir: Genuine member with financial dependencies (Subscription, Payment, Invoice, Receipt)
+  // Prabir: Genuine active, verified, fully-documented member with financial dependencies
   const prabirUser: any = {
     id: 'cmwitwcjr0001o7hmeqyob4k0',
     name: 'Wg Cdr PRABIR CHAKRAVERTY',
     email: 'p.chakraverty47@gmail.com',
+    emailVerified: new Date('2026-10-04T10:00:00.000Z'),
     role: 'MEMBER',
     status: 'ACTIVE',
     createdAt: new Date('2026-10-04T10:00:00.000Z'),
@@ -65,6 +66,8 @@ async function runMemberArchivingAndDeletionTests() {
       firstName: 'Wg Cdr PRABIR',
       lastName: 'CHAKRAVERTY',
       mobileNumber: '6380505551',
+      idProofType: 'PAN',
+      idProofNumber: 'ABCDE1234F',
       serviceAddress: 'JALVAYEE TOWERS, CNCI/GREENFIELD HEIGHT 18 TALA',
     },
     subscriptions: [
@@ -78,7 +81,7 @@ async function runMemberArchivingAndDeletionTests() {
     invoices: [{ id: 'inv_001', invoiceNumber: 'INV/2026/001', status: 'PAID', total: 18000 }],
     payments: [{ id: 'pay_001', amount: 18000, status: 'VERIFIED' }],
     receipts: [{ id: 'rec_001', receiptNumber: 'REC/2026/001' }],
-    ownedDocuments: [],
+    ownedDocuments: [{ id: 'doc_prabir_01', displayName: 'PAN_Verification.pdf' }],
     userRoles: [],
   };
 
@@ -959,6 +962,7 @@ async function runMemberArchivingAndDeletionTests() {
   assert.strictEqual(finOtpReq.success, true);
   assert.strictEqual(finOtpReq.deletionMode, 'ANONYMISE_AND_RETAIN');
   assert.strictEqual(finOtpReq.hasFinancialDependencies, true);
+  assert.strictEqual(sentEmails[0].to, ownerEmail, 'Deletion OTP must be sent to registered Sunshine Eldercare admin email');
   const finOtp = sentEmails[0].text.match(/\b\d{6}\b/)![0];
 
   const finVerify = await verifyMemberDeletionOtpCore(
@@ -992,14 +996,18 @@ async function runMemberArchivingAndDeletionTests() {
   assert.ok(deletedUserRecord, 'Underlying FK anchor user retained for statutory invoices/payments/receipts');
   assert.strictEqual(deletedUserRecord.status, 'DELETED');
   assert.strictEqual(deletedUserRecord.passwordHash, null);
+  assert.strictEqual(deletedUserRecord.emailVerified, null);
   assert.ok(deletedUserRecord.email.endsWith('@deleted.sunshineeldercare.invalid'));
   assert.strictEqual(deletedUserRecord.memberProfile.firstName, 'Deleted');
   assert.strictEqual(deletedUserRecord.memberProfile.mobileNumber, 'REDACTED');
+  assert.strictEqual(deletedUserRecord.memberProfile.idProofNumber, null);
+  assert.strictEqual('spouseEmail' in deletedUserRecord.memberProfile, false, 'Must only update valid MemberProfile columns');
   assert.strictEqual(deletedUserRecord.memberProfile.memberId, 'SECD1001PRTY');
   assert.strictEqual(deletedUserRecord.subscriptions[0].status, 'CANCELLED');
   assert.strictEqual(deletedUserRecord.invoices.length, 1);
   assert.strictEqual(deletedUserRecord.payments.length, 1);
   assert.strictEqual(deletedUserRecord.receipts.length, 1);
+  assert.strictEqual(deletedUserRecord.ownedDocuments.length, 1);
 
   const activeAfterFinDel = await getMembersCore(undefined, 1, 50, mockDb, true, undefined, undefined, false);
   assert.ok(!activeAfterFinDel.members.some((m: any) => m.id === prabirUser.id), 'Deleted member excluded from active roster');

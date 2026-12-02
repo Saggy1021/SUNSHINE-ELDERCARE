@@ -10,6 +10,7 @@ import {
 import { buildPayslipSnapshot } from "../../lib/services/payroll/snapshot";
 import { generatePayslipPdfBuffer } from "../../lib/services/payroll/payslip-pdf";
 import { formatShortDate } from "../../components/admin/payroll/formatters";
+import { createEmployeeCore, updateEmployeeCore } from "../../app/actions/employee";
 
 async function runCalendarDateTests() {
   console.log("================================================================");
@@ -136,6 +137,113 @@ async function runCalendarDateTests() {
     "Delete Member modal must never show dead-end Permanent Deletion Blocked message"
   );
   console.log("PASS: 4. Source safeguards for calendar date parsing & non-blocking member deletion UI verified");
+
+  // 5. Full Employee Create -> Reload -> Edit -> Reopen round-trip across 01 Nov 2026, 31 Dec 2026, 01 Jan 2027
+  const employeesStore: any[] = [];
+  const auditStore: any[] = [];
+  let empSeqNum = 120;
+  const mockEmpDb: any = {
+    $transaction: async (fn: any) => fn(mockEmpDb),
+    auditLog: {
+      create: async ({ data }: any) => {
+        auditStore.push(data);
+        return data;
+      },
+    },
+    employeeSequence: {
+      findUnique: async () => ({ id: "EMP_SEQ", current: empSeqNum }),
+      create: async ({ data }: any) => data,
+      upsert: async () => {
+        empSeqNum += 1;
+        return { id: "EMP_SEQ", current: empSeqNum };
+      },
+      update: async ({ data }: any) => {
+        if (typeof data?.current?.increment === "number") {
+          empSeqNum += data.current.increment;
+        } else if (typeof data?.current === "number") {
+          empSeqNum = data.current;
+        }
+        return { id: "EMP_SEQ", current: empSeqNum };
+      },
+    },
+    employee: {
+      findFirst: async ({ where }: any) => {
+        if (where?.email?.equals) {
+          return (
+            employeesStore.find(
+              (e) => e.email?.toLowerCase() === where.email.equals.toLowerCase() && (!where.id?.not || e.id !== where.id.not)
+            ) || null
+          );
+        }
+        return null;
+      },
+      findUnique: async ({ where }: any) => {
+        if (where?.id) return employeesStore.find((e) => e.id === where.id) || null;
+        if (where?.employeeId) return employeesStore.find((e) => e.employeeId === where.employeeId) || null;
+        return null;
+      },
+      create: async ({ data }: any) => {
+        const created = { id: `emp_${employeesStore.length + 1}`, ...data };
+        employeesStore.push(created);
+        return created;
+      },
+      update: async ({ where, data }: any) => {
+        const idx = employeesStore.findIndex((e) => e.id === where.id);
+        employeesStore[idx] = { ...employeesStore[idx], ...data };
+        return employeesStore[idx];
+      },
+    },
+  };
+
+  const createdEmpRes = await createEmployeeCore(
+    {
+      firstName: "Asha",
+      lastName: "Sen",
+      designation: "Care Coordinator",
+      contactNumber: "9876543210",
+      email: "asha.sen@example.com",
+      dateOfBirth: "1990-05-15",
+      joiningDate: "2026-11-01",
+      status: "ACTIVE",
+    },
+    "admin_001",
+    mockEmpDb
+  );
+  assert.strictEqual(createdEmpRes.success, true);
+  assert.strictEqual(createdEmpRes.employee.joiningDate.toISOString(), "2026-11-01T00:00:00.000Z");
+
+  // Simulate page reload + reopen in Edit modal & Table
+  const reloadedNov1 = await mockEmpDb.employee.findUnique({ where: { id: createdEmpRes.employee.id } });
+  assert.strictEqual(toCalendarDateInputValue(reloadedNov1.joiningDate), "2026-11-01");
+  assert.strictEqual(formatCalendarDate(reloadedNov1.joiningDate, "short"), "01 Nov 2026");
+
+  // Edit to 31 December 2026, save, reload & verify
+  const editDec31 = await updateEmployeeCore(
+    reloadedNov1.id,
+    { joiningDate: "2026-12-31" },
+    "admin_001",
+    mockEmpDb
+  );
+  assert.strictEqual(editDec31.success, true);
+  const reloadedDec31 = await mockEmpDb.employee.findUnique({ where: { id: reloadedNov1.id } });
+  assert.strictEqual(reloadedDec31.joiningDate.toISOString(), "2026-12-31T00:00:00.000Z");
+  assert.strictEqual(toCalendarDateInputValue(reloadedDec31.joiningDate), "2026-12-31");
+  assert.strictEqual(formatCalendarDate(reloadedDec31.joiningDate, "short"), "31 Dec 2026");
+
+  // Edit to 01 January 2027, save, reload & verify
+  const editJan1 = await updateEmployeeCore(
+    reloadedNov1.id,
+    { joiningDate: "2027-01-01" },
+    "admin_001",
+    mockEmpDb
+  );
+  assert.strictEqual(editJan1.success, true);
+  const reloadedJan1 = await mockEmpDb.employee.findUnique({ where: { id: reloadedNov1.id } });
+  assert.strictEqual(reloadedJan1.joiningDate.toISOString(), "2027-01-01T00:00:00.000Z");
+  assert.strictEqual(toCalendarDateInputValue(reloadedJan1.joiningDate), "2027-01-01");
+  assert.strictEqual(formatCalendarDate(reloadedJan1.joiningDate, "slash"), "01/01/2027");
+  assert.strictEqual(formatShortDate(reloadedJan1.joiningDate), "01 Jan 2027");
+  console.log("PASS: 5. End-to-end employee create/edit/reload round-trip verified for 2026-11-01, 2026-12-31, & 2027-01-01");
 
   console.log("\nALL CALENDAR DATE & MEMBER DELETION WORKFLOW CHECKS PASSED!");
 }

@@ -762,7 +762,7 @@ export function EmployeesClient({
                               {emp.dateOfBirth && (
                                 <div className="flex items-center gap-1.5 text-xs text-slate-600">
                                   <Cake className="h-3 w-3 text-amber-500 shrink-0" />
-                                  <span>{new Date(emp.dateOfBirth).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</span>
+                                  <span>{formatDate(emp.dateOfBirth)}</span>
                                 </div>
                               )}
                             </div>

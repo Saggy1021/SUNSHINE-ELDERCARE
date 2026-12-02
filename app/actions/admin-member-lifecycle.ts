@@ -580,9 +580,24 @@ export async function requestMemberDeletionOtpCore(
     return { success: false, error: "Requesting administrator email not found." };
   }
 
+  // Resolve Sunshine Eldercare's registered administrative email recipient
+  const PRIMARY_ADMIN_EMAIL = "info.sunshineeldercare@gmail.com";
+  let recipientEmail = PRIMARY_ADMIN_EMAIL;
+  if (typeof database.user?.findFirst === "function") {
+    const ownerAccount = await database.user
+      .findFirst({
+        where: { email: PRIMARY_ADMIN_EMAIL },
+        select: { email: true },
+      })
+      .catch(() => null);
+    if (ownerAccount?.email) {
+      recipientEmail = ownerAccount.email;
+    }
+  }
+
   // Check rate limit on OTP resends
   try {
-    await RateLimitService.checkLimit('OTP_RESEND', adminUser.email);
+    await RateLimitService.checkLimit('OTP_RESEND', recipientEmail);
   } catch (err: any) {
     if (err?.name === 'RateLimitError') {
       return { success: false, error: "Too many verification code requests. Please wait before requesting another." };
@@ -633,7 +648,7 @@ export async function requestMemberDeletionOtpCore(
     }
   });
 
-  // Dispatch email to administrator's registered address
+  // Dispatch email to the registered Sunshine Eldercare administrative address
   const template = memberDeletionOtpEmail({
     adminName: adminUser.name || adminUser.email,
     memberName: eligibility.member.name || eligibility.member.email,
@@ -645,7 +660,7 @@ export async function requestMemberDeletionOtpCore(
   });
 
   await emailService.send({
-    to: adminUser.email,
+    to: recipientEmail,
     subject: template.subject,
     html: template.html,
     text: template.text
@@ -664,16 +679,17 @@ export async function requestMemberDeletionOtpCore(
       deletionMode: eligibility.deletionMode,
       dependencies: eligibility.dependencies || [],
       adminEmail: adminUser.email,
+      otpSentTo: recipientEmail,
       expiresAt: expires.toISOString()
     },
     database
   );
 
-  const maskedEmail = adminUser.email.replace(/(.{2})(.*)(?=@)/, (_: any, a: any, b: any) => a + '*'.repeat(b.length));
+  const maskedEmail = recipientEmail.replace(/(.{2})(.*)(?=@)/, (_: any, a: any, b: any) => a + '*'.repeat(b.length));
 
   return {
     success: true,
-    message: `A 6-digit verification code has been dispatched to ${maskedEmail}. It expires in 5 minutes.`,
+    message: `A 6-digit verification code has been dispatched to the registered Sunshine Eldercare administrative email (${maskedEmail}). It expires in 5 minutes.`,
     targetMemberId: eligibility.member.memberId,
     deletionMode: eligibility.deletionMode,
     hasFinancialDependencies: eligibility.hasFinancialDependencies,
@@ -1187,8 +1203,8 @@ export async function ownerApproveAndExecuteDeletionCore(
               spouseFirstName: null,
               spouseLastName: null,
               spouseDateOfBirth: null,
+              spouseGender: null,
               spouseMobileNumber: null,
-              spouseEmail: null,
               spouseIdProofType: null,
               spouseIdProofNumber: null,
               preferredVisitDay: null,
@@ -1205,9 +1221,14 @@ export async function ownerApproveAndExecuteDeletionCore(
           data: {
             firstName: "Deleted",
             lastName: "Recipient",
+            dateOfBirth: null,
+            gender: null,
             address: null,
             city: null,
+            landmark: null,
             contactNumber: null,
+            medicalNotes: null,
+            status: "INACTIVE",
           },
         }).catch(() => {});
 

@@ -171,137 +171,152 @@ export async function createEmployee(data: EmployeeInput): Promise<{ success: bo
   }
 }
 
+/**
+ * Transactional/server employee update core: validates fields, preserves read-only Employee ID,
+ * parses Joining Date via canonical calendar-date helper without timezone shifts, and writes audit log.
+ */
+export async function updateEmployeeCore(
+  id: string,
+  data: Partial<EmployeeInput>,
+  actorUserId: string,
+  database: any = db
+): Promise<{ success: boolean; employee?: any; error?: string }> {
+  const current = await database.employee.findUnique({ where: { id } });
+  if (!current) return { success: false, error: "Employee not found." };
+
+  if (data.firstName !== undefined && (!data.firstName || data.firstName.trim().length < 2)) {
+    return { success: false, error: "First name must be at least 2 characters." };
+  }
+  if (data.lastName !== undefined && (!data.lastName || data.lastName.trim().length < 1)) {
+    return { success: false, error: "Last name is required." };
+  }
+  if (data.designation !== undefined && (!data.designation || data.designation.trim().length < 2)) {
+    return { success: false, error: "Designation is required." };
+  }
+
+  let sanitizedContact: string | null = current.contactNumber;
+  if (data.contactNumber !== undefined) {
+    const trimmedContact = data.contactNumber.trim();
+    if (!trimmedContact) {
+      return { success: false, error: "Contact / Mobile number is required." };
+    }
+    const digitsOnly = trimmedContact.replace(/\D/g, "");
+    const is10 = digitsOnly.length === 10;
+    const is12 = digitsOnly.length === 12 && digitsOnly.startsWith("91");
+    const is11 = digitsOnly.length === 11 && digitsOnly.startsWith("0");
+    if (!is10 && !is12 && !is11) {
+      return { success: false, error: "Mobile number must be a valid 10-digit number." };
+    }
+    sanitizedContact = is12 ? digitsOnly.slice(2) : is11 ? digitsOnly.slice(1) : digitsOnly;
+  }
+
+  let sanitizedEmail: string | null = current.email;
+  if (data.email !== undefined) {
+    const trimmedEmail = data.email.trim().toLowerCase();
+    if (!trimmedEmail) {
+      return { success: false, error: "Email address is required." };
+    }
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(trimmedEmail)) {
+      return { success: false, error: "Invalid email address." };
+    }
+    const existingEmail = await database.employee.findFirst({
+      where: {
+        email: {
+          equals: trimmedEmail,
+          mode: "insensitive",
+        },
+        id: { not: id },
+      },
+    });
+    if (existingEmail) {
+      return {
+        success: false,
+        error: `An employee with email "${trimmedEmail}" already exists.`,
+      };
+    }
+    sanitizedEmail = trimmedEmail;
+  }
+
+  let dobDate: Date | null = current.dateOfBirth;
+  if (data.dateOfBirth !== undefined) {
+    const dobStr = data.dateOfBirth?.trim();
+    if (!dobStr) {
+      if (current.dateOfBirth !== null) {
+        return { success: false, error: "Date of Birth is required." };
+      }
+      dobDate = null;
+    } else {
+      const parsedDob = parseCalendarDateToUTC(dobStr) || new Date(dobStr);
+      if (isNaN(parsedDob.getTime())) {
+        return { success: false, error: "Invalid Date of Birth format." };
+      }
+      const now = new Date();
+      if (parsedDob > now) {
+        return { success: false, error: "Date of Birth cannot be in the future." };
+      }
+      if (parsedDob.getUTCFullYear() < 1900) {
+        return { success: false, error: "Date of Birth year must be 1900 or later." };
+      }
+      dobDate = parsedDob;
+    }
+  }
+
+  let parsedJoiningDate: Date | null = current.joiningDate ?? null;
+  if (data.joiningDate !== undefined) {
+    const jdStr = data.joiningDate?.trim();
+    if (!jdStr) {
+      parsedJoiningDate = null;
+    } else {
+      const jd = parseCalendarDateToUTC(jdStr);
+      if (!jd) {
+        return { success: false, error: "Invalid Joining Date format." };
+      }
+      parsedJoiningDate = jd;
+    }
+  }
+
+  const employee = await database.employee.update({
+    where: { id },
+    data: {
+      employeeId: current.employeeId,
+      firstName: data.firstName !== undefined ? data.firstName.trim() : current.firstName,
+      lastName: data.lastName !== undefined ? data.lastName.trim() : current.lastName,
+      designation: data.designation !== undefined ? data.designation.trim() : current.designation,
+      dateOfBirth: dobDate,
+      joiningDate: parsedJoiningDate,
+      contactNumber: sanitizedContact,
+      email: sanitizedEmail,
+      photoReference: data.photoReference !== undefined ? data.photoReference : current.photoReference,
+      status: data.status || current.status,
+      publicBiography: data.publicBiography !== undefined ? data.publicBiography : current.publicBiography,
+    },
+  });
+
+  await logAudit(
+    actorUserId,
+    "EMPLOYEE_UPDATED",
+    "Employee",
+    employee.id,
+    {
+      updatedFields: Object.keys(data),
+      employeeId: employee.employeeId,
+      joiningDate: employee.joiningDate ? new Date(employee.joiningDate).toISOString() : null,
+    },
+    database
+  );
+
+  return { success: true, employee };
+}
+
 export async function updateEmployee(id: string, data: Partial<EmployeeInput>): Promise<{ success: boolean; employee?: any; error?: string }> {
   try {
     const admin = await requirePermission("EMPLOYEE_EDIT")
-
-    const current = await db.employee.findUnique({ where: { id } });
-    if (!current) return { success: false, error: "Employee not found." };
-
-    if (data.firstName !== undefined && (!data.firstName || data.firstName.trim().length < 2)) {
-      return { success: false, error: "First name must be at least 2 characters." };
+    const result = await updateEmployeeCore(id, data, admin.userId, db)
+    if (result.success) {
+      revalidatePath('/admin/employees');
     }
-    if (data.lastName !== undefined && (!data.lastName || data.lastName.trim().length < 1)) {
-      return { success: false, error: "Last name is required." };
-    }
-    if (data.designation !== undefined && (!data.designation || data.designation.trim().length < 2)) {
-      return { success: false, error: "Designation is required." };
-    }
-
-    // Contact number validation (mandatory when editing)
-    let sanitizedContact: string | null = current.contactNumber;
-    if (data.contactNumber !== undefined) {
-      const trimmedContact = data.contactNumber.trim();
-      if (!trimmedContact) {
-        return { success: false, error: "Contact / Mobile number is required." };
-      }
-      const digitsOnly = trimmedContact.replace(/\D/g, "");
-      const is10 = digitsOnly.length === 10;
-      const is12 = digitsOnly.length === 12 && digitsOnly.startsWith("91");
-      const is11 = digitsOnly.length === 11 && digitsOnly.startsWith("0");
-      if (!is10 && !is12 && !is11) {
-        return { success: false, error: "Mobile number must be a valid 10-digit number." };
-      }
-      sanitizedContact = is12 ? digitsOnly.slice(2) : is11 ? digitsOnly.slice(1) : digitsOnly;
-    }
-
-    // Email validation and duplicate check
-    let sanitizedEmail: string | null = current.email;
-    if (data.email !== undefined) {
-      const trimmedEmail = data.email.trim().toLowerCase();
-      if (!trimmedEmail) {
-        return { success: false, error: "Email address is required." };
-      }
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!emailRegex.test(trimmedEmail)) {
-        return { success: false, error: "Invalid email address." };
-      }
-      // Check for conflict with another employee
-      const existingEmail = await db.employee.findFirst({
-        where: {
-          email: {
-            equals: trimmedEmail,
-            mode: "insensitive",
-          },
-          id: { not: id },
-        },
-      });
-      if (existingEmail) {
-        return {
-          success: false,
-          error: `An employee with email "${trimmedEmail}" already exists.`,
-        };
-      }
-      sanitizedEmail = trimmedEmail;
-    }
-
-    // Date of Birth validation (preserve existing null DOB if left empty on an existing record with null DOB)
-    let dobDate: Date | null = current.dateOfBirth;
-    if (data.dateOfBirth !== undefined) {
-      const dobStr = data.dateOfBirth?.trim();
-      if (!dobStr) {
-        if (current.dateOfBirth !== null) {
-          return { success: false, error: "Date of Birth is required." };
-        }
-        dobDate = null;
-      } else {
-        const parsedDob = new Date(dobStr);
-        if (isNaN(parsedDob.getTime())) {
-          return { success: false, error: "Invalid Date of Birth format." };
-        }
-        const now = new Date();
-        if (parsedDob > now) {
-          return { success: false, error: "Date of Birth cannot be in the future." };
-        }
-        if (parsedDob.getFullYear() < 1900) {
-          return { success: false, error: "Date of Birth year must be 1900 or later." };
-        }
-        dobDate = parsedDob;
-      }
-    }
-
-    let parsedJoiningDate: Date | null = current.joiningDate ?? null;
-    if (data.joiningDate !== undefined) {
-      const jdStr = data.joiningDate?.trim();
-      if (!jdStr) {
-        parsedJoiningDate = null;
-      } else {
-        const jd = parseCalendarDateToUTC(jdStr);
-        if (!jd) {
-          return { success: false, error: "Invalid Joining Date format." };
-        }
-        parsedJoiningDate = jd;
-      }
-    }
-
-    // Employee ID must remain strictly read-only: do NOT allow changing employeeId
-    const targetEmployeeId = current.employeeId;
-
-    const employee = await db.employee.update({
-      where: { id },
-      data: {
-        employeeId: targetEmployeeId,
-        firstName: data.firstName !== undefined ? data.firstName.trim() : current.firstName,
-        lastName: data.lastName !== undefined ? data.lastName.trim() : current.lastName,
-        designation: data.designation !== undefined ? data.designation.trim() : current.designation,
-        dateOfBirth: dobDate,
-        joiningDate: parsedJoiningDate,
-        contactNumber: sanitizedContact,
-        email: sanitizedEmail,
-        photoReference: data.photoReference !== undefined ? data.photoReference : current.photoReference,
-        status: data.status || current.status,
-        publicBiography: data.publicBiography !== undefined ? data.publicBiography : current.publicBiography,
-      }
-    });
-
-    await logAudit(admin.userId, "EMPLOYEE_UPDATED", "Employee", employee.id, {
-      updatedFields: Object.keys(data),
-      employeeId: employee.employeeId,
-    });
-
-    revalidatePath('/admin/employees');
-
-    return { success: true, employee };
+    return result;
   } catch (err: any) {
     console.error("[updateEmployee] Error:", err);
     return { success: false, error: err?.message || "Failed to update employee." };

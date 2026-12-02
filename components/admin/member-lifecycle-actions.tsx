@@ -611,7 +611,7 @@ export function MemberLifecycleActions({
                       placeholder="e.g. 123456"
                       className="w-full px-3 py-2 border border-slate-200 rounded-lg text-center font-mono text-lg tracking-widest font-bold bg-slate-50 focus:border-rose-500 focus:bg-white outline-none"
                     />
-                    <p className="text-[11px] text-slate-400 mt-1">Check your registered administrator inbox. Code expires in 5 minutes.</p>
+                    <p className="text-[11px] text-slate-400 mt-1">Check the registered Sunshine Eldercare administrative inbox (info.sunshineeldercare@gmail.com). Code expires in 5 minutes.</p>
                   </div>
 
                   <div>
