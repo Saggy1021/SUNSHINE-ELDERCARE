@@ -6,6 +6,7 @@
  */
 
 import { getEmailConfig } from './config'
+import { OFFICIAL_COMPANY_ADDRESS } from '../../config/business-data'
 
 // ---------------------------------------------------------------------------
 // Base Layout
@@ -42,7 +43,7 @@ export function baseLayout(bodyContent: string): string {
         <tr>
           <td style="background-color:#f8fafc;padding:20px 32px;border-top:1px solid #e2e8f0;text-align:center;">
             <p style="margin:0;color:#94a3b8;font-size:12px;">© ${new Date().getFullYear()} ${config.companyName}. All rights reserved.</p>
-            <p style="margin:4px 0 0;color:#94a3b8;font-size:11px;">Kolkata, West Bengal, India</p>
+            <p style="margin:4px 0 0;color:#94a3b8;font-size:11px;">${OFFICIAL_COMPANY_ADDRESS}</p>
           </td>
         </tr>
       </table>

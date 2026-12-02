@@ -1470,7 +1470,7 @@ model PayrollPolicy {
   policyKey              String   @unique @default("DEFAULT")
   companyName            String   @default("SUNSHINE ELDERCARE")
   companyLegalName       String   @default("Sunshine Eldercare Private Limited")
-  companyAddress         String   @default("Salt Lake Sector 5, Kolkata, West Bengal - 700091")
+  companyAddress         String   @default("1/67 Naktala, N.S.C Bose Road, Kolkata - 700047, West Bengal, India")
   contactEmail           String   @default("info.sunshineeldercare@gmail.com")
   senderEmail            String   @default("info.sunshineeldercare@gmail.com")
   weeklyOffDays                Json     @default("[0]") // Array of JS weekday ints in IST (0 = Sunday)

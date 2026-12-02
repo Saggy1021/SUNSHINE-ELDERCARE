@@ -35,7 +35,7 @@ function createInMemoryPayrollMockDb() {
         policyKey: "DEFAULT",
         companyName: "SUNSHINE ELDERCARE",
         companyLegalName: "Sunshine Eldercare Private Limited",
-        companyAddress: "Salt Lake Sector 5, Kolkata, West Bengal - 700091",
+        companyAddress: "1/67 Naktala, N.S.C Bose Road, Kolkata - 700047, West Bengal, India",
         contactEmail: "info.sunshineeldercare@gmail.com",
         senderEmail: "care@sunshineeldercare.in",
         weeklyOffDays: [0],
@@ -733,6 +733,10 @@ async function runPayrollTests() {
   assert.strictEqual(maskBankAccount("50100123456789"), "XXXXXXXXXX6789");
   assert.strictEqual(maskAadhaarNumber("7012 7685 5678"), "XXXXXXXX5678");
   assert.strictEqual(amountToIndianWords(25000), "Rupees Twenty Five Thousand Only");
+  assert.strictEqual(
+    store.payslip[0]?.snapshotData?.company?.address,
+    "1/67 Naktala, N.S.C Bose Road, Kolkata - 700047, West Bengal, India"
+  );
 
   const payslipPdfSrc = fs.readFileSync(
     path.join(process.cwd(), "lib/services/payroll/payslip-pdf.ts"),

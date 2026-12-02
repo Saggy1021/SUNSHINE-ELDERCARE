@@ -1,7 +1,28 @@
+export const OFFICIAL_COMPANY_NAME = "Sunshine Eldercare";
+export const OFFICIAL_COMPANY_LEGAL_NAME = "Sunshine Eldercare Private Limited";
+export const OFFICIAL_COMPANY_ADDRESS =
+  "1/67 Naktala, N.S.C Bose Road, Kolkata - 700047, West Bengal, India";
+export const OFFICIAL_COMPANY_CONTACT_EMAIL = "info.sunshineeldercare@gmail.com";
+export const OFFICIAL_COMPANY_PHONE = "033-40585515";
+
+/**
+ * Resolves the company's official registered address and upgrades any legacy
+ * placeholder strings (e.g. from cached snapshots or older DB defaults).
+ */
+export function resolveOfficialCompanyAddress(address?: string | null): string {
+  const trimmed = address?.trim();
+  if (!trimmed) return OFFICIAL_COMPANY_ADDRESS;
+  const lower = trimmed.toLowerCase();
+  if (lower.includes("salt lake sector 5") || lower.includes("123 sunshine avenue")) {
+    return OFFICIAL_COMPANY_ADDRESS;
+  }
+  return trimmed;
+}
+
 export const businessData = {
-  name: "Sunshine Eldercare",
-  phone: "033-40585515",
-  email: "INFO.SUNSHINEELDERCARE@GMAIL.COM",
+  name: OFFICIAL_COMPANY_NAME,
+  phone: OFFICIAL_COMPANY_PHONE,
+  email: OFFICIAL_COMPANY_CONTACT_EMAIL.toUpperCase(),
   address: "1/67 NAKTALA, N.S.C BOSE ROAD, KOLKATA - 700047, WEST BENGAL, INDIA",
   socialLinks: {
     facebook: "",

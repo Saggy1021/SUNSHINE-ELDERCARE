@@ -5,11 +5,12 @@ import { Calendar, Send, Check } from 'lucide-react'
 import { Reveal } from './reveal'
 import { Eyebrow } from './ornaments'
 import { submitContactForm } from '@/app/actions/contact'
+import { businessData } from '@/lib/config/business-data'
 
 const contactInfo = {
-  address: "1/67 NAKTALA, N.S.C BOSE ROAD, KOLKATA - 700047, WEST BENGAL, INDIA",
-  email: "INFO.SUNSHINEELDERCARE@GMAIL.COM",
-  phone: "033-40585515",
+  address: businessData.address,
+  email: businessData.email,
+  phone: businessData.phone,
 }
 
 function InstagramIcon(props: SVGProps<SVGSVGElement>) {

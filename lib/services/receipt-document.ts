@@ -1,5 +1,6 @@
 import { db } from "../db";
 import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
+import { OFFICIAL_COMPANY_ADDRESS, OFFICIAL_COMPANY_LEGAL_NAME } from "../config/business-data";
 
 function formatINR(amount: number): string {
   const formatted = new Intl.NumberFormat('en-IN', {
@@ -59,8 +60,8 @@ export class ReceiptDocumentService {
     page.drawText('MONEY RECEIPT', { x: width - 230, y: height - 50, size: 18, font: boldFont, color: brandColor });
     
     // Business Info
-    page.drawText('Sunshine Eldercare Private Limited', { x: 50, y: height - 68, size: 9, font: boldFont });
-    page.drawText('Salt Lake Sector 5, Kolkata, West Bengal - 700091', { x: 50, y: height - 80, size: 8, font, color: mutedColor });
+    page.drawText(OFFICIAL_COMPANY_LEGAL_NAME, { x: 50, y: height - 68, size: 9, font: boldFont });
+    page.drawText(OFFICIAL_COMPANY_ADDRESS, { x: 50, y: height - 80, size: 8, font, color: mutedColor });
     page.drawText('support@sunshineeldercare.in | www.sunshineeldercare.in', { x: 50, y: height - 92, size: 8, font, color: mutedColor });
 
     // Receipt Meta Box (Right Side)

@@ -2,6 +2,12 @@ import { db as prisma } from "@/lib/db";
 import { emailService as defaultEmailService } from "@/lib/services/email";
 import { logger } from "@/lib/logger";
 import {
+  OFFICIAL_COMPANY_ADDRESS,
+  OFFICIAL_COMPANY_CONTACT_EMAIL,
+  OFFICIAL_COMPANY_LEGAL_NAME,
+  resolveOfficialCompanyAddress,
+} from "@/lib/config/business-data";
+import {
   calculateMonthlyPayroll,
   computeFixedMonthlyGross,
   maskAadhaarNumber,
@@ -131,9 +137,9 @@ export class PayrollService {
         data: {
           policyKey: "DEFAULT",
           companyName: "SUNSHINE ELDERCARE",
-          companyLegalName: "Sunshine Eldercare Private Limited",
-          companyAddress: "Salt Lake Sector 5, Kolkata, West Bengal - 700091",
-          contactEmail: "info.sunshineeldercare@gmail.com",
+          companyLegalName: OFFICIAL_COMPANY_LEGAL_NAME,
+          companyAddress: OFFICIAL_COMPANY_ADDRESS,
+          contactEmail: OFFICIAL_COMPANY_CONTACT_EMAIL,
           senderEmail: "care@sunshineeldercare.in",
           weeklyOffDays: [0], // Sunday paid weekly off
           lwpDeductionBasis: "CALENDAR_DAYS",
@@ -144,6 +150,11 @@ export class PayrollService {
           unapprovedAbsenceRule: "REQUIRE_REVIEW",
         },
       });
+    } else {
+      const normalizedAddress = resolveOfficialCompanyAddress(policy.companyAddress);
+      if (normalizedAddress !== policy.companyAddress) {
+        policy = { ...policy, companyAddress: normalizedAddress };
+      }
     }
     return policy;
   }
@@ -2017,9 +2028,9 @@ export class PayrollService {
       ...rawSnapshot,
       company: {
         name: rawSnapshot.company?.name || policy?.companyName || "SUNSHINE ELDERCARE",
-        legalName: rawSnapshot.company?.legalName || policy?.companyLegalName || "Sunshine Eldercare Private Limited",
-        address: rawSnapshot.company?.address || policy?.companyAddress || "",
-        contactEmail: rawSnapshot.company?.contactEmail || policy?.contactEmail || "info.sunshineeldercare@gmail.com",
+        legalName: rawSnapshot.company?.legalName || policy?.companyLegalName || OFFICIAL_COMPANY_LEGAL_NAME,
+        address: resolveOfficialCompanyAddress(rawSnapshot.company?.address || policy?.companyAddress),
+        contactEmail: rawSnapshot.company?.contactEmail || policy?.contactEmail || OFFICIAL_COMPANY_CONTACT_EMAIL,
       },
       employee: {
         ...rawSnapshot.employee,

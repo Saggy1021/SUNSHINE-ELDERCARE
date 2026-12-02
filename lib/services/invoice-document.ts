@@ -1,5 +1,10 @@
 import { db } from "../db";
 import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
+import {
+  OFFICIAL_COMPANY_ADDRESS,
+  OFFICIAL_COMPANY_CONTACT_EMAIL,
+  OFFICIAL_COMPANY_PHONE,
+} from "../config/business-data";
 function formatINR(amount: number): string {
   const formatted = new Intl.NumberFormat('en-IN', {
     minimumFractionDigits: 2,
@@ -46,8 +51,8 @@ export class InvoiceDocumentService {
     page.drawText('INVOICE', { x: width - 150, y: height - 50, size: 24, font: boldFont });
     
     // Business Info
-    page.drawText('123 Sunshine Avenue, Care City, 400001', { x: 50, y: height - 70, size: 10, font });
-    page.drawText('info.sunshineeldercare@gmail.com | +91 98765 43210', { x: 50, y: height - 85, size: 10, font });
+    page.drawText(OFFICIAL_COMPANY_ADDRESS, { x: 50, y: height - 70, size: 9.5, font });
+    page.drawText(`${OFFICIAL_COMPANY_CONTACT_EMAIL} | ${OFFICIAL_COMPANY_PHONE}`, { x: 50, y: height - 85, size: 10, font });
 
     // Invoice Details
     page.drawText(`Invoice Number: ${invoice.invoiceNumber || invoice.referenceNumber}`, { x: width - 200, y: height - 90, size: 10, font: boldFont });

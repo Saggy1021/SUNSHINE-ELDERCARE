@@ -4,6 +4,7 @@ import { PDFDocument, PDFFont, PDFPage, rgb, StandardFonts } from "pdf-lib";
 import { PayslipSnapshot } from "./types";
 import { roundINR } from "./calculator";
 import { formatCalendarDate } from "../../utils/calendar-date";
+import { resolveOfficialCompanyAddress } from "../../config/business-data";
 
 const BLACK = rgb(0, 0, 0);
 const BORDER_COLOR = rgb(0.25, 0.25, 0.25);
@@ -216,7 +217,8 @@ export async function generatePayslipPdfBuffer(snapshot: PayslipSnapshot): Promi
   // Precompute dynamic heights so outer border wraps everything crisply
   // ------------------------------------------------------------------
   const maxAddressWidth = contentWidth - 220;
-  const addressLines = wrapTextToLines(snapshot.company?.address || "", regular, 8.5, maxAddressWidth).slice(0, 2);
+  const resolvedAddress = resolveOfficialCompanyAddress(snapshot.company?.address);
+  const addressLines = wrapTextToLines(resolvedAddress, regular, 8.5, maxAddressWidth).slice(0, 2);
   const headerBandH = addressLines.length > 1 ? 66 : 56;
   const titleBandH = 19;
   const empBoxH = 92;

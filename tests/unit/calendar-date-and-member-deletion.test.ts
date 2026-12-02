@@ -81,7 +81,7 @@ async function runCalendarDateTests() {
     policy: {
       companyName: "SUNSHINE ELDERCARE",
       companyLegalName: "Sunshine Eldercare Private Limited",
-      companyAddress: "Salt Lake Sector 5, Kolkata",
+      companyAddress: "1/67 Naktala, N.S.C Bose Road, Kolkata - 700047, West Bengal, India",
       contactEmail: "info.sunshineeldercare@gmail.com",
     },
     employee: {
@@ -118,6 +118,10 @@ async function runCalendarDateTests() {
   });
 
   assert.strictEqual(snapshot.employee.dateOfJoiningISO, "2026-11-01T00:00:00.000Z");
+  assert.strictEqual(
+    snapshot.company.address,
+    "1/67 Naktala, N.S.C Bose Road, Kolkata - 700047, West Bengal, India"
+  );
   const pdfBytes = await generatePayslipPdfBuffer(snapshot);
   assert.ok(pdfBytes.byteLength > 1000);
   console.log("PASS: 3. Payroll snapshot & PDF preserve 2026-11-01 canonical Date of Joining");

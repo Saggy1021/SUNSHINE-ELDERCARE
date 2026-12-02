@@ -9,6 +9,11 @@ import {
 import { PayslipSnapshot } from "./types";
 import { parseCalendarDateToUTC } from "../../utils/calendar-date";
 import type { PayslipLeaveSummary } from "./attendance-integration";
+import {
+  OFFICIAL_COMPANY_CONTACT_EMAIL,
+  OFFICIAL_COMPANY_LEGAL_NAME,
+  resolveOfficialCompanyAddress,
+} from "../../config/business-data";
 
 function formatDurationMinutesLabel(totalMinutes: number): string {
   const safe = Math.max(0, Math.round(totalMinutes || 0));
@@ -181,9 +186,9 @@ export function buildPayslipSnapshot(params: {
     periodEndISO: new Date(period.periodEnd).toISOString(),
     company: {
       name: policy.companyName || "SUNSHINE ELDERCARE",
-      legalName: policy.companyLegalName || "Sunshine Eldercare Private Limited",
-      address: policy.companyAddress || "Salt Lake Sector 5, Kolkata, West Bengal - 700091",
-      contactEmail: policy.contactEmail || "info.sunshineeldercare@gmail.com",
+      legalName: policy.companyLegalName || OFFICIAL_COMPANY_LEGAL_NAME,
+      address: resolveOfficialCompanyAddress(policy.companyAddress),
+      contactEmail: policy.contactEmail || OFFICIAL_COMPANY_CONTACT_EMAIL,
     },
     employee: {
       id: employee.id,
