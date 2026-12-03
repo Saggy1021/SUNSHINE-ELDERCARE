@@ -31,6 +31,7 @@ const BUILT_IN_TEMPLATES = [
   { code: "PAYMENT_VERIFIED", name: "Payment Verified", defaultSubject: "Payment Verified Successfully" },
   { code: "MEMBERSHIP_ACTIVATED", name: "Membership Activated", defaultSubject: "Your Membership is Active" },
   { code: "MEMBERSHIP_SCHEDULED", name: "Membership Scheduled", defaultSubject: "Your Membership is Scheduled" },
+  { code: "MEMBERSHIP_EXPIRY_REMINDER", name: "Membership Expiry Reminder (7-Day / Manual)", defaultSubject: "Sunshine Eldercare — Your Membership Expires in 7 Days" },
   { code: "PAYMENT_REJECTED", name: "Payment Rejected", defaultSubject: "Update on Your Payment" },
   { code: "ADMIN_INQUIRY_RECEIVED", name: "New Inquiry (Admin)", defaultSubject: "New Website Inquiry" },
 ];

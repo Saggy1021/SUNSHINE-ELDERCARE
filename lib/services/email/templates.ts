@@ -6,7 +6,11 @@
  */
 
 import { getEmailConfig } from './config'
-import { OFFICIAL_COMPANY_ADDRESS } from '../../config/business-data'
+import {
+  OFFICIAL_COMPANY_ADDRESS,
+  OFFICIAL_COMPANY_CONTACT_EMAIL,
+  OFFICIAL_COMPANY_PHONE,
+} from '../../config/business-data'
 
 // ---------------------------------------------------------------------------
 // Base Layout
@@ -603,4 +607,92 @@ export function adminCreationOtpEmail(data: {
   const text = `CRITICAL: New Admin Creation Verification Code\n\nProposed Admin: ${data.proposedAdminName} (${data.proposedAdminEmail})\nRoles: ${data.roleNames}\n\nYour 6-digit OTP is: ${data.otp}\n\nExpires in 5 minutes. Dispatched exclusively to Primary Owner. Single-use only.`
   return { subject, html, text }
 }
+
+export function membershipExpiryReminderEmail(data: {
+  recipientName?: string
+  recipientRole?: 'MEMBER' | 'SPONSOR'
+  memberName: string
+  spouseName?: string | null
+  memberId?: string | null
+  planName: string
+  membershipType: string
+  expiryDate: string
+  daysRemaining: number
+  renewUrl: string
+}): { subject: string; html: string; text: string } {
+  const days = data.daysRemaining
+  const isSevenDays = days === 7
+  const subject = isSevenDays
+    ? 'Sunshine Eldercare — Your Membership Expires in 7 Days'
+    : days > 0
+      ? `Sunshine Eldercare — Your Membership Expires in ${days} Day${days === 1 ? '' : 's'}`
+      : days === 0
+        ? 'Sunshine Eldercare — Your Membership Expires Today'
+        : 'Sunshine Eldercare — Membership Renewal Reminder'
+
+  const greetingName = data.recipientName || data.memberName
+  const remainingCopyHtml = isSevenDays
+    ? `This is a reminder that <strong>only 7 days remain</strong> before the Sunshine Eldercare membership for <strong>${data.memberName}</strong> expires.`
+    : days > 0
+      ? `This is a reminder that <strong>${days} day${days === 1 ? '' : 's'} remain</strong> before the Sunshine Eldercare membership for <strong>${data.memberName}</strong> expires.`
+      : days === 0
+        ? `This is a reminder that the Sunshine Eldercare membership for <strong>${data.memberName}</strong> expires <strong>today (${data.expiryDate})</strong>.`
+        : `This is a reminder that the Sunshine Eldercare membership for <strong>${data.memberName}</strong> expired on <strong>${data.expiryDate}</strong>.`
+
+  const remainingCopyText = isSevenDays
+    ? `Only 7 days remain before the Sunshine Eldercare membership for ${data.memberName} expires.`
+    : days > 0
+      ? `${days} day${days === 1 ? '' : 's'} remain before the Sunshine Eldercare membership for ${data.memberName} expires.`
+      : days === 0
+        ? `The Sunshine Eldercare membership for ${data.memberName} expires today (${data.expiryDate}).`
+        : `The Sunshine Eldercare membership for ${data.memberName} expired on ${data.expiryDate}.`
+
+  const rows: [string, string][] = [
+    ['Member Name', data.memberName],
+    ...(data.spouseName && data.spouseName !== 'N/A' ? [['Spouse Name', data.spouseName] as [string, string]] : []),
+    ...(data.memberId ? [['Membership ID', data.memberId] as [string, string]] : []),
+    ['Membership / Plan', data.planName],
+    ['Membership Type', data.membershipType],
+    ['Expiry Date', data.expiryDate],
+    [
+      'Days Remaining',
+      days > 0 ? `${days} Day${days === 1 ? '' : 's'}` : days === 0 ? 'Expires Today' : `Expired (${Math.abs(days)} day${Math.abs(days) === 1 ? '' : 's'} ago)`,
+    ],
+  ]
+
+  const html = baseLayout(`
+    ${heading('Membership Renewal Reminder')}
+    ${paragraph(`Dear ${greetingName},`)}
+    ${paragraph(remainingCopyHtml)}
+    ${detailsTable(rows)}
+    ${paragraph(`To avoid any interruption in care visits and emergency support, please submit a renewal request from your Sunshine Eldercare dashboard or contact our care desk directly:`)}
+    ${detailsTable([
+      ['Phone', OFFICIAL_COMPANY_PHONE],
+      ['Email', OFFICIAL_COMPANY_CONTACT_EMAIL],
+      ['Office Address', OFFICIAL_COMPANY_ADDRESS],
+    ])}
+    ${ctaButton('Submit Renewal Request', data.renewUrl)}
+  `)
+
+  const text = [
+    `Dear ${greetingName},`,
+    '',
+    remainingCopyText,
+    '',
+    `Member Name: ${data.memberName}`,
+    ...(data.spouseName && data.spouseName !== 'N/A' ? [`Spouse Name: ${data.spouseName}`] : []),
+    ...(data.memberId ? [`Membership ID: ${data.memberId}`] : []),
+    `Membership / Plan: ${data.planName} (${data.membershipType})`,
+    `Expiry Date: ${data.expiryDate}`,
+    '',
+    'To renew without any interruption in care services, submit a renewal request online:',
+    data.renewUrl,
+    '',
+    `Or contact Sunshine Eldercare at ${OFFICIAL_COMPANY_PHONE} / ${OFFICIAL_COMPANY_CONTACT_EMAIL}.`,
+    OFFICIAL_COMPANY_ADDRESS,
+  ].join('\n')
+
+  return { subject, html, text }
+}
+
 

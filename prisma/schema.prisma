@@ -68,6 +68,10 @@ model User {
   // Member Complaints relation
   complaints                   MemberComplaint[]
 
+  // Renewal Reminder Logs
+  renewalReminderLogs          RenewalReminderLog[]
+  triggeredRenewalReminders    RenewalReminderLog[] @relation("RenewalReminderTriggeredBy")
+
   @@index([role, status])
   @@index([createdAt])
 }
@@ -349,9 +353,10 @@ model Subscription {
   carePlan   CarePlan?            @relation(fields: [carePlanId], references: [id], onDelete: Restrict)
   customPlan CustomPlanAgreement? @relation(fields: [customPlanId], references: [id], onDelete: Restrict)
 
-  addOns          SubscriptionAddOn[]
-  renewalRequests RenewalRequest[]
-  careCases       CareCase[]
+  addOns              SubscriptionAddOn[]
+  renewalRequests     RenewalRequest[]
+  careCases           CareCase[]
+  renewalReminderLogs RenewalReminderLog[]
 
   createdAt DateTime         @default(now())
   updatedAt DateTime         @updatedAt
@@ -1839,6 +1844,34 @@ model PayrollAuditLog {
 
   @@index([payrollPeriodId, createdAt])
   @@index([employeeId, createdAt])
+}
+
+model RenewalReminderLog {
+  id                String    @id @default(cuid())
+  subscriptionId    String
+  userId            String
+  triggerType       String    // AUTO_7_DAY | MANUAL
+  recipientRole     String    // MEMBER | SPONSOR
+  recipientEmail    String?
+  cycleEndDate      String    // Canonical YYYY-MM-DD membership end date
+  autoCycleKey      String?   @unique // AUTO_7_DAY:<subscriptionId>:<cycleEndDate>:<recipientRole>
+  status            String    @default("PENDING") // PENDING | SENT | FAILED | SKIPPED_MISSING_EMAIL
+  providerName      String?
+  providerMessageId String?
+  providerResponse  String?   @db.Text
+  error             String?   @db.Text
+  triggeredById     String?
+  sentAt            DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  triggeredBy  User?        @relation("RenewalReminderTriggeredBy", fields: [triggeredById], references: [id], onDelete: SetNull)
+
+  @@index([subscriptionId, cycleEndDate])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([status, sentAt(sort: Desc)])
 }
 
 

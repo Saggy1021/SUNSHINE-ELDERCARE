@@ -1767,7 +1767,117 @@ export async function getMemberDetails(userId: string) {
   return fullUser;
 }
 
-// --- Renewal Requests ---
+// --- Renewal Requests & Renewal Management ---
+export async function getRenewalManagementDashboard() {
+  await requirePermission("RENEWAL_VIEW");
+  const { getRenewalManagementDashboardData } = await import("@/lib/services/renewal-management");
+  return getRenewalManagementDashboardData();
+}
+
+const inFlightManualReminderTokens = new Map<string, number>();
+
+export async function sendManualRenewalReminderAction(input: {
+  subscriptionId: string;
+  requestToken?: string;
+}) {
+  const adminId = await requirePermission("RENEWAL_APPROVE");
+
+  const subscriptionId = (input.subscriptionId || "").trim();
+  if (!subscriptionId) {
+    throw new Error("Subscription ID is required.");
+  }
+
+  const tokenKey = input.requestToken
+    ? `${subscriptionId}:${input.requestToken.trim()}`
+    : null;
+
+  // Guard against accidental rapid double-click on the same confirmation modal
+  const nowMs = Date.now();
+  for (const [k, ts] of inFlightManualReminderTokens.entries()) {
+    if (nowMs - ts > 60_000) inFlightManualReminderTokens.delete(k);
+  }
+  if (tokenKey && inFlightManualReminderTokens.has(tokenKey)) {
+    return {
+      success: false,
+      deduplicatedClick: true,
+      message: "This reminder request was already submitted.",
+    };
+  }
+  if (tokenKey) {
+    inFlightManualReminderTokens.set(tokenKey, nowMs);
+  }
+
+  if (tokenKey) {
+    const existingAudit = await db.auditLog.findFirst({
+      where: {
+        entityType: "Subscription",
+        entityId: subscriptionId,
+        action: "RENEWAL_REMINDER_MANUAL_SENT",
+        createdAt: { gte: new Date(nowMs - 60_000) },
+        metadata: { path: ["requestToken"], equals: input.requestToken },
+      },
+      select: { id: true },
+    });
+    if (existingAudit) {
+      return {
+        success: false,
+        deduplicatedClick: true,
+        message: "This reminder request was already processed.",
+      };
+    }
+  }
+
+  const { sendRenewalReminderForSubscription } = await import("@/lib/services/renewal-management");
+  const result = await sendRenewalReminderForSubscription({
+    subscriptionId,
+    triggerType: "MANUAL",
+    triggeredById: adminId,
+  });
+
+  await logAudit(adminId, "RENEWAL_REMINDER_MANUAL_SENT", "Subscription", subscriptionId, {
+    requestToken: input.requestToken || null,
+    cycleEndDate: result.cycleEndDate,
+    memberResult: result.memberResult,
+    sponsorResult: result.sponsorResult,
+  });
+
+  revalidatePath("/admin");
+  revalidatePath("/admin/renewals");
+
+  const statuses = [result.memberResult.status, result.sponsorResult.status];
+  const anySent = statuses.includes("SENT");
+  const anyFailed = statuses.includes("FAILED");
+
+  let message: string;
+  if (anySent && !anyFailed) {
+    const sentTargets = [
+      result.memberResult.status === "SENT" && result.memberResult.email
+        ? `Member (${result.memberResult.email})`
+        : null,
+      result.sponsorResult.status === "SENT" && result.sponsorResult.email
+        ? `Sponsor (${result.sponsorResult.email})`
+        : null,
+    ].filter(Boolean);
+    message = `Renewal reminder sent for ${result.memberName} to ${sentTargets.join(" & ")}.`;
+  } else if (anySent && anyFailed) {
+    message = `Partial delivery for ${result.memberName}: Member [${result.memberResult.status}], Sponsor [${result.sponsorResult.status}].`;
+  } else {
+    const reasons = [
+      result.memberResult.error ? `Member: ${result.memberResult.error}` : null,
+      result.sponsorResult.error ? `Sponsor: ${result.sponsorResult.error}` : null,
+    ].filter(Boolean);
+    message = `Reminder could not be delivered for ${result.memberName}.${reasons.length ? " " + reasons.join(" | ") : ""}`;
+  }
+
+  return {
+    success: anySent,
+    partialFailure: anySent && anyFailed,
+    deduplicatedClick: false,
+    result,
+    message,
+  };
+}
+
 export async function getRenewalRequests() {
   await requirePermission("RENEWAL_VIEW")
 

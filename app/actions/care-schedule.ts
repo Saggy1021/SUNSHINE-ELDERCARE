@@ -20,10 +20,22 @@ import {
   BirthdayEntry,
 } from "@/lib/services/birthday-calendar";
 import { MonthlyExcessHoursService } from "@/lib/services/monthly-excess-hours";
+import {
+  formatVisitParticipantNames,
+  unifyCoupleScheduleVisits,
+} from "@/lib/services/visit-schedule-presentation";
+import { formatFullNameWithSalutation } from "@/lib/utils/salutation";
 
 export interface ScheduleVisitDTO {
   id: string;
   careCaseId: string;
+  subscriptionId?: string | null;
+  memberProfileId?: string | null;
+  membershipType?: "SINGLE" | "COUPLE";
+  isCoupleVisit?: boolean;
+  primaryDisplayName?: string;
+  spouseDisplayName?: string | null;
+  groupedVisitIds?: string[];
   isEmergency?: boolean;
   emergencyClassification?: string;
   emergencyIncidentNumber?: string;
@@ -46,6 +58,7 @@ export interface ScheduleVisitDTO {
   member: {
     userId: string;
     name: string;
+    spouseName?: string | null;
     email: string; 
     memberId: string | null;
     serviceAddress: string | null;
@@ -288,13 +301,19 @@ async function appendEmergencyResponderVisits(
       }
 
       const isResolved = inc.status === "RESOLVED";
-      const memberSalutation = inc.user?.memberProfile?.salutation || "Mr";
+      const memberProfile = inc.user?.memberProfile;
+      const participant = formatVisitParticipantNames({
+        profileSalutation: memberProfile?.salutation,
+        profileFirstName: memberProfile?.firstName,
+        profileLastName: memberProfile?.lastName,
+        spouseSalutation: memberProfile?.spouseSalutation,
+        spouseFirstName: memberProfile?.spouseFirstName,
+        spouseLastName: memberProfile?.spouseLastName,
+        userName: inc.callerName || inc.user?.name || "Emergency Member",
+      });
       const memberName =
-        (inc.user?.memberProfile?.firstName
-          ? `${memberSalutation} ${inc.user.memberProfile.firstName} ${inc.user.memberProfile.lastName || ""}`.trim()
-          : null) ||
-        inc.callerName ||
-        inc.user?.name ||
+        (memberProfile?.firstName ? participant.primaryDisplayName : null) ||
+        formatFullNameWithSalutation({ fallbackName: inc.callerName || inc.user?.name || "Emergency Member" }) ||
         "Emergency Member";
 
       const start = inc.dispatchedAt || inc.triggeredAt;
@@ -454,9 +473,13 @@ export async function getScheduleVisits(filters: {
           u.id AS "userId",
           u.name AS "userName",
           u.email AS "userEmail",
+          mp.id AS "memberProfileId",
           mp.salutation AS "profileSalutation",
           mp."firstName" AS "profileFirstName",
           mp."lastName" AS "profileLastName",
+          mp."spouseSalutation" AS "spouseSalutation",
+          mp."spouseFirstName" AS "spouseFirstName",
+          mp."spouseLastName" AS "spouseLastName",
           mp."memberId" AS "profileMemberId",
           mp."serviceAddress" AS "profileServiceAddress",
           mp."mobileNumber" AS "profileMobileNumber",
@@ -464,6 +487,8 @@ export async function getScheduleVisits(filters: {
           mp."preferredVisitTime" AS "preferredVisitTime",
           mp."preferredVisitFrequency" AS "preferredVisitFrequency",
           mp."preferredVisitFortnightlyPattern" AS "preferredVisitFortnightlyPattern",
+          sub.id AS "subscriptionId",
+          sub."variantType" AS "subVariantType",
           cp.name AS "carePlanName",
           emp.id AS "empId",
           emp."employeeId" AS "empEmployeeId",
@@ -520,7 +545,8 @@ export async function getScheduleVisits(filters: {
           const matchElder = `${v.elderFirstName || ""} ${v.elderLastName || ""}`.toLowerCase().includes(q);
           const matchMember =
             (v.userName && v.userName.toLowerCase().includes(q)) ||
-            `${v.profileFirstName || ""} ${v.profileLastName || ""}`.toLowerCase().includes(q);
+            `${v.profileFirstName || ""} ${v.profileLastName || ""}`.toLowerCase().includes(q) ||
+            `${v.spouseFirstName || ""} ${v.spouseLastName || ""}`.toLowerCase().includes(q);
           const matchMid = v.profileMemberId && v.profileMemberId.toLowerCase().includes(q);
           if (!matchElder && !matchMember && !matchMid) {
             continue;
@@ -544,15 +570,20 @@ export async function getScheduleVisits(filters: {
           }
         }
 
-        const memberSalutation = v.profileSalutation || "Mr";
-        const memberProfileName = v.profileFirstName
-          ? `${memberSalutation} ${v.profileFirstName} ${v.profileLastName || ""}`.trim()
-          : null;
-        const memberName =
-          memberProfileName ||
-          v.userName ||
-          `${v.elderFirstName || ""} ${v.elderLastName || ""}`.trim() ||
-          "Member";
+        const participant = formatVisitParticipantNames({
+          profileSalutation: v.profileSalutation,
+          profileFirstName: v.profileFirstName,
+          profileLastName: v.profileLastName,
+          spouseSalutation: v.spouseSalutation,
+          spouseFirstName: v.spouseFirstName,
+          spouseLastName: v.spouseLastName,
+          elderFirstName: v.elderFirstName,
+          elderLastName: v.elderLastName,
+          elderRelationship: v.elderRelationship,
+          userName: v.userName,
+          variantType: v.subVariantType,
+        });
+        const memberName = participant.primaryDisplayName;
         const elderName = v.elderFirstName ? `${v.elderFirstName} ${v.elderLastName || ""}`.trim() : memberName;
 
         const assignedRelievers = relieversByVisit[v.id] || [];
@@ -612,6 +643,13 @@ export async function getScheduleVisits(filters: {
         dtoList.push({
           id: v.id,
           careCaseId: v.careCaseId,
+          subscriptionId: v.subscriptionId || null,
+          memberProfileId: v.memberProfileId || null,
+          membershipType: participant.membershipType,
+          isCoupleVisit: participant.isCoupleVisit,
+          primaryDisplayName: participant.primaryDisplayName,
+          spouseDisplayName: participant.spouseDisplayName,
+          groupedVisitIds: [v.id],
           scheduledStart:
             v.scheduledStart instanceof Date ? v.scheduledStart.toISOString() : new Date(v.scheduledStart).toISOString(),
           scheduledEnd:
@@ -643,6 +681,7 @@ export async function getScheduleVisits(filters: {
           member: {
             userId: v.userId || "",
             name: memberName,
+            spouseName: participant.spouseDisplayName,
             email: v.userEmail || "",
             memberId: v.profileMemberId || null,
             serviceAddress: v.profileServiceAddress || v.elderAddress || null,
@@ -674,7 +713,8 @@ export async function getScheduleVisits(filters: {
         });
       }
 
-      return appendEmergencyResponderVisits(dtoList, filters, rangeStart, rangeEnd);
+      const unifiedDtoList = unifyCoupleScheduleVisits(dtoList);
+      return appendEmergencyResponderVisits(unifiedDtoList, filters, rangeStart, rangeEnd);
     } catch (err) {
       console.warn("[getScheduleVisits] $queryRaw failed, falling back to Prisma findMany:", err);
     }
@@ -736,7 +776,10 @@ export async function getScheduleVisits(filters: {
     if (filters.memberSearch && filters.memberSearch.trim()) {
       const q = filters.memberSearch.trim().toLowerCase();
       const matchElder = elder && `${elder.firstName} ${elder.lastName}`.toLowerCase().includes(q);
-      const matchMember = memberUser && memberUser.name && memberUser.name.toLowerCase().includes(q);
+      const matchMember =
+        (memberUser && memberUser.name && memberUser.name.toLowerCase().includes(q)) ||
+        (profile && `${profile.firstName || ""} ${profile.lastName || ""}`.toLowerCase().includes(q)) ||
+        (profile && `${profile.spouseFirstName || ""} ${profile.spouseLastName || ""}`.toLowerCase().includes(q));
       const matchMid = profile && profile.memberId && profile.memberId.toLowerCase().includes(q);
       if (!matchElder && !matchMember && !matchMid) {
         continue;
@@ -760,7 +803,20 @@ export async function getScheduleVisits(filters: {
       }
     }
 
-    const memberName = memberUser?.name || `${profile?.firstName || ""} ${profile?.lastName || ""}`.trim() || "Member";
+    const participant = formatVisitParticipantNames({
+      profileSalutation: profile?.salutation,
+      profileFirstName: profile?.firstName,
+      profileLastName: profile?.lastName,
+      spouseSalutation: profile?.spouseSalutation,
+      spouseFirstName: profile?.spouseFirstName,
+      spouseLastName: profile?.spouseLastName,
+      elderFirstName: elder?.firstName,
+      elderLastName: elder?.lastName,
+      elderRelationship: elder?.relationship,
+      userName: memberUser?.name,
+      variantType: v.careCase?.subscription?.variantType,
+    });
+    const memberName = participant.primaryDisplayName;
     const elderName = elder ? `${elder.firstName} ${elder.lastName}`.trim() : memberName;
 
     const assignedEmpData = v.assignedEmp
@@ -801,6 +857,13 @@ export async function getScheduleVisits(filters: {
     dtoList.push({
       id: v.id,
       careCaseId: v.careCaseId,
+      subscriptionId: v.careCase?.subscriptionId || null,
+      memberProfileId: profile?.id || null,
+      membershipType: participant.membershipType,
+      isCoupleVisit: participant.isCoupleVisit,
+      primaryDisplayName: participant.primaryDisplayName,
+      spouseDisplayName: participant.spouseDisplayName,
+      groupedVisitIds: [v.id],
       scheduledStart: v.scheduledStart.toISOString(),
       scheduledEnd: v.scheduledEnd.toISOString(),
       actualStart: v.actualStart ? v.actualStart.toISOString() : null,
@@ -818,6 +881,7 @@ export async function getScheduleVisits(filters: {
       member: {
         userId: memberUser?.id || "",
         name: memberName,
+        spouseName: participant.spouseDisplayName,
         email: memberUser?.email || "",
         memberId: profile?.memberId || null,
         serviceAddress: profile?.serviceAddress || elder?.address || null,
@@ -854,7 +918,8 @@ export async function getScheduleVisits(filters: {
     });
   }
 
-  return appendEmergencyResponderVisits(dtoList, filters, rangeStart, rangeEnd);
+  const unifiedDtoList = unifyCoupleScheduleVisits(dtoList);
+  return appendEmergencyResponderVisits(unifiedDtoList, filters, rangeStart, rangeEnd);
 }
 
 /**
@@ -1839,13 +1904,15 @@ export async function rescheduleCareVisit(
 export async function updateCareVisitStatus(
   visitId: string,
   newStatus: string,
-  note?: string
+  note?: string,
+  groupedVisitIds?: string[]
 ): Promise<{ success: boolean; error?: string }> {
   const admin = await requireSchedulePermission(true);
 
   const existing = await db.careVisit.findUnique({ where: { id: visitId } });
   if (!existing) return { success: false, error: "Visit not found." };
 
+  const targetIds = Array.from(new Set([visitId, ...(groupedVisitIds || [])].filter(Boolean)));
   const dataToUpdate: any = { status: newStatus };
   if (newStatus === "COMPLETED") {
     if (!existing.completedAt) {
@@ -1867,8 +1934,8 @@ export async function updateCareVisitStatus(
 
   try {
     await db.$transaction(async (tx) => {
-      await tx.careVisit.update({
-        where: { id: visitId },
+      await tx.careVisit.updateMany({
+        where: { id: { in: targetIds } },
         data: dataToUpdate,
       });
 
@@ -1910,21 +1977,31 @@ export async function updateCareVisitStatus(
  */
 export async function assignCaregiverDirectly(
   visitId: string,
-  employeeId: string | null
+  employeeId: string | null,
+  groupedVisitIds?: string[]
 ): Promise<{ success: boolean; error?: string }> {
   const admin = await requireSchedulePermission(true);
-  const res = await RecurringSchedulerService.assignEmployeeToVisit({
-    visitId,
-    employeeId,
-    actorUserId: admin.userId,
-  });
+  const targetIds = Array.from(new Set([visitId, ...(groupedVisitIds || [])].filter(Boolean)));
+  let finalRes: { success: boolean; error?: string } = { success: true };
 
-  if (res.success) {
+  for (const id of targetIds) {
+    const res = await RecurringSchedulerService.assignEmployeeToVisit({
+      visitId: id,
+      employeeId,
+      actorUserId: admin.userId,
+    });
+    if (!res.success) {
+      finalRes = res;
+      break;
+    }
+  }
+
+  if (finalRes.success) {
     revalidatePath("/admin/schedule");
     revalidatePath("/admin/care");
   }
 
-  return res;
+  return finalRes;
 }
 
 /**
@@ -1959,20 +2036,22 @@ export async function getCancelledVisitsForCase(
  */
 export async function cancelCareVisit(
   visitId: string,
-  cancellationReason?: string
+  cancellationReason?: string,
+  groupedVisitIds?: string[]
 ): Promise<{ success: boolean; error?: string }> {
   const admin = await requireSchedulePermission(true);
 
   const existing = await db.careVisit.findUnique({ where: { id: visitId } });
   if (!existing) return { success: false, error: "Visit not found." };
 
+  const targetIds = Array.from(new Set([visitId, ...(groupedVisitIds || [])].filter(Boolean)));
   const reason = cancellationReason?.trim() || "Administrative cancellation";
   const updatedNotes = `${existing.operationalNotes || ""}\n[Cancelled: ${reason}]`.trim();
 
   try {
     await db.$transaction(async (tx) => {
-      await tx.careVisit.update({
-        where: { id: visitId },
+      await tx.careVisit.updateMany({
+        where: { id: { in: targetIds } },
         data: {
           status: "CANCELLED",
           cancellationReason: reason,

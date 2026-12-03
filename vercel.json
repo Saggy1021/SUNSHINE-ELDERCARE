@@ -4,5 +4,11 @@
     "app/**/*": {
       "excludeFiles": "public/downloads/**"
     }
-  }
+  },
+  "crons": [
+    {
+      "path": "/api/cron/renewal-reminders",
+      "schedule": "30 3 * * *"
+    }
+  ]
 }

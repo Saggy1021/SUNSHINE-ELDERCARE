@@ -64,6 +64,24 @@ import {
   formatMonthRangeDisplay,
   getKolkataDateParts,
 } from "./schedule-date-utils";
+import { formatFullNameWithSalutation } from "@/lib/utils/salutation";
+
+function getVisitPrimaryName(visit: ScheduleVisitDTO): string {
+  if (visit.primaryDisplayName) return visit.primaryDisplayName;
+  return (
+    formatFullNameWithSalutation({
+      firstName: visit.elder?.firstName,
+      lastName: visit.elder?.lastName,
+      fallbackName: visit.member?.name || "Member",
+    }) ||
+    visit.member?.name ||
+    "Member"
+  );
+}
+
+function getVisitSpouseName(visit: ScheduleVisitDTO): string | null {
+  return visit.spouseDisplayName || visit.member?.spouseName || null;
+}
 
 interface VisitScheduleCalendarProps {
   initialVisits: ScheduleVisitDTO[];
@@ -944,7 +962,7 @@ export function VisitScheduleCalendar({
         <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
           {/* Horizontal scroll container for full multi-day view */}
           <div className="overflow-x-auto">
-            <div className="grid grid-cols-7 min-w-[1100px] divide-x divide-slate-200 border-b border-slate-200">
+            <div className="grid grid-cols-7 min-w-[1260px] divide-x divide-slate-200 border-b border-slate-200">
               {weekDays.map((dayDate) => {
                 const dayKey = formatDateKey(dayDate);
                 const isToday = dayKey === todayKey;
@@ -988,7 +1006,7 @@ export function VisitScheduleCalendar({
             </div>
 
             {/* Day Columns Body */}
-            <div className="grid grid-cols-7 min-w-[1100px] divide-x divide-slate-100 min-h-[480px] bg-slate-50/20">
+            <div className="grid grid-cols-7 min-w-[1260px] divide-x divide-slate-100 min-h-[480px] bg-slate-50/20">
               {weekDays.map((dayDate) => {
                 const dayKey = formatDateKey(dayDate);
                 const dayVisits = visitsByDate.get(dayKey) || [];
@@ -1017,7 +1035,7 @@ export function VisitScheduleCalendar({
                             {b.memberId}
                           </span>
                         </div>
-                        <div className="text-xs font-bold truncate">
+                        <div className="text-xs font-bold whitespace-normal break-words leading-snug">
                           {b.fullName}
                         </div>
                         {b.turningAge && (
@@ -1048,6 +1066,9 @@ export function VisitScheduleCalendar({
                         {dayVisits.map((visit) => {
                           const assignedPerson = visit.assignedEmployee || visit.assignedCaregiver;
                           const isEmergency = Boolean(visit.isEmergency);
+                          const primaryName = getVisitPrimaryName(visit);
+                          const spouseName = getVisitSpouseName(visit);
+                          const isCoupleVisit = Boolean(visit.isCoupleVisit);
 
                           return (
                             <div
@@ -1065,6 +1086,11 @@ export function VisitScheduleCalendar({
                               {/* Badges row */}
                               <div className="flex items-center gap-1.5 flex-wrap pr-7">
                                 {renderCategoryBadge(visit)}
+                                {isCoupleVisit && (
+                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300">
+                                    COUPLE VISIT
+                                  </span>
+                                )}
                                 {isEmergency && visit.emergencyIncidentNumber && (
                                   <span className="font-mono text-[10px] font-bold text-red-700 bg-red-100/90 border border-red-200 px-1 rounded">
                                     {visit.emergencyIncidentNumber}
@@ -1072,21 +1098,22 @@ export function VisitScheduleCalendar({
                                 )}
                               </div>
 
-                              {/* Recipient & Member */}
-                              <div className="pr-7">
-                                <p className="text-xs font-bold text-slate-900 group-hover:text-[#091329] line-clamp-1">
-                                  {visit.elder.firstName} {visit.elder.lastName}
+                              {/* Recipient & Member / Couple Spouses */}
+                              <div className="pr-5 space-y-0.5">
+                                <p className="text-xs font-bold text-slate-900 group-hover:text-[#091329] whitespace-normal break-words leading-snug">
+                                  {primaryName}
                                 </p>
-                                <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                                {isCoupleVisit && spouseName && (
+                                  <p className="text-xs font-bold text-slate-800 group-hover:text-[#091329] whitespace-normal break-words leading-snug">
+                                    {spouseName}
+                                  </p>
+                                )}
+                                <div className="flex items-center gap-1.5 mt-1 flex-wrap">
                                   {visit.member.memberId ? (
-                                    <span className="font-mono text-[10px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200/60 px-1 rounded">
+                                    <span className="font-mono text-[10px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200/60 px-1.5 py-0.2 rounded">
                                       {visit.member.memberId}
                                     </span>
-                                  ) : (
-                                    <span className="text-[10px] text-slate-400 truncate max-w-[120px]">
-                                      {visit.member.name}
-                                    </span>
-                                  )}
+                                  ) : null}
                                   {/* Member Phone */}
                                   {visit.member.mobileNumber && (
                                     <span
@@ -1111,11 +1138,11 @@ export function VisitScheduleCalendar({
                               </div>
 
                               {/* Assigned Employee & Phone */}
-                              <div className="flex items-center justify-between gap-1 text-[11px] text-slate-700">
-                                <div className="flex items-center gap-1.5 truncate">
-                                  <User className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                              <div className="flex items-start justify-between gap-1 text-[11px] text-slate-700 flex-wrap">
+                                <div className="flex items-start gap-1.5 min-w-0">
+                                  <User className="h-3.5 w-3.5 text-slate-400 shrink-0 mt-0.5" />
                                   {assignedPerson ? (
-                                    <span className="font-medium truncate">
+                                    <span className="font-medium whitespace-normal break-words leading-snug">
                                       {assignedPerson.firstName} {assignedPerson.lastName}
                                     </span>
                                   ) : (
@@ -1212,6 +1239,9 @@ export function VisitScheduleCalendar({
                 {dayVisits.map((visit) => {
                   const assignedPerson = visit.assignedEmployee || visit.assignedCaregiver;
                   const isEmergency = Boolean(visit.isEmergency);
+                  const primaryName = getVisitPrimaryName(visit);
+                  const spouseName = getVisitSpouseName(visit);
+                  const isCoupleVisit = Boolean(visit.isCoupleVisit);
 
                   return (
                     <div
@@ -1227,10 +1257,22 @@ export function VisitScheduleCalendar({
                       </div>
 
                       <div className="space-y-1.5 flex-1 pr-8 sm:pr-10">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-bold text-sm text-[#091329]">
-                            {visit.elder.firstName} {visit.elder.lastName}
-                          </span>
+                        <div className="flex items-start sm:items-center gap-2 flex-wrap">
+                          <div className="space-y-0.5">
+                            <span className="block font-bold text-sm text-[#091329] whitespace-normal break-words">
+                              {primaryName}
+                            </span>
+                            {isCoupleVisit && spouseName && (
+                              <span className="block font-bold text-sm text-slate-800 whitespace-normal break-words">
+                                {spouseName}
+                              </span>
+                            )}
+                          </div>
+                          {isCoupleVisit && (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300">
+                              COUPLE VISIT
+                            </span>
+                          )}
                           {visit.member.memberId && (
                             <span className="font-mono text-xs text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded">
                               {visit.member.memberId}
@@ -1301,7 +1343,8 @@ export function VisitScheduleCalendar({
       {/* 3. MONTHLY VIEW (CALENDAR GRID)                                           */}
       {/* ========================================================================= */}
       {view === "month" && (
-        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 space-y-4">
+        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 space-y-4 overflow-x-auto">
+          <div className="min-w-[820px] space-y-4">
           <div className="grid grid-cols-7 gap-2 text-center text-xs font-semibold text-slate-500 pb-2 border-b border-slate-100">
             <span>Mon</span>
             <span>Tue</span>
@@ -1365,7 +1408,7 @@ export function VisitScheduleCalendar({
                       )}
                     </div>
 
-                    <div className="space-y-1 my-1 flex-1 overflow-hidden">
+                    <div className="space-y-1 my-1 flex-1">
                       {/* Informational Birthday Pill in Calendar Cell */}
                       {cellBirthdays.map((b) => (
                         <div
@@ -1374,28 +1417,34 @@ export function VisitScheduleCalendar({
                             e.stopPropagation();
                             setActiveMode("birthdays");
                           }}
-                          className="text-[10px] truncate px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-200/80 font-medium flex items-center gap-1 hover:bg-amber-200 transition-colors"
+                          className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-200/80 font-medium flex items-start gap-1 hover:bg-amber-200 transition-colors"
                           title={`🎂 Birthday: ${b.fullName} (${b.memberId})`}
                         >
-                          <Cake className="h-2.5 w-2.5 text-amber-700 shrink-0" />
-                          <span className="truncate">{b.fullName}</span>
+                          <Cake className="h-2.5 w-2.5 text-amber-700 shrink-0 mt-0.5" />
+                          <span className="whitespace-normal break-words leading-tight">{b.fullName}</span>
                         </div>
                       ))}
 
-                      {cellVisits.slice(0, 2).map((v) => (
-                        <div
-                          key={v.id}
-                          className={`text-[10px] truncate px-1.5 py-0.5 rounded flex items-center justify-between gap-1 ${getMonthPillClasses(
-                            v
-                          )}`}
-                        >
-                          <span className="truncate">
-                            {v.isEmergency && <span className="font-bold text-red-600 mr-1">SOS</span>}
-                            {formatTimeIST(v.scheduledStart)} · {v.elder.firstName}
-                          </span>
-                          <VisitStatusIndicator status={v.status} size="xs" />
-                        </div>
-                      ))}
+                      {cellVisits.slice(0, 2).map((v) => {
+                        const primaryName = getVisitPrimaryName(v);
+                        const spouseName = getVisitSpouseName(v);
+                        const displayNames = v.isCoupleVisit && spouseName ? `${primaryName} & ${spouseName}` : primaryName;
+                        return (
+                          <div
+                            key={v.id}
+                            className={`text-[10px] px-1.5 py-1 rounded flex items-start justify-between gap-1 ${getMonthPillClasses(
+                              v
+                            )}`}
+                          >
+                            <span className="whitespace-normal break-words leading-tight">
+                              {v.isEmergency && <span className="font-bold text-red-600 mr-1">SOS</span>}
+                              {v.isCoupleVisit && <span className="font-bold text-amber-800 mr-1">[COUPLE]</span>}
+                              {formatTimeIST(v.scheduledStart)} · {displayNames}
+                            </span>
+                            <VisitStatusIndicator status={v.status} size="xs" />
+                          </div>
+                        );
+                      })}
                       {cellVisits.length > 2 && (
                         <p className="text-[9px] text-slate-400 font-medium pl-1">
                           +{cellVisits.length - 2} more
@@ -1408,6 +1457,7 @@ export function VisitScheduleCalendar({
 
               return cells;
             })()}
+          </div>
           </div>
         </div>
       )}
@@ -1459,6 +1509,11 @@ export function VisitScheduleCalendar({
               <div className="flex items-center justify-between pb-3 border-b border-slate-100 flex-wrap gap-2">
                 <div className="flex items-center gap-2 flex-wrap">
                   {renderCategoryBadge(selectedVisit)}
+                  {selectedVisit.isCoupleVisit && (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300">
+                      COUPLE VISIT
+                    </span>
+                  )}
                   {selectedVisit.isEmergency && selectedVisit.emergencyIncidentNumber && (
                     <span className="font-mono text-xs font-bold text-red-700 bg-red-100 border border-red-200 px-1.5 py-0.5 rounded">
                       {selectedVisit.emergencyIncidentNumber}
@@ -1478,12 +1533,21 @@ export function VisitScheduleCalendar({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-100">
                 <div>
                   <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                    {selectedVisit.isEmergency ? "Caller / Patient" : "Care Recipient"}
+                    {selectedVisit.isEmergency
+                      ? "Caller / Patient"
+                      : selectedVisit.isCoupleVisit
+                        ? "Couple Members"
+                        : "Care Recipient"}
                   </p>
-                  <p className="text-sm font-bold text-slate-900 mt-0.5">
-                    {selectedVisit.elder.firstName} {selectedVisit.elder.lastName}
+                  <p className="text-sm font-bold text-slate-900 mt-0.5 whitespace-normal break-words">
+                    {getVisitPrimaryName(selectedVisit)}
                   </p>
-                  <p className="text-xs text-slate-500">Relationship: {selectedVisit.elder.relationship}</p>
+                  {selectedVisit.isCoupleVisit && getVisitSpouseName(selectedVisit) && (
+                    <p className="text-sm font-bold text-slate-800 mt-0.5 whitespace-normal break-words">
+                      {getVisitSpouseName(selectedVisit)}
+                    </p>
+                  )}
+                  <p className="text-xs text-slate-500 mt-0.5">Relationship: {selectedVisit.elder.relationship}</p>
                   {selectedVisit.elder.contactNumber && (
                     <p className="text-xs text-slate-600 mt-1 font-mono flex items-center gap-1">
                       <Phone className="h-3 w-3 text-slate-400" />
@@ -1494,8 +1558,17 @@ export function VisitScheduleCalendar({
                   )}
                 </div>
                 <div>
-                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Primary Member</p>
-                  <p className="text-sm font-medium text-slate-900 mt-0.5">{selectedVisit.member.name}</p>
+                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    {selectedVisit.isCoupleVisit ? "Couple Membership" : "Primary Member"}
+                  </p>
+                  <p className="text-sm font-medium text-slate-900 mt-0.5 whitespace-normal break-words">
+                    {getVisitPrimaryName(selectedVisit)}
+                  </p>
+                  {selectedVisit.isCoupleVisit && getVisitSpouseName(selectedVisit) && (
+                    <p className="text-xs font-medium text-slate-600 mt-0.5 whitespace-normal break-words">
+                      Spouse: {getVisitSpouseName(selectedVisit)}
+                    </p>
+                  )}
                   {selectedVisit.member.memberId ? (
                     <span className="inline-block font-mono text-[10px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded mt-0.5">
                       {selectedVisit.member.memberId}
@@ -1661,7 +1734,11 @@ export function VisitScheduleCalendar({
                               setDirectAssignLoading(true);
                               setActionError(null);
                               const targetEmpId = directAssignEmpId || null;
-                              const res = await assignCaregiverDirectly(selectedVisit.id, targetEmpId);
+                              const res = await assignCaregiverDirectly(
+                                selectedVisit.id,
+                                targetEmpId,
+                                selectedVisit.groupedVisitIds
+                              );
                               setDirectAssignLoading(false);
                               if (res.success) {
                                 setDirectAssignSuccess(true);
@@ -2101,9 +2178,16 @@ export function VisitScheduleCalendar({
             >
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5 text-xs">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-bold text-slate-900 text-sm">
-                    {selectedVisit.member?.name || `${selectedVisit.elder.firstName} ${selectedVisit.elder.lastName}`}
+                  <span className="font-bold text-slate-900 text-sm whitespace-normal break-words">
+                    {selectedVisit.isCoupleVisit && getVisitSpouseName(selectedVisit)
+                      ? `${getVisitPrimaryName(selectedVisit)} & ${getVisitSpouseName(selectedVisit)}`
+                      : getVisitPrimaryName(selectedVisit)}
                   </span>
+                  {selectedVisit.isCoupleVisit && (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300">
+                      COUPLE VISIT
+                    </span>
+                  )}
                   {selectedVisit.member?.memberId && (
                     <span className="font-mono text-[10px] bg-[#091329] text-white px-2 py-0.5 rounded font-semibold tracking-wider">
                       {selectedVisit.member.memberId}
@@ -2264,7 +2348,12 @@ export function VisitScheduleCalendar({
                 const status = fd.get("status") as string;
                 const note = fd.get("note") as string;
 
-                const res = await updateCareVisitStatus(selectedVisit.id, status, note);
+                const res = await updateCareVisitStatus(
+                  selectedVisit.id,
+                  status,
+                  note,
+                  selectedVisit.groupedVisitIds
+                );
                 setActionLoading(false);
                 if (res.success) {
                   setShowStatusModal(false);
@@ -2500,7 +2589,11 @@ export function VisitScheduleCalendar({
                 const fd = new FormData(e.currentTarget);
                 const reason = fd.get("reason") as string;
 
-                const res = await cancelCareVisit(selectedVisit.id, reason);
+                const res = await cancelCareVisit(
+                  selectedVisit.id,
+                  reason,
+                  selectedVisit.groupedVisitIds
+                );
                 setActionLoading(false);
                 if (res.success) {
                   setShowCancelModal(false);
@@ -2513,7 +2606,13 @@ export function VisitScheduleCalendar({
               className="p-5 space-y-4 text-xs"
             >
               <p className="text-slate-600">
-                Are you sure you want to cancel the visit for <span className="font-bold text-slate-900">{selectedVisit.elder.firstName} {selectedVisit.elder.lastName}</span>?
+                Are you sure you want to cancel the visit for{" "}
+                <span className="font-bold text-slate-900">
+                  {selectedVisit.isCoupleVisit && getVisitSpouseName(selectedVisit)
+                    ? `${getVisitPrimaryName(selectedVisit)} & ${getVisitSpouseName(selectedVisit)}`
+                    : getVisitPrimaryName(selectedVisit)}
+                </span>
+                ?
               </p>
 
               <div>
