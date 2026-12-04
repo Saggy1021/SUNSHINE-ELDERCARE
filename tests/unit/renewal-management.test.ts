@@ -145,6 +145,8 @@ async function runTests() {
       daysRemaining: 30,
       renewalStatus: "EXPIRING_SOON",
       renewalStatusLabel: "Expiring Soon",
+      reminderStatus: "NOT_SENT",
+      reminderStatusLabel: "Not Sent",
       lastReminderSentAt: null,
       reminderSentCount: 0,
       reminderHistory: [],
@@ -172,6 +174,8 @@ async function runTests() {
       daysRemaining: 15,
       renewalStatus: "EXPIRING_SOON",
       renewalStatusLabel: "Expiring Soon",
+      reminderStatus: "NOT_SENT",
+      reminderStatusLabel: "Not Sent",
       lastReminderSentAt: null,
       reminderSentCount: 0,
       reminderHistory: [],
@@ -199,6 +203,8 @@ async function runTests() {
       daysRemaining: 7,
       renewalStatus: "REMINDER_SENT",
       renewalStatusLabel: "Reminder Sent",
+      reminderStatus: "AUTO_SENT",
+      reminderStatusLabel: "Auto Reminder Sent",
       lastReminderSentAt: "2026-12-03T03:30:00.000Z",
       reminderSentCount: 2,
       reminderHistory: [],
@@ -226,6 +232,8 @@ async function runTests() {
       daysRemaining: 31,
       renewalStatus: "ACTIVE",
       renewalStatusLabel: "Active",
+      reminderStatus: "NOT_SENT",
+      reminderStatusLabel: "Not Sent",
       lastReminderSentAt: null,
       reminderSentCount: 0,
       reminderHistory: [],
@@ -524,13 +532,181 @@ async function runTests() {
   assert.strictEqual(template7.subject, "Sunshine Eldercare — Your Membership Expires in 7 Days");
   console.log("  ✓ PASS: Cron secret timing-safe check & reminder email subject verified.");
 
-  // 15. Live DB read-only query smoke check (when DATABASE_URL is available)
+  // 15. Cross-Channel Enrollment Sync, 31->30 Day Boundary & No-Duplication Verification
+  console.log("\n--- 5. Testing Enrollment Channel Sync, 31->30 Day Transition & Deduplication ---");
+  const channelMockDb: any = {
+    user: {
+      findMany: async () => [
+        // 1. Direct website-enrolled membership (only ACTIVE sub, no RenewalRequest)
+        {
+          id: "u_web",
+          name: "Website Single Member",
+          email: "web@example.com",
+          status: "ACTIVE",
+          memberProfile: {
+            memberId: "SECS2001WEBX",
+            salutation: "Dr",
+            firstName: "Arundhati",
+            lastName: "Sen",
+            email: "web@example.com",
+            sponsor: null,
+          },
+          subscriptions: [
+            {
+              id: "sub_web",
+              status: "ACTIVE",
+              variantType: "SINGLE",
+              durationMonths: 3,
+              startDate: new Date("2026-10-04T00:00:00.000Z"),
+              endDate: new Date("2027-01-04T00:00:00.000Z"),
+              createdAt: new Date("2026-10-04T00:00:00.000Z"),
+              carePlan: { name: "Shield Shine" },
+              renewalReminderLogs: [],
+            },
+          ],
+          renewalRequests: [],
+        },
+        // 2. Admin-created member registration (initial PENDING + activated ACTIVE sub -> must NOT duplicate!)
+        {
+          id: "u_admin_reg",
+          name: "Basudeb Kundu",
+          email: "basudeb@example.com",
+          status: "ACTIVE",
+          memberProfile: {
+            memberId: "SECD1002BADU",
+            salutation: "Mr",
+            firstName: "BASUDEB",
+            lastName: "KUNDU",
+            spouseSalutation: "Mrs",
+            spouseFirstName: "ARCHANA",
+            spouseLastName: "KUNDU",
+            email: "basudeb@example.com",
+            sponsor: { fullName: "Prantik", email: "basudeb@example.com" },
+          },
+          subscriptions: [
+            {
+              id: "sub_admin_active",
+              status: "ACTIVE",
+              variantType: "COUPLE",
+              durationMonths: 3,
+              startDate: new Date("2026-10-04T00:00:00.000Z"),
+              endDate: new Date("2027-01-04T00:00:00.000Z"),
+              createdAt: new Date("2026-11-17T04:45:21.909Z"),
+              carePlan: { name: "Shield Shine" },
+              renewalReminderLogs: [],
+            },
+            {
+              id: "sub_admin_draft",
+              status: "PENDING",
+              variantType: "COUPLE",
+              durationMonths: 3,
+              startDate: new Date("2026-10-04T00:00:00.000Z"),
+              endDate: new Date("2027-01-04T00:00:00.000Z"),
+              createdAt: new Date("2026-11-17T04:43:33.922Z"),
+              carePlan: null,
+              renewalReminderLogs: [],
+            },
+          ],
+          renewalRequests: [],
+        },
+        // 3. Admin-created / approved pending enrollment (PENDING with valid start/end dates & no ACTIVE row yet)
+        {
+          id: "u_admin_pending",
+          name: "Approved Applicant",
+          email: "approved-pending@example.com",
+          status: "ACTIVE",
+          memberProfile: {
+            memberId: "SECS2003APPR",
+            salutation: "Mrs",
+            firstName: "Sukla",
+            lastName: "Das",
+            email: "approved-pending@example.com",
+            sponsor: null,
+          },
+          subscriptions: [
+            {
+              id: "sub_pending_only",
+              status: "PENDING",
+              variantType: "SINGLE",
+              durationMonths: 3,
+              startDate: new Date("2026-09-05T00:00:00.000Z"),
+              endDate: new Date("2026-12-05T00:00:00.000Z"),
+              createdAt: new Date("2026-11-25T00:00:00.000Z"),
+              carePlan: { name: "Life Line Care" },
+              renewalReminderLogs: [],
+            },
+          ],
+          renewalRequests: [],
+        },
+      ],
+    },
+    renewalRequest: {
+      findMany: async () => [],
+    },
+  };
+
+  // On Dec 4, 2026: 2027-01-04 is 31 days away; 2026-12-05 is 1 day away!
+  const dec4 = new Date("2026-12-04T07:00:00.000Z"); // 12:30 IST
+  const dashDec4 = await getRenewalManagementDashboardData({ now: dec4, dbClient: channelMockDb });
+  assert.strictEqual(dashDec4.rows.length, 3, "All 3 channels must appear cleanly without duplicating multi-sub member");
+  const basudebDec4 = dashDec4.rows.find((r) => r.memberId === "SECD1002BADU")!;
+  assert.strictEqual(basudebDec4.daysRemaining, 31);
+  assert.strictEqual(basudebDec4.spouseName, "Mrs. ARCHANA KUNDU");
+  assert.strictEqual(basudebDec4.membershipType, "Couple");
+  assert.strictEqual(
+    filterRenewalRows(dashDec4.rows, "EXPIRING_30").some((r) => r.memberId === "SECD1002BADU"),
+    false,
+    "On Dec 4 (31 days remaining), Jan 4 membership must NOT appear in 30-day filter"
+  );
+  assert.strictEqual(
+    filterRenewalRows(dashDec4.rows, "ALL").some((r) => r.memberId === "SECD1002BADU"),
+    true,
+    "On Dec 4, Jan 4 membership MUST appear in All Memberships view"
+  );
+  assert.strictEqual(
+    filterRenewalRows(dashDec4.rows, "EXPIRING_7").some((r) => r.memberId === "SECS2003APPR"),
+    true,
+    "Admin-approved/created enrollment expiring Dec 5 (1 day remaining) must appear in 7-day filter"
+  );
+
+  // On Dec 5, 2026: 2027-01-04 is 30 days remaining; 2026-12-05 is 0 days remaining!
+  const dec5 = new Date("2026-12-05T07:00:00.000Z");
+  const dashDec5 = await getRenewalManagementDashboardData({ now: dec5, dbClient: channelMockDb });
+  const basudebDec5 = dashDec5.rows.find((r) => r.memberId === "SECD1002BADU")!;
+  assert.strictEqual(basudebDec5.daysRemaining, 30);
+  assert.strictEqual(
+    filterRenewalRows(dashDec5.rows, "EXPIRING_30").some((r) => r.memberId === "SECD1002BADU"),
+    true,
+    "On Dec 5 (30 days remaining), Jan 4 membership MUST appear in 30-day filter"
+  );
+  assert.strictEqual(
+    dashDec5.rows.find((r) => r.memberId === "SECS2003APPR")?.daysRemaining,
+    0,
+    "Membership ending on today's IST date reports 0 daysRemaining (expires today)"
+  );
+  console.log("  ✓ PASS: Public/Admin/Approved channels synced without duplicates; Dec 4 (31d) -> Dec 5 (30d) exact transition verified.");
+
+  // 16. Live DB read-only query smoke check & Members consistency check (when DATABASE_URL is available)
   if (process.env.DATABASE_URL) {
-    console.log("\n--- 5. Live PostgreSQL Dashboard Data Verification (Read-Only) ---");
+    console.log("\n--- 6. Live PostgreSQL Dashboard Data & Members Consistency Check (Read-Only) ---");
     const liveData = await getRenewalManagementDashboardData();
     assert.ok(Array.isArray(liveData.rows) && liveData.rows.length > 0, "Should return existing members from production DB");
+    assert.strictEqual(
+      liveData.summary.totalMembershipsCount,
+      liveData.rows.filter((r) => !["CANCELLED", "SUSPENDED"].includes(r.subscriptionStatus)).length
+    );
     assert.ok(liveData.rows.every((r) => r.memberName && (r.membershipType === "Single" || r.membershipType === "Couple")));
-    console.log(`  ✓ PASS: Loaded ${liveData.rows.length} member renewals & ${liveData.submittedRequests.length} applications cleanly from live DB.`);
+
+    // Verify Basudeb Kundu exact live record dates (04 Oct 2026 -> 04 Jan 2027)
+    const basudebLive = liveData.rows.find((r) => r.memberId === "SECD1002BADU");
+    assert.ok(basudebLive, "SECD1002BADU must be loaded in live Renewal dashboard");
+    assert.strictEqual(basudebLive!.serviceStartDate, "2026-10-04");
+    assert.strictEqual(basudebLive!.membershipEndDate, "2027-01-04");
+    assert.strictEqual(basudebLive!.spouseName, "Mrs. ARCHANA KUNDU");
+    assert.strictEqual(basudebLive!.membershipType, "Couple");
+    console.log(
+      `  ✓ PASS: Loaded ${liveData.rows.length} member renewals & ${liveData.submittedRequests.length} applications; SECD1002BADU dates verified (${basudebLive!.serviceStartDate} -> ${basudebLive!.membershipEndDate}, daysRemaining=${basudebLive!.daysRemaining}).`
+    );
   }
 
   console.log("\n================================================================");

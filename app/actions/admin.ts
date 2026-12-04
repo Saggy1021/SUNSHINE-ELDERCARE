@@ -642,19 +642,35 @@ export async function getMembersCore(
             sub."durationMonths" AS "subDurationMonths",
             sub."variantType" AS "subVariantType",
             cp.name AS "carePlanName",
+            cust.name AS "customPlanName",
+            p.name AS "legacyPlanName",
             ins."providerName" AS "insuranceProvider",
             v."scheduledStart" AS "scheduledVisitDate"
           FROM "User" u
           LEFT JOIN genuine_users gu ON gu.id = u.id
           LEFT JOIN "MemberProfile" mp ON mp."userId" = u.id
           LEFT JOIN LATERAL (
-            SELECT s.id, s.status, s."startDate", s."endDate", s."durationMonths", s."variantType", s."carePlanId"
+            SELECT s.id, s.status, s."startDate", s."endDate", s."durationMonths", s."variantType", s."carePlanId", s."planId", s."customPlanId"
             FROM "Subscription" s
             WHERE s."userId" = u.id
-            ORDER BY s."createdAt" DESC
+            ORDER BY
+              CASE s.status
+                WHEN 'ACTIVE' THEN 1
+                WHEN 'EXPIRING' THEN 2
+                WHEN 'SCHEDULED' THEN 3
+                WHEN 'EXPIRED' THEN 4
+                WHEN 'PENDING' THEN 5
+                WHEN 'SUSPENDED' THEN 6
+                WHEN 'CANCELLED' THEN 7
+                ELSE 8
+              END ASC,
+              s."endDate" DESC NULLS LAST,
+              s."createdAt" DESC
             LIMIT 1
           ) sub ON true
           LEFT JOIN "CarePlan" cp ON sub."carePlanId" = cp.id
+          LEFT JOIN "Plan" p ON sub."planId" = p.id
+          LEFT JOIN "CustomPlanAgreement" cust ON sub."customPlanId" = cust.id
           LEFT JOIN "InsuranceDetails" ins ON ins."memberProfileId" = mp.id
           LEFT JOIN LATERAL (
             SELECT cv."scheduledStart"
@@ -681,7 +697,7 @@ export async function getMembersCore(
       ]);
 
       const enrichedMembers = (rawRows as any[]).map((r) => {
-        const planName = r.carePlanName;
+        const planName = r.carePlanName || r.customPlanName || r.legacyPlanName;
         const service = formatFullMembershipName(planName, r.subVariantType, r.subDurationMonths);
 
         const hasSpouse = Boolean(
@@ -1942,11 +1958,23 @@ export async function approveRenewalRequest(formData: FormData) {
     customPrice = diff
   }
 
-  // Transition RenewalRequest to APPROVED
+  let resolvedSubscriptionId = request.currentSubscriptionId;
+  if (!resolvedSubscriptionId) {
+    const userSubs = await db.subscription.findMany({
+      where: { userId: request.userId },
+      orderBy: { createdAt: "desc" },
+    });
+    const { selectAuthoritativeSubscription } = await import("@/lib/services/renewal-management");
+    const canonicalSub = selectAuthoritativeSubscription(userSubs);
+    resolvedSubscriptionId = canonicalSub?.id || null;
+  }
+
+  // Transition RenewalRequest to APPROVED and ensure canonical subscription linkage
   await db.renewalRequest.update({
     where: { id: requestId },
     data: { 
       status: "APPROVED",
+      ...(resolvedSubscriptionId && !request.currentSubscriptionId && { currentSubscriptionId: resolvedSubscriptionId }),
       ...(customPrice !== undefined && { customPrice })
     }
   })

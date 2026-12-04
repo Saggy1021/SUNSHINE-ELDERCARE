@@ -35,6 +35,7 @@ const FILTER_OPTIONS: Array<{
   label: string;
   countKey?: keyof RenewalDashboardData["summary"];
 }> = [
+  { key: "ALL", label: "All Active Memberships", countKey: "totalMembershipsCount" },
   { key: "UPCOMING", label: "All Upcoming Renewals", countKey: "upcoming30Count" },
   { key: "EXPIRING_7", label: "Expiring Within 7 Days", countKey: "expiring7Count" },
   { key: "EXPIRING_15", label: "Expiring Within 15 Days", countKey: "expiring15Count" },
@@ -106,14 +107,19 @@ function formatTimestampIST(iso?: string | null): string {
   }).format(d);
 }
 
+const PAGE_SIZE = 25;
+
 export default function RenewalManagementDashboard({
   initialData,
 }: {
   initialData: RenewalDashboardData;
 }) {
   const router = useRouter();
-  const [activeFilter, setActiveFilter] = useState<RenewalFilterType>("UPCOMING");
+  const [activeFilter, setActiveFilter] = useState<RenewalFilterType>(() =>
+    initialData.summary.upcoming30Count > 0 ? "UPCOMING" : "ALL"
+  );
   const [searchQuery, setSearchQuery] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
   const [confirmRow, setConfirmRow] = useState<RenewalDashboardRow | null>(null);
   const [modalRequestToken, setModalRequestToken] = useState<string>("");
   const [historyRow, setHistoryRow] = useState<RenewalDashboardRow | null>(null);
@@ -127,6 +133,18 @@ export default function RenewalManagementDashboard({
     () => filterRenewalRows(initialData.rows, activeFilter, searchQuery),
     [initialData.rows, activeFilter, searchQuery]
   );
+
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedRows = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredRows.slice(start, start + PAGE_SIZE);
+  }, [filteredRows, safePage]);
+
+  const handleFilterChange = (next: RenewalFilterType) => {
+    setActiveFilter(next);
+    setCurrentPage(1);
+  };
 
   const openSendReminderModal = (row: RenewalDashboardRow) => {
     const token =
@@ -225,10 +243,18 @@ export default function RenewalManagementDashboard({
       )}
 
       {/* KPI Summary Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
         <button
           type="button"
-          onClick={() => setActiveFilter("EXPIRING_30")}
+          onClick={() => handleFilterChange("ALL")}
+          className="text-left rounded-xl border border-[#091329]/15 bg-slate-50/70 p-4 shadow-2xs hover:border-[#091329]/40 transition-colors cursor-pointer"
+        >
+          <p className="text-xs font-medium text-slate-600">All Memberships</p>
+          <p className="text-2xl font-bold text-[#091329] mt-1">{summary.totalMembershipsCount}</p>
+        </button>
+        <button
+          type="button"
+          onClick={() => handleFilterChange("EXPIRING_30")}
           className="text-left rounded-xl border border-slate-200 bg-white p-4 shadow-2xs hover:border-amber-300 transition-colors cursor-pointer"
         >
           <p className="text-xs font-medium text-slate-500">Upcoming (30 Days)</p>
@@ -236,7 +262,7 @@ export default function RenewalManagementDashboard({
         </button>
         <button
           type="button"
-          onClick={() => setActiveFilter("EXPIRING_7")}
+          onClick={() => handleFilterChange("EXPIRING_7")}
           className="text-left rounded-xl border border-rose-200/80 bg-rose-50/40 p-4 shadow-2xs hover:border-rose-300 transition-colors cursor-pointer"
         >
           <p className="text-xs font-medium text-rose-700">Within 7 Days</p>
@@ -244,7 +270,7 @@ export default function RenewalManagementDashboard({
         </button>
         <button
           type="button"
-          onClick={() => setActiveFilter("EXPIRING_15")}
+          onClick={() => handleFilterChange("EXPIRING_15")}
           className="text-left rounded-xl border border-amber-200/80 bg-amber-50/40 p-4 shadow-2xs hover:border-amber-300 transition-colors cursor-pointer"
         >
           <p className="text-xs font-medium text-amber-800">Within 15 Days</p>
@@ -252,7 +278,7 @@ export default function RenewalManagementDashboard({
         </button>
         <button
           type="button"
-          onClick={() => setActiveFilter("REMINDER_SENT")}
+          onClick={() => handleFilterChange("REMINDER_SENT")}
           className="text-left rounded-xl border border-sky-200/80 bg-sky-50/40 p-4 shadow-2xs hover:border-sky-300 transition-colors cursor-pointer"
         >
           <p className="text-xs font-medium text-sky-800">Reminder Sent</p>
@@ -260,7 +286,7 @@ export default function RenewalManagementDashboard({
         </button>
         <button
           type="button"
-          onClick={() => setActiveFilter("RENEWAL_REQUESTED")}
+          onClick={() => handleFilterChange("RENEWAL_REQUESTED")}
           className="text-left rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-4 shadow-2xs hover:border-indigo-300 transition-colors cursor-pointer"
         >
           <p className="text-xs font-medium text-indigo-800">Renewal Requested</p>
@@ -268,7 +294,7 @@ export default function RenewalManagementDashboard({
         </button>
         <button
           type="button"
-          onClick={() => setActiveFilter("EXPIRED")}
+          onClick={() => handleFilterChange("EXPIRED")}
           className="text-left rounded-xl border border-slate-200 bg-slate-50/60 p-4 shadow-2xs hover:border-slate-300 transition-colors cursor-pointer"
         >
           <p className="text-xs font-medium text-slate-600">Expired / Renewed</p>
@@ -290,14 +316,20 @@ export default function RenewalManagementDashboard({
             <input
               type="text"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setCurrentPage(1);
+              }}
               placeholder="Search member name, ID, spouse, or plan..."
               className="w-full pl-9 pr-8 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#091329]/20 focus:border-[#091329]"
             />
             {searchQuery && (
               <button
                 type="button"
-                onClick={() => setSearchQuery("")}
+                onClick={() => {
+                  setSearchQuery("");
+                  setCurrentPage(1);
+                }}
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
                 aria-label="Clear search"
               >
@@ -315,7 +347,7 @@ export default function RenewalManagementDashboard({
               <button
                 key={opt.key}
                 type="button"
-                onClick={() => setActiveFilter(opt.key)}
+                onClick={() => handleFilterChange(opt.key)}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                   isActive
                     ? "bg-[#091329] text-white shadow-2xs"
@@ -338,15 +370,18 @@ export default function RenewalManagementDashboard({
         </div>
       </div>
 
-      {/* Main 9-Column Membership Renewal Management Table */}
+      {/* Main Membership Expiration & Renewal Tracker Table */}
       <div className="bg-white rounded-xl border border-slate-200/90 shadow-sm overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2 bg-slate-50/60">
+        <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50/60">
           <div>
             <h2 className="text-base font-bold text-[#091329]">
               Membership Expiration &amp; Renewal Tracker
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Showing {filteredRows.length} {filteredRows.length === 1 ? "membership" : "memberships"} matching current filter.
+              Showing {paginatedRows.length} of {filteredRows.length} synced {filteredRows.length === 1 ? "membership" : "memberships"}
+              {activeFilter === "ALL" && summary.upcoming30Count === 0
+                ? " (0 memberships expire within the next 30 days; soonest memberships shown first)."
+                : "."}
             </p>
           </div>
         </div>
@@ -363,18 +398,19 @@ export default function RenewalManagementDashboard({
                 <th className="px-4 py-3.5">Membership Type</th>
                 <th className="px-4 py-3.5 whitespace-nowrap">Days Remaining</th>
                 <th className="px-4 py-3.5">Renewal Status</th>
+                <th className="px-4 py-3.5">Reminder Status</th>
                 <th className="px-4 py-3.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredRows.length === 0 ? (
+              {paginatedRows.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-6 py-12 text-center text-slate-500">
+                  <td colSpan={10} className="px-6 py-12 text-center text-slate-500">
                     No memberships match this filter right now.
                   </td>
                 </tr>
               ) : (
-                filteredRows.map((row) => {
+                paginatedRows.map((row) => {
                   const isEligibleForReminder =
                     row.renewalStatus !== "RENEWED" &&
                     !["CANCELLED", "SUSPENDED"].includes(row.subscriptionStatus.toUpperCase());
@@ -450,6 +486,10 @@ export default function RenewalManagementDashboard({
                           <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold bg-rose-100 text-rose-800">
                             Expires Today
                           </span>
+                        ) : row.daysRemaining === 1 ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold bg-rose-100 text-rose-800">
+                            Expires Tomorrow (1 day)
+                          </span>
                         ) : (
                           <span
                             className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-bold ${
@@ -467,17 +507,35 @@ export default function RenewalManagementDashboard({
 
                       {/* 8. Renewal Status */}
                       <td className="px-4 py-3.5">
+                        {renderRenewalStatusBadge(row.renewalStatus, row.renewalStatusLabel)}
+                      </td>
+
+                      {/* 9. Reminder Status */}
+                      <td className="px-4 py-3.5">
                         <div className="space-y-1">
-                          {renderRenewalStatusBadge(row.renewalStatus, row.renewalStatusLabel)}
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                              row.reminderStatus === "AUTO_SENT" || row.reminderStatus === "MANUAL_SENT"
+                                ? "bg-sky-50 text-sky-800 border-sky-200"
+                                : row.reminderStatus === "FAILED"
+                                  ? "bg-rose-50 text-rose-700 border-rose-200"
+                                  : row.reminderStatus === "MISSING_EMAIL"
+                                    ? "bg-amber-50 text-amber-800 border-amber-200"
+                                    : "bg-slate-50 text-slate-600 border-slate-200"
+                            }`}
+                          >
+                            <Mail className="h-3 w-3" />
+                            {row.reminderStatusLabel}
+                          </span>
                           {row.lastReminderSentAt && (
                             <p className="text-[11px] text-slate-500">
-                              Last sent: {formatTimestampIST(row.lastReminderSentAt)}
+                              {formatTimestampIST(row.lastReminderSentAt)}
                             </p>
                           )}
                         </div>
                       </td>
 
-                      {/* 9. Actions */}
+                      {/* 10. Actions */}
                       <td className="px-4 py-3.5 text-right">
                         <div className="flex items-center justify-end gap-2 flex-wrap">
                           {isEligibleForReminder && (
@@ -515,6 +573,33 @@ export default function RenewalManagementDashboard({
             </tbody>
           </table>
         </div>
+
+        {/* Pagination */}
+        {totalPages > 1 && (
+          <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50/60 flex items-center justify-between text-xs text-slate-600">
+            <span>
+              Page <strong>{safePage}</strong> of <strong>{totalPages}</strong> ({filteredRows.length} total memberships)
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Existing Submitted Renewal Requests Workflow (Preserved & Integrated) */}

@@ -11,6 +11,7 @@ export type RenewalDashboardStatus =
   | "ACTIVE";
 
 export type RenewalFilterType =
+  | "ALL"
   | "UPCOMING"
   | "EXPIRING_7"
   | "EXPIRING_15"
@@ -56,6 +57,8 @@ export interface RenewalDashboardRow {
   daysRemaining: number | null;
   renewalStatus: RenewalDashboardStatus;
   renewalStatusLabel: string;
+  reminderStatus: "NOT_SENT" | "AUTO_SENT" | "MANUAL_SENT" | "FAILED" | "MISSING_EMAIL";
+  reminderStatusLabel: string;
   lastReminderSentAt: string | null;
   reminderSentCount: number;
   reminderHistory: RenewalReminderHistoryEntry[];
@@ -92,6 +95,7 @@ export interface SubmittedRenewalRequestItem {
 }
 
 export interface RenewalDashboardSummary {
+  totalMembershipsCount: number;
   upcoming30Count: number;
   expiring7Count: number;
   expiring15Count: number;
@@ -136,6 +140,8 @@ export function filterRenewalRows(
     const isCancelledOrSuspended = IGNORED_SUB_STATUSES.has(row.subscriptionStatus.toUpperCase());
 
     switch (filter) {
+      case "ALL":
+        return !isCancelledOrSuspended;
       case "UPCOMING":
       case "EXPIRING_30":
         return (

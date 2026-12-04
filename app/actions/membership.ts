@@ -113,11 +113,24 @@ export async function submitRenewalRequest(formData: FormData) {
 
   const calculatedEndDate = calculateEndDate(requestedStartDate, durationMonths)
 
-  const currentSub = await db.subscription.findFirst({
-    where: { userId: session.user.id, status: "ACTIVE" },
-    orderBy: { createdAt: 'desc' },
+  // Prevent duplicate active renewal applications for the same member
+  const existingPendingRenewal = await db.renewalRequest.findFirst({
+    where: {
+      userId: session.user.id,
+      status: { in: ["SUBMITTED", "APPROVED", "PENDING_PAYMENT"] },
+    },
+    select: { id: true, status: true },
+  })
+  if (existingPendingRenewal) {
+    throw new Error("A renewal request is already in progress for your membership.")
+  }
+
+  const userSubs = await db.subscription.findMany({
+    where: { userId: session.user.id, status: { in: ["ACTIVE", "EXPIRING", "EXPIRED", "SCHEDULED"] } },
+    orderBy: [{ endDate: 'desc' }, { createdAt: 'desc' }],
     include: { carePlan: true }
   })
+  const currentSub = userSubs.find((s) => s.status === "ACTIVE" || s.status === "EXPIRING") || userSubs[0] || null
   let requestType = "RENEWAL"
   
   // Phase 20: Enforce downgrade rules

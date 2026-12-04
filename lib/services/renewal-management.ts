@@ -85,6 +85,36 @@ export function getISTTodayDateKey(now: Date = new Date()): string {
 }
 
 /**
+ * Converts a subscription timestamp or date-only string into its canonical YYYY-MM-DD
+ * calendar key in Asia/Kolkata (matching `/admin/members` display dates 1:1).
+ */
+export function getSubscriptionCalendarDateKey(input: string | Date | null | undefined): string | null {
+  if (input === null || input === undefined) return null;
+  if (typeof input === "string") {
+    const trimmed = input.trim();
+    if (!trimmed) return null;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed) || /^\d{2}\/\d{2}\/\d{4}$/.test(trimmed)) {
+      return parseCalendarDateKey(trimmed);
+    }
+    const parsed = new Date(trimmed);
+    if (isNaN(parsed.getTime())) return parseCalendarDateKey(trimmed);
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(parsed);
+  }
+  if (!(input instanceof Date) || isNaN(input.getTime())) return null;
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(input);
+}
+
+/**
  * Computes signed whole calendar days from `todayKey` to `endDateKey`:
  * - > 0: expires in N days (e.g., 7 = 7 days remaining)
  * - 0: expires today
@@ -94,7 +124,7 @@ export function calculateCalendarDaysRemaining(
   endDateInput: string | Date | null | undefined,
   todayKey: string = getISTTodayDateKey()
 ): number | null {
-  const endKey = parseCalendarDateKey(endDateInput);
+  const endKey = getSubscriptionCalendarDateKey(endDateInput);
   if (!endKey || !todayKey) return null;
 
   const [ey, em, ed] = endKey.split("-").map(Number);
@@ -113,9 +143,10 @@ function isValidEmail(email?: string | null): email is string {
 }
 
 /**
- * Selects the authoritative subscription to display for a member on the Renewal Management dashboard.
- * Filters out stale onboarding PENDING drafts whenever a real ACTIVE/EXPIRING/SCHEDULED/EXPIRED
- * subscription exists for that member.
+ * Selects the canonical membership subscription for a member across all enrollment channels
+ * (public website checkout, admin-created member, admin-approved registration).
+ * Prioritizes ACTIVE/EXPIRING/SCHEDULED/EXPIRED over stale onboarding PENDING drafts,
+ * while still retaining PENDING/APPROVED records that have valid dates when no active record exists.
  */
 export function selectAuthoritativeSubscription(subscriptions: any[]): any | null {
   if (!subscriptions || subscriptions.length === 0) return null;
@@ -134,10 +165,14 @@ export function selectAuthoritativeSubscription(subscriptions: any[]): any | nul
     return createdB - createdA;
   });
 
-  // Never show an unactivated onboarding PENDING draft when no real subscription exists,
-  // unless we only care about genuine active/expiring/scheduled/expired/cancelled history.
   const nonDraft = sorted.find((s) => String(s.status || "").toUpperCase() !== "PENDING");
-  return nonDraft || null;
+  if (nonDraft) return nonDraft;
+
+  // Include a PENDING/APPROVED enrollment if it has canonical membership dates or plan assigned
+  const eligiblePending = sorted.find(
+    (s) => Boolean(s.startDate || s.endDate || s.carePlanId || s.planId || s.customPlanId)
+  );
+  return eligiblePending || null;
 }
 
 /**
@@ -204,6 +239,8 @@ export function evaluateMemberRenewalState(params: {
   daysRemaining: number | null;
   renewalStatus: RenewalDashboardStatus;
   renewalStatusLabel: string;
+  reminderStatus: "NOT_SENT" | "AUTO_SENT" | "MANUAL_SENT" | "FAILED" | "MISSING_EMAIL";
+  reminderStatusLabel: string;
   activeRenewalRequest: any | null;
   lastReminderSentAt: string | null;
   reminderSentCount: number;
@@ -213,7 +250,7 @@ export function evaluateMemberRenewalState(params: {
   const { primarySub, allSubs, renewalRequests, reminderLogs, todayKey } = params;
   const subStatus = String(primarySub?.status || "").toUpperCase();
   const daysRemaining = calculateCalendarDaysRemaining(primarySub?.endDate, todayKey);
-  const endDateKey = parseCalendarDateKey(primarySub?.endDate);
+  const endDateKey = getSubscriptionCalendarDateKey(primarySub?.endDate);
 
   // Pending renewal requests (never treated as Renewed!)
   const sortedRequests = [...(renewalRequests || [])].sort(
@@ -246,13 +283,13 @@ export function evaluateMemberRenewalState(params: {
     if (r.currentSubscriptionId === primarySub.id) return true;
     // Direct cycle created by a completed renewal
     if (primarySub.startDate && r.requestedStartDate) {
-      const sKey = parseCalendarDateKey(primarySub.startDate);
-      const rKey = parseCalendarDateKey(r.requestedStartDate);
+      const sKey = getSubscriptionCalendarDateKey(primarySub.startDate);
+      const rKey = getSubscriptionCalendarDateKey(r.requestedStartDate);
       if (sKey && rKey && sKey === rKey) return true;
     }
     if (primarySub.endDate && r.calculatedEndDate) {
-      const seKey = parseCalendarDateKey(primarySub.endDate);
-      const reKey = parseCalendarDateKey(r.calculatedEndDate);
+      const seKey = getSubscriptionCalendarDateKey(primarySub.endDate);
+      const reKey = getSubscriptionCalendarDateKey(r.calculatedEndDate);
       if (seKey && reKey && seKey === reKey) return true;
     }
     return false;
@@ -263,12 +300,14 @@ export function evaluateMemberRenewalState(params: {
   const cycleLogs = (reminderLogs || []).filter(
     (l) => l.subscriptionId === primarySub.id && (!endDateKey || l.cycleEndDate === endDateKey)
   );
-  const sentLogs = cycleLogs.filter((l) => l.status === "SENT");
-  const lastSentLog = [...sentLogs].sort(
+  const sortedCycleLogs = [...cycleLogs].sort(
     (a, b) =>
       new Date(b.sentAt || b.createdAt).getTime() -
       new Date(a.sentAt || a.createdAt).getTime()
-  )[0];
+  );
+  const sentLogs = sortedCycleLogs.filter((l) => l.status === "SENT");
+  const lastSentLog = sentLogs[0];
+  const latestCycleLog = sortedCycleLogs[0];
 
   const isCanceledOrIneligible = IGNORED_SUB_STATUSES.has(subStatus);
 
@@ -287,10 +326,32 @@ export function evaluateMemberRenewalState(params: {
     renewalStatus = "ACTIVE";
   }
 
+  let reminderStatus: "NOT_SENT" | "AUTO_SENT" | "MANUAL_SENT" | "FAILED" | "MISSING_EMAIL" = "NOT_SENT";
+  let reminderStatusLabel = "Not Sent";
+  if (lastSentLog) {
+    if (lastSentLog.triggerType === "AUTO_7_DAY") {
+      reminderStatus = "AUTO_SENT";
+      reminderStatusLabel = "Auto Reminder Sent";
+    } else {
+      reminderStatus = "MANUAL_SENT";
+      reminderStatusLabel = "Manual Reminder Sent";
+    }
+  } else if (latestCycleLog) {
+    if (latestCycleLog.status === "FAILED") {
+      reminderStatus = "FAILED";
+      reminderStatusLabel = "Delivery Failed";
+    } else if (latestCycleLog.status === "SKIPPED_MISSING_EMAIL") {
+      reminderStatus = "MISSING_EMAIL";
+      reminderStatusLabel = "Missing Email";
+    }
+  }
+
   return {
     daysRemaining,
     renewalStatus,
     renewalStatusLabel: RENEWAL_STATUS_LABELS[renewalStatus],
+    reminderStatus,
+    reminderStatusLabel,
     activeRenewalRequest: pendingRequest,
     lastReminderSentAt: lastSentLog
       ? new Date(lastSentLog.sentAt || lastSentLog.createdAt).toISOString()
@@ -387,10 +448,10 @@ export async function getRenewalManagementDashboardData(options?: {
     const membershipType = resolveMembershipType(primarySub, profile);
     const { memberName, spouseName } = resolveMemberAndSpouseNames(user, profile, membershipType);
 
-    const startDateKey = parseCalendarDateKey(
+    const startDateKey = getSubscriptionCalendarDateKey(
       primarySub.startDate || profile?.enrollmentDate || profile?.dateOfEnrollment
     );
-    const endDateKey = parseCalendarDateKey(primarySub.endDate);
+    const endDateKey = getSubscriptionCalendarDateKey(primarySub.endDate);
     const planName = getSubscriptionPlanName(primarySub);
     const membershipDisplay = formatFullMembershipName(
       planName,
@@ -439,6 +500,8 @@ export async function getRenewalManagementDashboardData(options?: {
       daysRemaining: state.daysRemaining,
       renewalStatus: state.renewalStatus,
       renewalStatusLabel: state.renewalStatusLabel,
+      reminderStatus: state.reminderStatus,
+      reminderStatusLabel: state.reminderStatusLabel,
       lastReminderSentAt: state.lastReminderSentAt,
       reminderSentCount: state.reminderSentCount,
       reminderHistory: (primarySub.renewalReminderLogs || []).map((log: any) => ({
@@ -509,6 +572,7 @@ export async function getRenewalManagementDashboardData(options?: {
   });
 
   const summary: RenewalDashboardSummary = {
+    totalMembershipsCount: filterRenewalRows(rows, "ALL").length,
     upcoming30Count: filterRenewalRows(rows, "UPCOMING").length,
     expiring7Count: filterRenewalRows(rows, "EXPIRING_7").length,
     expiring15Count: filterRenewalRows(rows, "EXPIRING_15").length,
@@ -597,7 +661,7 @@ export async function sendRenewalReminderForSubscription(params: {
   const profile = sub.user.memberProfile;
   const membershipType = resolveMembershipType(sub, profile);
   const { memberName, spouseName } = resolveMemberAndSpouseNames(sub.user, profile, membershipType);
-  const cycleEndDate = parseCalendarDateKey(sub.endDate) || todayKey;
+  const cycleEndDate = getSubscriptionCalendarDateKey(sub.endDate) || todayKey;
   const daysRemaining = calculateCalendarDaysRemaining(sub.endDate, todayKey) ?? 0;
 
   if (params.triggerType === "AUTO_7_DAY") {
