@@ -3,6 +3,7 @@ import { notFound } from "next/navigation"
 import Link from "next/link"
 import { ArrowLeft, UserCog } from "lucide-react"
 import { carePricingService } from "@/lib/services/care-plans"
+import { selectAuthoritativeSubscription } from "@/lib/services/renewal-management"
 import { MemberEditForm } from "./member-edit-form"
 
 export default async function AdminMemberEditPage({
@@ -18,6 +19,7 @@ export default async function AdminMemberEditPage({
   }
 
   const catalog = await carePricingService.getCatalog();
+  const authoritativeSubscription = selectAuthoritativeSubscription(member.subscriptions || []);
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto pb-12">
@@ -47,7 +49,11 @@ export default async function AdminMemberEditPage({
       </div>
 
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6 sm:p-8">
-        <MemberEditForm member={member} catalog={catalog} />
+        <MemberEditForm
+          member={member}
+          catalog={catalog}
+          authoritativeSubscription={authoritativeSubscription}
+        />
       </div>
     </div>
   );

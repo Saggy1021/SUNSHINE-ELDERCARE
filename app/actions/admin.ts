@@ -12,7 +12,9 @@ import { RateLimitService } from "@/lib/services/rate-limit"
 import { calculateMembershipEndDate } from "@/lib/services/dates"
 import { formatFullMembershipName } from "@/lib/utils/format-membership"
 import { formatPreferredSchedule, normalize12HourTime } from "@/lib/services/preferred-schedule"
-import { RecurringSchedulerService } from "@/lib/services/recurring-scheduler"
+import { RecurringSchedulerService, getSchedulerDb } from "@/lib/services/recurring-scheduler"
+import { parseCalendarDateToUTC } from "@/lib/utils/calendar-date"
+import { selectAuthoritativeSubscription } from "@/lib/services/renewal-management"
 import {
   EXCLUDED_MEMBER_EMAILS,
   ADMIN_DISPLAY_EMAILS,
@@ -1176,12 +1178,32 @@ export interface AdminUpdateMemberInput {
   preferredVisitFortnightlyPattern?: string | null;
 }
 
+const MEMBER_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function parseOptionalMemberCalendarDate(
+  value: string | Date | null | undefined,
+  fieldLabel: string
+): Date | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value === "string" && value.trim() === "") return null;
+
+  const parsed = parseCalendarDateToUTC(value);
+  if (parsed) return parsed;
+
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    return value;
+  }
+
+  throw new Error(`Invalid date value for ${fieldLabel}.`);
+}
+
 export async function adminUpdateMemberCore(
   input: AdminUpdateMemberInput,
   actorUserId: string,
   database: any = db,
   hasSensitiveView: boolean = true
-): Promise<{ success: boolean; error?: string; userId?: string }> {
+): Promise<{ success: boolean; error?: string; userId?: string; scheduleSyncWarning?: string }> {
   if (!input.userId) {
     return { success: false, error: "Member ID is required." };
   }
@@ -1191,6 +1213,20 @@ export async function adminUpdateMemberCore(
   if (!input.email?.trim()) {
     return { success: false, error: "Email address is required." };
   }
+
+  const normalizedEmail = input.email.toLowerCase().trim();
+  if (!MEMBER_EMAIL_REGEX.test(normalizedEmail)) {
+    return { success: false, error: "Please enter a valid primary email address." };
+  }
+
+  if (input.emergencyContactEmail?.trim() && !MEMBER_EMAIL_REGEX.test(input.emergencyContactEmail.trim())) {
+    return { success: false, error: "Please enter a valid emergency contact email address." };
+  }
+
+  if (input.sponsorEmail?.trim() && !MEMBER_EMAIL_REGEX.test(input.sponsorEmail.trim())) {
+    return { success: false, error: "Please enter a valid sponsor email address." };
+  }
+
   if (!input.mobileNumber?.trim()) {
     return { success: false, error: "Primary mobile number is required." };
   }
@@ -1207,8 +1243,29 @@ export async function adminUpdateMemberCore(
     }
   }
 
+  let parsedDob: Date | null | undefined;
+  let parsedSpouseDob: Date | null | undefined;
+  let parsedEnrollment: Date | null | undefined;
+  let parsedSubStart: Date | null | undefined;
+  let parsedSubEnd: Date | null | undefined;
+
   try {
-    return await database.$transaction(async (tx: any) => {
+    parsedDob = parseOptionalMemberCalendarDate(input.dateOfBirth, "Date of Birth");
+    parsedSpouseDob = parseOptionalMemberCalendarDate(input.spouseDateOfBirth, "Spouse Date of Birth");
+    const enrollmentInput = input.enrollmentDate !== undefined ? input.enrollmentDate : input.dateOfEnrollment;
+    parsedEnrollment = parseOptionalMemberCalendarDate(enrollmentInput, "Date of Enrollment");
+    parsedSubStart = parseOptionalMemberCalendarDate(input.startDate, "Membership Start Date");
+    parsedSubEnd = parseOptionalMemberCalendarDate(input.endDate, "Membership End Date");
+  } catch (dateErr: any) {
+    return { success: false, error: dateErr?.message || "Invalid date format provided." };
+  }
+
+  if (parsedSubStart && parsedSubEnd && parsedSubEnd.getTime() <= parsedSubStart.getTime()) {
+    return { success: false, error: "Membership end date must be later than start date." };
+  }
+
+  try {
+    const txResult = await database.$transaction(async (tx: any) => {
       // 1. Fetch current user and profile for before snapshot
       const currentUser = await tx.user.findUnique({
         where: { id: input.userId },
@@ -1222,55 +1279,67 @@ export async function adminUpdateMemberCore(
           },
           subscriptions: {
             orderBy: { createdAt: "desc" },
-            take: 1,
+            take: 10,
           },
           emergencyContact: true,
         }
       });
 
       if (!currentUser) {
-        return { success: false, error: "Member not found." };
+        return { success: false as const, error: "Member not found." };
       }
 
-      // 2. Check email uniqueness if email changed
-      const normalizedEmail = input.email.toLowerCase().trim();
-      if (normalizedEmail !== currentUser.email.toLowerCase()) {
+      // 2. Canonical Email Replacement check (User.email is authoritative)
+      const previousUserEmail = (currentUser.email || "").toLowerCase().trim();
+      const previousProfileEmail = (currentUser.memberProfile?.email || "").toLowerCase().trim();
+      const emailChanged = normalizedEmail !== previousUserEmail;
+
+      if (emailChanged) {
         const existingByEmail = await tx.user.findUnique({
-          where: { email: normalizedEmail }
+          where: { email: normalizedEmail },
+          select: { id: true },
         });
         if (existingByEmail && existingByEmail.id !== currentUser.id) {
-          return { success: false, error: "Email address is already in use by another account." };
+          return { success: false as const, error: "Email address is already in use by another account." };
         }
       }
 
+      const existingProfile = currentUser.memberProfile;
       const beforeSnapshot = {
         name: currentUser.name,
         email: currentUser.email,
-        profile: currentUser.memberProfile ? {
-          firstName: currentUser.memberProfile.firstName,
-          lastName: currentUser.memberProfile.lastName,
-          mobileNumber: currentUser.memberProfile.mobileNumber,
-          serviceAddress: currentUser.memberProfile.serviceAddress,
-          spouseFirstName: currentUser.memberProfile.spouseFirstName,
-          spouseLastName: currentUser.memberProfile.spouseLastName,
-          spouseMobileNumber: currentUser.memberProfile.spouseMobileNumber,
-          bloodGroup: currentUser.memberProfile.bloodGroup,
-          dateOfEnrollment: currentUser.memberProfile.dateOfEnrollment,
+        profileEmail: existingProfile?.email || null,
+        profile: existingProfile ? {
+          firstName: existingProfile.firstName,
+          lastName: existingProfile.lastName,
+          mobileNumber: existingProfile.mobileNumber,
+          serviceAddress: existingProfile.serviceAddress,
+          spouseFirstName: existingProfile.spouseFirstName,
+          spouseLastName: existingProfile.spouseLastName,
+          spouseMobileNumber: existingProfile.spouseMobileNumber,
+          bloodGroup: existingProfile.bloodGroup,
+          dateOfEnrollment: existingProfile.dateOfEnrollment,
         } : null,
       };
 
-      // 3. Update User record
-      const salutation = (input.salutation || "").trim() || (currentUser.memberProfile?.salutation || "Mr");
+      // 3. Build User update payload (reset verification & bump sessionVersion on email change)
+      const salutation = input.salutation !== undefined
+        ? ((input.salutation || "").trim() || existingProfile?.salutation || "Mr")
+        : (existingProfile?.salutation || "Mr");
       const fullName = `${salutation} ${input.firstName.trim()} ${input.lastName.trim()}`.trim();
-      await tx.user.update({
-        where: { id: currentUser.id },
-        data: {
-          name: fullName,
-          email: normalizedEmail,
-        }
-      });
 
-      // 4. Update or Upsert MemberProfile record
+      const userUpdateData: any = {
+        name: fullName,
+        email: normalizedEmail,
+      };
+      if (emailChanged) {
+        userUpdateData.emailVerified = null;
+        if (typeof currentUser.sessionVersion === "number") {
+          userUpdateData.sessionVersion = currentUser.sessionVersion + 1;
+        }
+      }
+
+      // 4. Build MemberProfile update payload without clobbering unspecified optional fields.
       // CRITICAL: Member ID is strictly PRESERVED! Never modify or overwrite memberId.
       const profileData: any = {
         salutation,
@@ -1278,38 +1347,38 @@ export async function adminUpdateMemberCore(
         lastName: input.lastName.trim(),
         email: normalizedEmail,
         mobileNumber: input.mobileNumber.trim(),
-        alternateNumber: input.alternateNumber?.trim() || null,
-        serviceAddress: input.serviceAddress?.trim() || null,
-        nearestLandmark: input.nearestLandmark?.trim() || null,
-        gender: input.gender || null,
-        bloodGroup: input.bloodGroup || null,
-        idProofType: input.idProofType || null,
       };
 
-      if (input.dateOfBirth) {
-        profileData.dateOfBirth = new Date(input.dateOfBirth);
-      } else if (input.dateOfBirth === null || input.dateOfBirth === "") {
-        profileData.dateOfBirth = null;
+      if (input.alternateNumber !== undefined) {
+        profileData.alternateNumber = input.alternateNumber?.trim() || null;
       }
-
-      if (input.idProofNumber !== undefined && input.idProofNumber !== null) {
+      if (input.serviceAddress !== undefined) {
+        profileData.serviceAddress = input.serviceAddress?.trim() || null;
+      }
+      if (input.nearestLandmark !== undefined) {
+        profileData.nearestLandmark = input.nearestLandmark?.trim() || null;
+      }
+      if (input.gender !== undefined) {
+        profileData.gender = input.gender?.trim() || null;
+      }
+      if (input.bloodGroup !== undefined) {
+        profileData.bloodGroup = input.bloodGroup?.trim() || null;
+      }
+      if (input.idProofType !== undefined) {
+        profileData.idProofType = input.idProofType?.trim() || null;
+      }
+      if (hasSensitiveView && input.idProofNumber !== undefined && input.idProofNumber !== null) {
         profileData.idProofNumber = input.idProofNumber.trim() || null;
       }
-
-      const enrollmentInput = input.enrollmentDate !== undefined ? input.enrollmentDate : input.dateOfEnrollment;
-      if (enrollmentInput) {
-        const parsedEnrollment = new Date(enrollmentInput);
-        if (!isNaN(parsedEnrollment.getTime())) {
-          profileData.enrollmentDate = parsedEnrollment;
-          profileData.dateOfEnrollment = parsedEnrollment;
-        }
-      } else if (enrollmentInput === null || enrollmentInput === "") {
-        profileData.enrollmentDate = null;
-        profileData.dateOfEnrollment = null;
+      if (parsedDob !== undefined) {
+        profileData.dateOfBirth = parsedDob;
+      }
+      if (parsedEnrollment !== undefined) {
+        profileData.enrollmentDate = parsedEnrollment;
+        profileData.dateOfEnrollment = parsedEnrollment;
       }
 
       // Spouse handling:
-      // If hasSpouse is explicitly false, clear spouse fields.
       if (input.hasSpouse === false) {
         profileData.spouseSalutation = null;
         profileData.spouseFirstName = null;
@@ -1318,30 +1387,47 @@ export async function adminUpdateMemberCore(
         profileData.spouseDateOfBirth = null;
         profileData.spouseGender = null;
         profileData.spouseIdProofType = null;
-        profileData.spouseIdProofNumber = null;
-      } else if (input.hasSpouse === true || input.spouseFirstName || input.spouseLastName || input.spouseMobileNumber) {
-        profileData.spouseSalutation = (input.spouseSalutation || "").trim() || (currentUser.memberProfile?.spouseSalutation || "Mr");
-        profileData.spouseFirstName = input.spouseFirstName?.trim() || null;
-        profileData.spouseLastName = input.spouseLastName?.trim() || null;
-        profileData.spouseMobileNumber = input.spouseMobileNumber?.trim() || null;
-        profileData.spouseGender = input.spouseGender || null;
-        profileData.spouseIdProofType = input.spouseIdProofType || null;
-        if (input.spouseIdProofNumber !== undefined && input.spouseIdProofNumber !== null) {
+        if (hasSensitiveView) {
+          profileData.spouseIdProofNumber = null;
+        }
+      } else if (
+        input.hasSpouse === true ||
+        input.spouseFirstName !== undefined ||
+        input.spouseLastName !== undefined ||
+        input.spouseMobileNumber !== undefined
+      ) {
+        if (input.spouseSalutation !== undefined) {
+          profileData.spouseSalutation = (input.spouseSalutation || "").trim() || existingProfile?.spouseSalutation || "Mr";
+        } else if (!existingProfile?.spouseSalutation) {
+          profileData.spouseSalutation = "Mr";
+        }
+        if (input.spouseFirstName !== undefined) {
+          profileData.spouseFirstName = input.spouseFirstName?.trim() || null;
+        }
+        if (input.spouseLastName !== undefined) {
+          profileData.spouseLastName = input.spouseLastName?.trim() || null;
+        }
+        if (input.spouseMobileNumber !== undefined) {
+          profileData.spouseMobileNumber = input.spouseMobileNumber?.trim() || null;
+        }
+        if (input.spouseGender !== undefined) {
+          profileData.spouseGender = input.spouseGender?.trim() || null;
+        }
+        if (input.spouseIdProofType !== undefined) {
+          profileData.spouseIdProofType = input.spouseIdProofType?.trim() || null;
+        }
+        if (hasSensitiveView && input.spouseIdProofNumber !== undefined && input.spouseIdProofNumber !== null) {
           profileData.spouseIdProofNumber = input.spouseIdProofNumber.trim() || null;
         }
-        if (input.spouseDateOfBirth) {
-          profileData.spouseDateOfBirth = new Date(input.spouseDateOfBirth);
-        } else if (input.spouseDateOfBirth === null || input.spouseDateOfBirth === "") {
-          profileData.spouseDateOfBirth = null;
+        if (parsedSpouseDob !== undefined) {
+          profileData.spouseDateOfBirth = parsedSpouseDob;
         }
       }
 
-      // Medical conditions: Only update if actor has sensitive view permission
       if (hasSensitiveView && input.medicalConditions !== undefined) {
         profileData.medicalConditions = input.medicalConditions?.trim() || null;
       }
 
-      // Preferred Care Visit Schedule
       if (input.preferredVisitDay !== undefined) {
         profileData.preferredVisitDay = input.preferredVisitDay?.trim() || null;
       }
@@ -1355,32 +1441,25 @@ export async function adminUpdateMemberCore(
         profileData.preferredVisitFortnightlyPattern = input.preferredVisitFortnightlyPattern?.trim() || null;
       }
 
-      let memberProfileId: string;
-      if (currentUser.memberProfile) {
-        memberProfileId = currentUser.memberProfile.id;
-        await tx.memberProfile.update({
-          where: { id: memberProfileId },
-          data: profileData,
-        });
-      } else {
-        const createdProfile = await tx.memberProfile.create({
-          data: {
-            userId: currentUser.id,
-            ...profileData,
-          }
-        });
-        memberProfileId = createdProfile.id;
-      }
-
-      // 5. Update Subscription Dates & Plan if provided
-      const sub = currentUser.subscriptions?.[0];
+      // 5. Subscription update preparation (authoritative subscription)
+      const sub = selectAuthoritativeSubscription(currentUser.subscriptions || []) || currentUser.subscriptions?.[0];
+      const subData: any = {};
       if (sub) {
-        const subData: any = {};
-        if (input.startDate) {
-          subData.startDate = new Date(input.startDate);
+        if (parsedSubStart) {
+          subData.startDate = parsedSubStart;
         }
-        if (input.endDate) {
-          subData.endDate = new Date(input.endDate);
+        if (parsedSubEnd) {
+          subData.endDate = parsedSubEnd;
+        }
+        const effectiveStart = subData.startDate || sub.startDate;
+        const effectiveEnd = subData.endDate || sub.endDate;
+        if (
+          (subData.startDate || subData.endDate) &&
+          effectiveStart &&
+          effectiveEnd &&
+          new Date(effectiveEnd).getTime() <= new Date(effectiveStart).getTime()
+        ) {
+          return { success: false as const, error: "Membership end date must be later than start date." };
         }
         if (input.carePlanId) {
           subData.carePlanId = input.carePlanId;
@@ -1388,16 +1467,307 @@ export async function adminUpdateMemberCore(
         if (input.durationMonths && input.durationMonths > 0) {
           subData.durationMonths = input.durationMonths;
         }
-        if (Object.keys(subData).length > 0) {
-          await tx.subscription.update({
-            where: { id: sub.id },
-            data: subData,
-          });
+      }
+
+      // Execute core user + profile (+ subscription if updating existing profile) in parallel
+      let memberProfileId: string;
+      const coreWrites: Promise<any>[] = [
+        tx.user.update({
+          where: { id: currentUser.id },
+          data: userUpdateData,
+        }),
+      ];
+
+      if (existingProfile) {
+        memberProfileId = existingProfile.id;
+        coreWrites.push(
+          tx.memberProfile.update({
+            where: { id: memberProfileId },
+            data: profileData,
+          })
+        );
+        if (sub && Object.keys(subData).length > 0) {
+          coreWrites.push(
+            tx.subscription.update({
+              where: { id: sub.id },
+              data: subData,
+            })
+          );
+        }
+        await Promise.all(coreWrites);
+      } else {
+        coreWrites.push(
+          tx.memberProfile.create({
+            data: {
+              userId: currentUser.id,
+              ...profileData,
+            }
+          })
+        );
+        if (sub && Object.keys(subData).length > 0) {
+          coreWrites.push(
+            tx.subscription.update({
+              where: { id: sub.id },
+              data: subData,
+            })
+          );
+        }
+        const results = await Promise.all(coreWrites);
+        memberProfileId = results[1].id;
+      }
+
+      // 6-10. Batch all independent related-record upserts, token/session cleanup, and audit log in parallel
+      const childOps: Promise<any>[] = [];
+
+      // Emergency Contact
+      const hasEmergencyFields =
+        input.emergencyContactName !== undefined ||
+        input.emergencyContactRelationship !== undefined ||
+        input.emergencyContactPhone !== undefined ||
+        input.emergencyContactAlternatePhone !== undefined ||
+        input.emergencyContactEmail !== undefined;
+      if (hasEmergencyFields) {
+        const existingEmg = currentUser.emergencyContact;
+        const resolvedEmgName = input.emergencyContactName !== undefined
+          ? (input.emergencyContactName?.trim() || null)
+          : (existingEmg?.fullName || null);
+        const resolvedEmgPhone = !hasSensitiveView || input.emergencyContactPhone === "HIDDEN"
+          ? (existingEmg?.phone || null)
+          : (input.emergencyContactPhone !== undefined
+              ? (input.emergencyContactPhone?.trim() || null)
+              : (existingEmg?.phone || null));
+        const resolvedEmgRel = input.emergencyContactRelationship !== undefined
+          ? (input.emergencyContactRelationship?.trim() || null)
+          : (existingEmg?.relationship || null);
+        const resolvedEmgAlt = !hasSensitiveView || input.emergencyContactAlternatePhone === "HIDDEN"
+          ? (existingEmg?.alternatePhone || null)
+          : (input.emergencyContactAlternatePhone !== undefined
+              ? (input.emergencyContactAlternatePhone?.trim() || null)
+              : (existingEmg?.alternatePhone || null));
+        const resolvedEmgEmail = input.emergencyContactEmail !== undefined
+          ? (input.emergencyContactEmail?.trim()?.toLowerCase() || null)
+          : (existingEmg?.email || null);
+
+        if (existingEmg || resolvedEmgName || resolvedEmgPhone) {
+          const payload = {
+            fullName: resolvedEmgName || "Emergency Contact",
+            relationship: resolvedEmgRel || "Contact",
+            phone: resolvedEmgPhone || "",
+            alternatePhone: resolvedEmgAlt,
+            email: resolvedEmgEmail,
+          };
+          childOps.push(
+            tx.emergencyContact.upsert({
+              where: { userId: currentUser.id },
+              update: payload,
+              create: {
+                userId: currentUser.id,
+                ...payload,
+              }
+            })
+          );
         }
       }
 
-      // Automatically sync or generate recurring visits when care visit preferences or subscription parameters are touched
+      // Sponsor Details (Sponsor email remains strictly independent of primary member email)
+      const hasSponsorInput =
+        input.sponsorSalutation !== undefined ||
+        input.sponsorFirstName !== undefined ||
+        input.sponsorLastName !== undefined ||
+        input.sponsorName !== undefined ||
+        input.sponsorRelationship !== undefined ||
+        input.sponsorMobile !== undefined ||
+        input.sponsorAlternateNumber !== undefined ||
+        input.sponsorEmail !== undefined;
+      if (hasSponsorInput) {
+        const existingSponsor = existingProfile?.sponsor;
+        const sponsorFirstName = input.sponsorFirstName !== undefined
+          ? (input.sponsorFirstName?.trim() || "")
+          : (input.sponsorName?.trim()
+              ? input.sponsorName.trim().split(/\s+/)[0]
+              : (existingSponsor?.firstName || ""));
+        const sponsorLastName = input.sponsorLastName !== undefined
+          ? (input.sponsorLastName?.trim() || "")
+          : (input.sponsorName?.trim()
+              ? input.sponsorName.trim().split(/\s+/).slice(1).join(" ")
+              : (existingSponsor?.lastName || ""));
+        const sponsorMobileVal = input.sponsorMobile !== undefined
+          ? (input.sponsorMobile?.trim() || "")
+          : (existingSponsor?.mobileNumber || "");
+        const sponsorEmailVal = input.sponsorEmail !== undefined
+          ? (input.sponsorEmail?.trim() || null)
+          : (existingSponsor?.email || null);
+        const sponsorRelVal = input.sponsorRelationship !== undefined
+          ? (input.sponsorRelationship?.trim() || "Sponsor")
+          : (existingSponsor?.relationship || "Sponsor");
+        const sponsorAltVal = input.sponsorAlternateNumber !== undefined
+          ? (input.sponsorAlternateNumber?.trim() || null)
+          : (existingSponsor?.alternateNumber || null);
+        const hasNonEmptySponsorData = Boolean(
+          sponsorFirstName ||
+          sponsorLastName ||
+          input.sponsorName?.trim() ||
+          sponsorMobileVal ||
+          sponsorEmailVal
+        );
+
+        if (existingSponsor || hasNonEmptySponsorData) {
+          const sponsorSalutation = input.sponsorSalutation !== undefined
+            ? ((input.sponsorSalutation || "").trim() || existingSponsor?.salutation || "Mr")
+            : (existingSponsor?.salutation || "Mr");
+          const sponsorFullName =
+            [sponsorSalutation, sponsorFirstName, sponsorLastName].filter(Boolean).join(" ") ||
+            input.sponsorName?.trim() ||
+            existingSponsor?.fullName ||
+            "Sponsor";
+
+          const sponsorPayload = {
+            salutation: sponsorSalutation,
+            firstName: sponsorFirstName || null,
+            lastName: sponsorLastName || null,
+            fullName: sponsorFullName,
+            relationship: sponsorRelVal,
+            mobileNumber: sponsorMobileVal,
+            alternateNumber: sponsorAltVal,
+            email: sponsorEmailVal,
+          };
+          childOps.push(
+            tx.sponsor.upsert({
+              where: { memberProfileId },
+              update: sponsorPayload,
+              create: {
+                memberProfileId,
+                ...sponsorPayload,
+              }
+            })
+          );
+        }
+      }
+
+      // Insurance Details (Policy number protected by MEMBER_SENSITIVE_VIEW)
       if (
+        hasSensitiveView &&
+        (input.insuranceProvider !== undefined || input.policyNumber !== undefined || input.coverageAmount !== undefined)
+      ) {
+        const existingIns = existingProfile?.insuranceDetails;
+        const providerName = input.insuranceProvider !== undefined
+          ? (input.insuranceProvider?.trim() || "")
+          : (existingIns?.providerName || "");
+        const policyNumber = input.policyNumber !== undefined
+          ? (input.policyNumber?.trim() || "")
+          : (existingIns?.policyNumber || "");
+        const coverageAmount = input.coverageAmount !== undefined
+          ? (input.coverageAmount?.trim() || null)
+          : (existingIns?.coverageAmount || null);
+
+        if (existingIns || providerName || policyNumber) {
+          const insPayload = {
+            providerName: providerName || "Insurance",
+            policyNumber: policyNumber || "N/A",
+            coverageAmount,
+          };
+          childOps.push(
+            tx.insuranceDetails.upsert({
+              where: { memberProfileId },
+              update: insPayload,
+              create: {
+                memberProfileId,
+                ...insPayload,
+              }
+            })
+          );
+        }
+      }
+
+      // Medical Authorization
+      if (input.hospitalForSos !== undefined || input.shiftAuthorization !== undefined) {
+        const existingMedAuth = existingProfile?.medicalAuth;
+        const resolvedHospitalForSos = !hasSensitiveView || input.hospitalForSos === "HIDDEN"
+          ? (existingMedAuth?.hospitalForSos || null)
+          : (input.hospitalForSos !== undefined
+              ? (input.hospitalForSos?.trim() || null)
+              : (existingMedAuth?.hospitalForSos || null));
+        const medPayload = {
+          hospitalForSos: resolvedHospitalForSos,
+          shiftAuthorization: input.shiftAuthorization !== undefined
+            ? Boolean(input.shiftAuthorization)
+            : Boolean(existingMedAuth?.shiftAuthorization),
+        };
+        childOps.push(
+          tx.medicalAuthorization.upsert({
+            where: { memberProfileId },
+            update: medPayload,
+            create: {
+              memberProfileId,
+              ...medPayload,
+            }
+          })
+        );
+      }
+
+      // Clean up stale verification/OTP tokens & sessions for previous email on canonical email replacement
+      if (emailChanged) {
+        const oldEmailsToPurge = Array.from(
+          new Set([previousUserEmail, previousProfileEmail].filter(Boolean))
+        ).filter((oldEmail) => oldEmail !== normalizedEmail);
+
+        if (oldEmailsToPurge.length > 0 && tx.verificationToken?.deleteMany) {
+          const tokenIdentifiers = oldEmailsToPurge.flatMap((oldEmail) => [
+            `verify_${oldEmail}`,
+            `login_${oldEmail}`,
+            `reset_${oldEmail}`,
+            `login_attempts_${oldEmail}`,
+            `verify_attempts_${oldEmail}`,
+          ]);
+          childOps.push(
+            tx.verificationToken.deleteMany({
+              where: { identifier: { in: tokenIdentifiers } },
+            })
+          );
+        }
+
+        if (tx.session?.deleteMany) {
+          childOps.push(
+            tx.session.deleteMany({
+              where: { userId: currentUser.id },
+            })
+          );
+        }
+      }
+
+      // Audit Log with explicit email-replacement audit trail & before/after snapshots
+      childOps.push(
+        tx.auditLog.create({
+          data: {
+            actorUserId,
+            action: "MEMBER_UPDATED_BY_ADMIN",
+            entityType: "USER",
+            entityId: currentUser.id,
+            metadata: {
+              before: beforeSnapshot,
+              after: {
+                name: fullName,
+                email: normalizedEmail,
+                mobileNumber: input.mobileNumber.trim(),
+                spouseName: profileData.spouseFirstName
+                  ? `${profileData.spouseFirstName} ${profileData.spouseLastName || ""}`.trim()
+                  : (input.spouseFirstName ? `${input.spouseFirstName} ${input.spouseLastName || ""}`.trim() : null),
+                spouseMobileNumber: profileData.spouseMobileNumber ?? (input.spouseMobileNumber?.trim() || null),
+                dateOfEnrollment: parsedEnrollment !== undefined
+                  ? (parsedEnrollment ? parsedEnrollment.toISOString().split("T")[0] : null)
+                  : (existingProfile?.dateOfEnrollment ? new Date(existingProfile.dateOfEnrollment).toISOString().split("T")[0] : null),
+              },
+              emailChanged,
+              ...(emailChanged ? { previousEmail: previousUserEmail, newEmail: normalizedEmail } : {}),
+              memberId: existingProfile?.memberId || "UNASSIGNED",
+            }
+          }
+        })
+      );
+
+      await Promise.all(childOps);
+
+      const shouldSyncSchedule = Boolean(
         input.preferredVisitDay !== undefined ||
         input.preferredVisitTime !== undefined ||
         input.preferredVisitFrequency !== undefined ||
@@ -1405,138 +1775,54 @@ export async function adminUpdateMemberCore(
         input.carePlanId !== undefined ||
         input.startDate !== undefined ||
         input.endDate !== undefined
-      ) {
-        await RecurringSchedulerService.syncRecurringVisitsOnPreferenceChange({
-          memberProfileId,
+      );
+
+      return {
+        success: true as const,
+        userId: currentUser.id,
+        memberProfileId,
+        shouldSyncSchedule,
+        scheduleParams: {
           newPreferredDay: profileData.preferredVisitDay,
           newPreferredTime: profileData.preferredVisitTime,
           newFrequency: profileData.preferredVisitFrequency,
           newFortnightlyPattern: profileData.preferredVisitFortnightlyPattern,
+        },
+      };
+    }, { timeout: 10000 });
+
+    if (!txResult.success) {
+      return { success: false, error: txResult.error };
+    }
+
+    // Run recurring visit schedule sync strictly OUTSIDE the database transaction to prevent nested tx & 5000ms timeouts
+    let scheduleSyncWarning: string | undefined;
+    if (txResult.shouldSyncSchedule && (database === db || getSchedulerDb() !== db)) {
+      try {
+        await RecurringSchedulerService.syncRecurringVisitsOnPreferenceChange({
+          memberProfileId: txResult.memberProfileId,
+          ...txResult.scheduleParams,
           actorUserId,
         });
+      } catch (scheduleErr: any) {
+        console.warn("[adminUpdateMemberCore] Non-fatal recurring visit sync warning:", scheduleErr?.message || scheduleErr);
+        scheduleSyncWarning = "Member details were saved, but recurring visit schedule sync will complete in the background.";
       }
+    }
 
-      // 6. Emergency Contact
-      if (input.emergencyContactName !== undefined || input.emergencyContactPhone !== undefined) {
-        if (input.emergencyContactName?.trim() || input.emergencyContactPhone?.trim()) {
-          await tx.emergencyContact.upsert({
-            where: { userId: currentUser.id },
-            update: {
-              fullName: input.emergencyContactName?.trim() || "Emergency Contact",
-              relationship: input.emergencyContactRelationship?.trim() || "Contact",
-              phone: input.emergencyContactPhone?.trim() || "",
-              alternatePhone: input.emergencyContactAlternatePhone?.trim() || null,
-              email: input.emergencyContactEmail?.trim() || null,
-            },
-            create: {
-              userId: currentUser.id,
-              fullName: input.emergencyContactName?.trim() || "Emergency Contact",
-              relationship: input.emergencyContactRelationship?.trim() || "Contact",
-              phone: input.emergencyContactPhone?.trim() || "",
-              alternatePhone: input.emergencyContactAlternatePhone?.trim() || null,
-              email: input.emergencyContactEmail?.trim() || null,
-            }
-          });
-        }
-      }
-
-      // 7. Sponsor Details: 3-field structure (Salutation, First Name, Last Name)
-      const sponsorFirstName = input.sponsorFirstName?.trim() || (input.sponsorName ? input.sponsorName.trim().split(/\s+/)[0] : "");
-      const sponsorLastName = input.sponsorLastName?.trim() || (input.sponsorName ? input.sponsorName.trim().split(/\s+/).slice(1).join(" ") : "");
-      const hasSponsorData = Boolean(sponsorFirstName || sponsorLastName || input.sponsorName?.trim() || input.sponsorMobile?.trim());
-
-      if (hasSponsorData || input.sponsorName !== undefined) {
-        const sponsorSalutation = (input.sponsorSalutation || "").trim() || (currentUser.memberProfile?.sponsor?.salutation || "Mr");
-        const sponsorFullName = [sponsorSalutation, sponsorFirstName, sponsorLastName].filter(Boolean).join(" ") || input.sponsorName?.trim() || "Sponsor";
-
-        await tx.sponsor.upsert({
-          where: { memberProfileId: memberProfileId },
-          update: {
-            salutation: sponsorSalutation,
-            firstName: sponsorFirstName || null,
-            lastName: sponsorLastName || null,
-            fullName: sponsorFullName,
-            relationship: input.sponsorRelationship?.trim() || "Sponsor",
-            mobileNumber: input.sponsorMobile?.trim() || "",
-            alternateNumber: input.sponsorAlternateNumber?.trim() || null,
-            email: input.sponsorEmail?.trim() || null,
-          },
-          create: {
-            memberProfileId: memberProfileId,
-            salutation: sponsorSalutation,
-            firstName: sponsorFirstName || null,
-            lastName: sponsorLastName || null,
-            fullName: sponsorFullName,
-            relationship: input.sponsorRelationship?.trim() || "Sponsor",
-            mobileNumber: input.sponsorMobile?.trim() || "",
-            alternateNumber: input.sponsorAlternateNumber?.trim() || null,
-            email: input.sponsorEmail?.trim() || null,
-          }
-        });
-      }
-
-      // 8. Insurance Details
-      if (input.insuranceProvider !== undefined || input.policyNumber !== undefined) {
-        if (input.insuranceProvider?.trim() || input.policyNumber?.trim()) {
-          await tx.insuranceDetails.upsert({
-            where: { memberProfileId: memberProfileId },
-            update: {
-              providerName: input.insuranceProvider?.trim() || "Insurance",
-              policyNumber: input.policyNumber?.trim() || "N/A",
-              coverageAmount: input.coverageAmount?.trim() || null,
-            },
-            create: {
-              memberProfileId: memberProfileId,
-              providerName: input.insuranceProvider?.trim() || "Insurance",
-              policyNumber: input.policyNumber?.trim() || "N/A",
-              coverageAmount: input.coverageAmount?.trim() || null,
-            }
-          });
-        }
-      }
-
-      // 9. Medical Authorization
-      if (input.hospitalForSos !== undefined || input.shiftAuthorization !== undefined) {
-        await tx.medicalAuthorization.upsert({
-          where: { memberProfileId: memberProfileId },
-          update: {
-            hospitalForSos: input.hospitalForSos?.trim() || null,
-            shiftAuthorization: Boolean(input.shiftAuthorization),
-          },
-          create: {
-            memberProfileId: memberProfileId,
-            hospitalForSos: input.hospitalForSos?.trim() || null,
-            shiftAuthorization: Boolean(input.shiftAuthorization),
-          }
-        });
-      }
-
-      // 10. Audit Log with meaningful before/after changes
-      await tx.auditLog.create({
-        data: {
-          actorUserId,
-          action: "MEMBER_UPDATED_BY_ADMIN",
-          entityType: "USER",
-          entityId: currentUser.id,
-          metadata: {
-            before: beforeSnapshot,
-            after: {
-              name: fullName,
-              email: normalizedEmail,
-              mobileNumber: input.mobileNumber.trim(),
-              spouseName: input.spouseFirstName ? `${input.spouseFirstName} ${input.spouseLastName || ""}`.trim() : null,
-              spouseMobileNumber: input.spouseMobileNumber?.trim() || null,
-              dateOfEnrollment: input.dateOfEnrollment || null,
-            },
-            memberId: currentUser.memberProfile?.memberId || "UNASSIGNED",
-          }
-        }
-      });
-
-      return { success: true, userId: currentUser.id };
-    });
+    return {
+      success: true,
+      userId: txResult.userId,
+      ...(scheduleSyncWarning ? { scheduleSyncWarning } : {}),
+    };
   } catch (error: any) {
-    return { success: false, error: error.message || "Failed to update member." };
+    if (error?.code === "P2002") {
+      return { success: false, error: "Email address or unique identifier is already in use by another account." };
+    }
+    if (error?.code === "P2028") {
+      return { success: false, error: "The database took too long to save your changes. Please retry." };
+    }
+    return { success: false, error: error?.message || "Failed to update member." };
   }
 }
 
@@ -1552,134 +1838,115 @@ export async function adminUpdateMember(formData: FormData) {
 
   const hasSensitiveView = await AuthorizationService.can(sessionUser, "MEMBER_SENSITIVE_VIEW");
 
+  const optStr = (key: string): string | null | undefined => {
+    if (!formData.has(key)) return undefined;
+    const raw = formData.get(key);
+    if (typeof raw !== "string") return null;
+    return raw || null;
+  };
+
   const userId = formData.get("userId") as string;
-  const salutation = formData.get("salutation") as string;
-  const firstName = formData.get("firstName") as string;
-  const lastName = formData.get("lastName") as string;
-  const email = formData.get("email") as string;
-  const mobileNumber = formData.get("mobileNumber") as string;
-  const alternateNumber = formData.get("alternateNumber") as string;
-  const serviceAddress = formData.get("serviceAddress") as string;
-  const nearestLandmark = formData.get("nearestLandmark") as string;
-  const dateOfBirth = formData.get("dateOfBirth") as string;
-  const gender = formData.get("gender") as string;
-  const bloodGroup = formData.get("bloodGroup") as string;
-  const idProofType = formData.get("idProofType") as string;
-  const idProofNumber = formData.get("idProofNumber") as string;
+  const salutation = optStr("salutation");
+  const firstName = (formData.get("firstName") as string) || "";
+  const lastName = (formData.get("lastName") as string) || "";
+  const email = (formData.get("email") as string) || "";
+  const mobileNumber = (formData.get("mobileNumber") as string) || "";
 
-  const hasSpouseStr = formData.get("hasSpouse") as string;
-  const hasSpouse = hasSpouseStr === "true" || hasSpouseStr === "1" || hasSpouseStr === "on";
-  const spouseSalutation = formData.get("spouseSalutation") as string;
-  const spouseFirstName = formData.get("spouseFirstName") as string;
-  const spouseLastName = formData.get("spouseLastName") as string;
-  const spouseMobileNumber = formData.get("spouseMobileNumber") as string;
-  const spouseDateOfBirth = formData.get("spouseDateOfBirth") as string;
-  const spouseGender = formData.get("spouseGender") as string;
-  const spouseIdProofType = formData.get("spouseIdProofType") as string;
-  const spouseIdProofNumber = formData.get("spouseIdProofNumber") as string;
+  const hasSpouseStr = formData.get("hasSpouse") as string | null;
+  const hasSpouse = formData.has("hasSpouse")
+    ? (hasSpouseStr === "true" || hasSpouseStr === "1" || hasSpouseStr === "on")
+    : undefined;
 
-  const dateOfEnrollment = formData.get("dateOfEnrollment") as string;
-  const enrollmentDate = (formData.get("enrollmentDate") as string) || dateOfEnrollment;
-  const carePlanId = formData.get("carePlanId") as string;
-  const startDate = formData.get("startDate") as string;
-  const endDate = formData.get("endDate") as string;
-  const durationMonthsStr = formData.get("durationMonths") as string;
-  const durationMonths = durationMonthsStr ? parseInt(durationMonthsStr, 10) : undefined;
+  const dateOfEnrollment = optStr("dateOfEnrollment");
+  const enrollmentDate = formData.has("enrollmentDate")
+    ? optStr("enrollmentDate")
+    : dateOfEnrollment;
+  const durationMonthsStr = formData.get("durationMonths") as string | null;
+  const durationMonths = formData.has("durationMonths")
+    ? (durationMonthsStr ? parseInt(durationMonthsStr, 10) : null)
+    : undefined;
 
-  const medicalConditions = formData.get("medicalConditions") as string;
-  const hospitalForSos = formData.get("hospitalForSos") as string;
+  const medicalConditionsRaw = formData.has("medicalConditions")
+    ? (formData.get("medicalConditions") as string)
+    : undefined;
   const shiftAuthorization = formData.get("shiftAuthorization") === "true" || formData.get("shiftAuthorization") === "on";
-
-  const insuranceProvider = formData.get("insuranceProvider") as string;
-  const policyNumber = formData.get("policyNumber") as string;
-  const coverageAmount = formData.get("coverageAmount") as string;
-
-  const emergencyContactName = formData.get("emergencyContactName") as string;
-  const emergencyContactRelationship = formData.get("emergencyContactRelationship") as string;
-  const emergencyContactPhone = formData.get("emergencyContactPhone") as string;
-  const emergencyContactAlternatePhone = formData.get("emergencyContactAlternatePhone") as string;
-  const emergencyContactEmail = formData.get("emergencyContactEmail") as string;
-
-  const sponsorSalutation = formData.get("sponsorSalutation") as string;
-  const sponsorFirstName = formData.get("sponsorFirstName") as string;
-  const sponsorLastName = formData.get("sponsorLastName") as string;
-  const sponsorName = formData.get("sponsorName") as string;
-  const sponsorRelationship = formData.get("sponsorRelationship") as string;
-  const sponsorMobile = formData.get("sponsorMobile") as string;
-  const sponsorAlternateNumber = formData.get("sponsorAlternateNumber") as string;
-  const sponsorEmail = formData.get("sponsorEmail") as string;
-
-  const preferredVisitDay = formData.has("preferredVisitDay") ? (formData.get("preferredVisitDay") as string) : undefined;
-  const preferredVisitTime = formData.has("preferredVisitTime") ? (formData.get("preferredVisitTime") as string) : undefined;
-  const preferredVisitFrequency = formData.has("preferredVisitFrequency") ? (formData.get("preferredVisitFrequency") as string) : undefined;
-  const preferredVisitFortnightlyPattern = formData.has("preferredVisitFortnightlyPattern") ? (formData.get("preferredVisitFortnightlyPattern") as string) : undefined;
 
   const input: AdminUpdateMemberInput = {
     userId,
-    salutation: salutation || null,
+    salutation,
     firstName,
     lastName,
     email,
     mobileNumber,
-    alternateNumber: alternateNumber || null,
-    serviceAddress: serviceAddress || null,
-    nearestLandmark: nearestLandmark || null,
-    dateOfBirth: dateOfBirth || null,
-    gender: gender || null,
-    bloodGroup: bloodGroup || null,
-    idProofType: idProofType || null,
-    idProofNumber: idProofNumber || null,
+    alternateNumber: optStr("alternateNumber"),
+    serviceAddress: optStr("serviceAddress"),
+    nearestLandmark: optStr("nearestLandmark"),
+    dateOfBirth: optStr("dateOfBirth"),
+    gender: optStr("gender"),
+    bloodGroup: optStr("bloodGroup"),
+    idProofType: optStr("idProofType"),
+    idProofNumber: optStr("idProofNumber"),
 
     hasSpouse,
-    spouseSalutation: spouseSalutation || null,
-    spouseFirstName: spouseFirstName || null,
-    spouseLastName: spouseLastName || null,
-    spouseMobileNumber: spouseMobileNumber || null,
-    spouseDateOfBirth: spouseDateOfBirth || null,
-    spouseGender: spouseGender || null,
-    spouseIdProofType: spouseIdProofType || null,
-    spouseIdProofNumber: spouseIdProofNumber || null,
+    spouseSalutation: optStr("spouseSalutation"),
+    spouseFirstName: optStr("spouseFirstName"),
+    spouseLastName: optStr("spouseLastName"),
+    spouseMobileNumber: optStr("spouseMobileNumber"),
+    spouseDateOfBirth: optStr("spouseDateOfBirth"),
+    spouseGender: optStr("spouseGender"),
+    spouseIdProofType: optStr("spouseIdProofType"),
+    spouseIdProofNumber: optStr("spouseIdProofNumber"),
 
-    dateOfEnrollment: dateOfEnrollment || null,
-    enrollmentDate: enrollmentDate || null,
-    carePlanId: carePlanId || null,
-    startDate: startDate || null,
-    endDate: endDate || null,
-    durationMonths: durationMonths || null,
+    dateOfEnrollment,
+    enrollmentDate,
+    carePlanId: optStr("carePlanId"),
+    startDate: optStr("startDate"),
+    endDate: optStr("endDate"),
+    durationMonths,
 
-    medicalConditions: medicalConditions !== null ? medicalConditions : undefined,
-    hospitalForSos: hospitalForSos || null,
+    medicalConditions: medicalConditionsRaw,
+    hospitalForSos: optStr("hospitalForSos"),
     shiftAuthorization,
 
-    insuranceProvider: insuranceProvider || null,
-    policyNumber: policyNumber || null,
-    coverageAmount: coverageAmount || null,
+    insuranceProvider: optStr("insuranceProvider"),
+    policyNumber: optStr("policyNumber"),
+    coverageAmount: optStr("coverageAmount"),
 
-    emergencyContactName: emergencyContactName || null,
-    emergencyContactRelationship: emergencyContactRelationship || null,
-    emergencyContactPhone: emergencyContactPhone || null,
-    emergencyContactAlternatePhone: emergencyContactAlternatePhone || null,
-    emergencyContactEmail: emergencyContactEmail || null,
+    emergencyContactName: optStr("emergencyContactName"),
+    emergencyContactRelationship: optStr("emergencyContactRelationship"),
+    emergencyContactPhone: optStr("emergencyContactPhone"),
+    emergencyContactAlternatePhone: optStr("emergencyContactAlternatePhone"),
+    emergencyContactEmail: optStr("emergencyContactEmail"),
 
-    sponsorSalutation: sponsorSalutation || null,
-    sponsorFirstName: sponsorFirstName || null,
-    sponsorLastName: sponsorLastName || null,
-    sponsorName: sponsorName || null,
-    sponsorRelationship: sponsorRelationship || null,
-    sponsorMobile: sponsorMobile || null,
-    sponsorAlternateNumber: sponsorAlternateNumber || null,
-    sponsorEmail: sponsorEmail || null,
+    sponsorSalutation: optStr("sponsorSalutation"),
+    sponsorFirstName: optStr("sponsorFirstName"),
+    sponsorLastName: optStr("sponsorLastName"),
+    sponsorName: optStr("sponsorName"),
+    sponsorRelationship: optStr("sponsorRelationship"),
+    sponsorMobile: optStr("sponsorMobile"),
+    sponsorAlternateNumber: optStr("sponsorAlternateNumber"),
+    sponsorEmail: optStr("sponsorEmail"),
 
-    preferredVisitDay: preferredVisitDay !== undefined ? (preferredVisitDay.trim() || null) : undefined,
-    preferredVisitTime: preferredVisitTime !== undefined ? (preferredVisitTime.trim() || null) : undefined,
-    preferredVisitFrequency: preferredVisitFrequency !== undefined ? (preferredVisitFrequency.trim() || null) : undefined,
-    preferredVisitFortnightlyPattern: preferredVisitFortnightlyPattern !== undefined ? (preferredVisitFortnightlyPattern.trim() || null) : undefined,
+    preferredVisitDay: formData.has("preferredVisitDay")
+      ? ((formData.get("preferredVisitDay") as string)?.trim() || null)
+      : undefined,
+    preferredVisitTime: formData.has("preferredVisitTime")
+      ? ((formData.get("preferredVisitTime") as string)?.trim() || null)
+      : undefined,
+    preferredVisitFrequency: formData.has("preferredVisitFrequency")
+      ? ((formData.get("preferredVisitFrequency") as string)?.trim() || null)
+      : undefined,
+    preferredVisitFortnightlyPattern: formData.has("preferredVisitFortnightlyPattern")
+      ? ((formData.get("preferredVisitFortnightlyPattern") as string)?.trim() || null)
+      : undefined,
   };
 
   const result = await adminUpdateMemberCore(input, sessionUser, db, hasSensitiveView);
   if (result.success && result.userId) {
     revalidatePath("/admin/members");
     revalidatePath(`/admin/members/${result.userId}`);
+    revalidatePath(`/admin/members/${result.userId}/edit`);
+    revalidatePath("/admin/renewals");
   }
   return result;
 }

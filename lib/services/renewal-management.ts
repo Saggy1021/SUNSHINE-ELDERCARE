@@ -467,7 +467,7 @@ export async function getRenewalManagementDashboardData(options?: {
       todayKey,
     });
 
-    const memberEmail = (profile?.email || user.email || "").trim() || null;
+    const memberEmail = (user.email || profile?.email || "").trim() || null;
     const sponsorEmail = (profile?.sponsor?.email || "").trim() || null;
     const sponsorName = profile?.sponsor
       ? formatFullNameWithSalutation({
@@ -677,7 +677,7 @@ export async function sendRenewalReminderForSubscription(params: {
     }
   }
 
-  const memberEmailRaw = (profile?.email || sub.user.email || "").trim();
+  const memberEmailRaw = (sub.user.email || profile?.email || "").trim();
   const sponsorEmailRaw = (profile?.sponsor?.email || "").trim();
   const memberEmail = isValidEmail(memberEmailRaw) ? memberEmailRaw : null;
   const sponsorEmail = isValidEmail(sponsorEmailRaw) ? sponsorEmailRaw : null;

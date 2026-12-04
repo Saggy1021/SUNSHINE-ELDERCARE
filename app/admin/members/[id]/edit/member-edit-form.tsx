@@ -8,12 +8,10 @@ import { adminUpdateMember } from '@/app/actions/admin'
 import { PREFERRED_VISIT_DAYS, to24HourTime, normalize12HourTime } from '@/lib/services/preferred-schedule'
 import RecurringCareScheduleSelector from '@/components/admin/members/RecurringCareScheduleSelector'
 import { formatFullMembershipName } from '@/lib/utils/format-membership'
+import { toCalendarDateInputValue } from '@/lib/utils/calendar-date'
 
 function formatDateForInput(date: Date | string | null | undefined): string {
-  if (!date) return '';
-  const d = new Date(date);
-  if (isNaN(d.getTime())) return '';
-  return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  return toCalendarDateInputValue(date);
 }
 
 function calculateClientEndDate(startDateStr: string, durationMonths: number): string {
@@ -36,10 +34,18 @@ function calculateClientEndDate(startDateStr: string, durationMonths: number): s
   return d.toISOString().split('T')[0];
 }
 
-export function MemberEditForm({ member, catalog }: { member: any; catalog?: any[] }) {
+export function MemberEditForm({
+  member,
+  catalog,
+  authoritativeSubscription,
+}: {
+  member: any;
+  catalog?: any[];
+  authoritativeSubscription?: any;
+}) {
   const router = useRouter()
   const profile = member.memberProfile
-  const currentSub = member.subscriptions?.[0]
+  const currentSub = authoritativeSubscription || member.subscriptions?.[0]
   const emergency = member.emergencyContact
   const sponsor = profile?.sponsor
   const insurance = profile?.insuranceDetails
@@ -142,7 +148,11 @@ export function MemberEditForm({ member, catalog }: { member: any; catalog?: any
         setError(res.error || 'Failed to update member profile.')
         setLoading(false)
       } else {
-        setSuccess('Member profile updated successfully. Redirecting...')
+        setSuccess(
+          res.scheduleSyncWarning
+            ? `Member profile updated successfully (${res.scheduleSyncWarning}) Redirecting...`
+            : 'Member profile updated successfully. Redirecting...'
+        )
         setTimeout(() => {
           router.push(`/admin/members/${member.id}`)
           router.refresh()
@@ -851,11 +861,6 @@ export function MemberEditForm({ member, catalog }: { member: any; catalog?: any
                 />
               </div>
             </div>
-            <input
-              type="hidden"
-              name="sponsorName"
-              defaultValue={sponsor?.fullName || ""}
-            />
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Relationship</label>

@@ -102,7 +102,7 @@ export async function POST(req: Request) {
         name: memberName,
         firstName: profile.firstName,
         lastName: profile.lastName,
-        email: profile.email || profile.user.email,
+        email: profile.user.email || profile.email,
         phone: profile.mobileNumber || profile.alternateNumber,
         gender: profile.gender,
       },

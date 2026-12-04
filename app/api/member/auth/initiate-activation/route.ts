@@ -46,7 +46,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const email = profile.email || profile.user.email;
+    const email = profile.user.email || profile.email;
     if (!email) {
       return NextResponse.json(
         { success: false, error: "No registered email address found on member record. Please contact Sunshine Eldercare support." },

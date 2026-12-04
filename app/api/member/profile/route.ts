@@ -55,7 +55,7 @@ export async function GET(req: NextRequest) {
         firstName: profile?.firstName || member.firstName,
         lastName: profile?.lastName || member.lastName,
         name: member.name,
-        email: profile?.email || member.email || "",
+        email: member.email || profile?.email || "",
         phone: profile?.mobileNumber || member.phone || "",
         alternatePhone: profile?.alternateNumber || "",
         addressLine1: profile?.serviceAddress || "",

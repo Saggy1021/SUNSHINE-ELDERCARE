@@ -168,7 +168,7 @@ export async function getAuthenticatedMember(req: Request): Promise<{
       name: fullName,
       firstName: profile.firstName || "",
       lastName: profile.lastName || "",
-      email: profile.email || user.email,
+      email: user.email || profile.email,
       phone: profile.mobileNumber || profile.alternateNumber || null,
       gender: profile.gender,
       serviceAddress: profile.serviceAddress,
