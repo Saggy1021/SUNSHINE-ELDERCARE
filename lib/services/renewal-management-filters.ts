@@ -183,3 +183,84 @@ export function filterRenewalRows(
     }
   });
 }
+
+export const PENDING_RENEWAL_STATUSES = [
+  "SUBMITTED",
+  "APPROVED",
+  "PENDING_PAYMENT",
+] as const;
+
+const MEMBER_SUB_PRIORITY: Record<string, number> = {
+  ACTIVE: 1,
+  EXPIRING: 2,
+  SCHEDULED: 3,
+  EXPIRED: 4,
+  PENDING: 5,
+  CANCELLED: 6,
+  SUSPENDED: 7,
+};
+
+/**
+ * Selects the member's canonical current subscription across enrollment channels.
+ */
+export function selectMemberCurrentSubscription<T extends { status?: string | null; startDate?: any; endDate?: any; createdAt?: any; carePlanId?: any; planId?: any; customPlanId?: any }>(
+  subscriptions: T[]
+): T | null {
+  if (!subscriptions || subscriptions.length === 0) return null;
+  const sorted = [...subscriptions].sort((a, b) => {
+    const pA = MEMBER_SUB_PRIORITY[String(a.status || "").toUpperCase()] ?? 99;
+    const pB = MEMBER_SUB_PRIORITY[String(b.status || "").toUpperCase()] ?? 99;
+    if (pA !== pB) return pA - pB;
+
+    const endA = a.endDate ? new Date(a.endDate).getTime() : 0;
+    const endB = b.endDate ? new Date(b.endDate).getTime() : 0;
+    if (endA !== endB) return endB - endA;
+
+    const createdA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+    const createdB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+    return createdB - createdA;
+  });
+
+  const nonDraft = sorted.find((s) => String(s.status || "").toUpperCase() !== "PENDING");
+  if (nonDraft) return nonDraft;
+
+  const eligiblePending = sorted.find((s) =>
+    Boolean(s.startDate || s.endDate || s.carePlanId || s.planId || s.customPlanId)
+  );
+  return eligiblePending || sorted[0] || null;
+}
+
+/**
+ * Returns true only when a RenewalRequest is pending/approved for the member's
+ * current subscription cycle (never blocking on abandoned requests from older cycles).
+ */
+export function isRenewalRequestActiveForSubscription(
+  req: {
+    status?: string | null;
+    currentSubscriptionId?: string | null;
+    createdAt?: string | Date | null;
+  },
+  currentSub?: {
+    id?: string | null;
+    startDate?: string | Date | null;
+  } | null
+): boolean {
+  const status = String(req?.status || "").toUpperCase();
+  if (!PENDING_RENEWAL_STATUSES.includes(status as any)) return false;
+
+  if (!currentSub?.id) return true;
+
+  if (req.currentSubscriptionId) {
+    return req.currentSubscriptionId === currentSub.id;
+  }
+
+  // Unlinked historical request created BEFORE the current subscription started
+  // belongs to a superseded cycle and must not block the current cycle's renewal.
+  const reqCreatedMs = req.createdAt ? new Date(req.createdAt).getTime() : 0;
+  const subStartMs = currentSub.startDate ? new Date(currentSub.startDate).getTime() : 0;
+  if (subStartMs > 0 && reqCreatedMs > 0) {
+    return reqCreatedMs >= subStartMs;
+  }
+
+  return true;
+}

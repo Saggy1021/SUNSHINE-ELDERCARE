@@ -13,8 +13,13 @@ export default auth((req) => {
   )
 
   if (isProtectedRoute && !isAuthenticated) {
-    // Redirect unauthenticated users to login
-    return NextResponse.redirect(new URL("/login", nextUrl))
+    // Preserve destination (e.g. /dashboard/renew from reminder links) across login
+    const callback = `${nextUrl.pathname}${nextUrl.search}`
+    const loginUrl = new URL("/login", nextUrl)
+    if (callback && callback !== "/dashboard") {
+      loginUrl.searchParams.set("callbackUrl", callback)
+    }
+    return NextResponse.redirect(loginUrl)
   }
 
   return NextResponse.next()

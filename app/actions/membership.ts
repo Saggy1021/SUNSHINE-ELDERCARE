@@ -2,38 +2,23 @@
 
 import { auth } from "@/auth"
 import { db } from "@/lib/db"
-import { calculateEndDate } from "@/lib/services/dates"
-import { carePricingService } from "@/lib/services/care-plans"
+import { logger } from "@/lib/logger"
 import { revalidatePath } from "next/cache"
-import { redirect } from "next/navigation"
 import { notificationService } from "@/lib/services/notification"
-import { RateLimitService } from "@/lib/services/rate-limit"
+import { RateLimitError, RateLimitService } from "@/lib/services/rate-limit"
+import {
+  RenewalSubmissionService,
+  SubmitRenewalResult,
+} from "@/lib/services/renewal-submission"
 
-export async function getUserSubscription() {
+export async function getUserSubscription(preferredSubscriptionId?: string | null) {
   const session = await auth()
   if (!session?.user?.id) return null
 
-  const sub = await db.subscription.findFirst({
-    where: { userId: session.user.id },
-    include: {
-      carePlan: {
-        include: {
-          variants: {
-            include: {
-              services: true,
-              durations: true
-            }
-          }
-        }
-      },
-      addOns: {
-        include: { addOn: true }
-      }
-    },
-    orderBy: { createdAt: 'desc' }
-  })
-  
-  return sub
+  return RenewalSubmissionService.getAuthoritativeSubscriptionForUser(
+    session.user.id,
+    preferredSubscriptionId
+  )
 }
 
 export async function getEmergencyContact() {
@@ -88,115 +73,81 @@ export async function submitFeedback(formData: FormData) {
   revalidatePath('/dashboard/feedback')
 }
 
-export async function submitRenewalRequest(formData: FormData) {
-  const session = await auth()
-  if (!session?.user?.id) throw new Error("Unauthorized")
-  await RateLimitService.checkLimit('FINANCIAL')
-
-  const carePlanId = formData.get("carePlanId") as string
-  const variantType = formData.get("variantType") as string
-  const durationMonths = parseInt(formData.get("durationMonths") as string, 10)
-  const requestedStartDate = new Date(formData.get("requestedStartDate") as string)
-  
-  // Validate selected add-ons
-  const addOnIds = formData.getAll("addOns") as string[]
-  
-  // Validate with authoritative catalog
-  const carePlan = await db.carePlan.findUnique({
-    where: { id: carePlanId },
-    include: { variants: { where: { variantType } } }
-  })
-  if (!carePlan || carePlan.variants.length === 0) throw new Error("Invalid Care Plan")
-  
-  const pricingTotal = await carePricingService.lookupPrice({ planSlug: carePlan.slug, variantType: variantType as "SINGLE" | "COUPLE", months: durationMonths })
-  if (!pricingTotal) throw new Error("Invalid Pricing configuration")
-
-  const calculatedEndDate = calculateEndDate(requestedStartDate, durationMonths)
-
-  // Prevent duplicate active renewal applications for the same member
-  const existingPendingRenewal = await db.renewalRequest.findFirst({
-    where: {
-      userId: session.user.id,
-      status: { in: ["SUBMITTED", "APPROVED", "PENDING_PAYMENT"] },
-    },
-    select: { id: true, status: true },
-  })
-  if (existingPendingRenewal) {
-    throw new Error("A renewal request is already in progress for your membership.")
-  }
-
-  const userSubs = await db.subscription.findMany({
-    where: { userId: session.user.id, status: { in: ["ACTIVE", "EXPIRING", "EXPIRED", "SCHEDULED"] } },
-    orderBy: [{ endDate: 'desc' }, { createdAt: 'desc' }],
-    include: { carePlan: true }
-  })
-  const currentSub = userSubs.find((s) => s.status === "ACTIVE" || s.status === "EXPIRING") || userSubs[0] || null
-  let requestType = "RENEWAL"
-  
-  // Phase 20: Enforce downgrade rules
-  if (currentSub && currentSub.carePlan && currentSub.endDate) {
-    const currentPrice = await carePricingService.lookupPrice({
-      planSlug: currentSub.carePlan.slug,
-      variantType: currentSub.variantType as "SINGLE" | "COUPLE",
-      months: 1
-    })
-    
-    const newPrice = await carePricingService.lookupPrice({
-      planSlug: carePlan.slug,
-      variantType: variantType as "SINGLE" | "COUPLE",
-      months: 1
-    })
-
-    const isDowngrade = newPrice && currentPrice && (newPrice.monthlyBasePrice < currentPrice.monthlyBasePrice)
-    const isUpgrade = newPrice && currentPrice && (newPrice.monthlyBasePrice > currentPrice.monthlyBasePrice)
-    
-    if (isDowngrade && requestedStartDate < currentSub.endDate) {
-      throw new Error("Mid-cycle downgrades are not permitted. Downgrades may only become effective at the end of the current membership period.")
-    }
-    
-    if (isUpgrade && requestedStartDate < currentSub.endDate) {
-      requestType = "UPGRADE"
-    }
-  }
-
-  // Start Transaction
-  let createdRequest: any = null
-  await db.$transaction(async (tx) => {
-    createdRequest = await tx.renewalRequest.create({
-      data: {
-        userId: session.user.id,
-        currentSubscriptionId: currentSub?.id || null,
-        carePlanId,
-        variantType,
-        durationMonths,
-        requestedStartDate,
-        calculatedEndDate,
-        status: "SUBMITTED",
-        requestType,
-        planName: carePlan.name,
-        documentedTotal: pricingTotal.documentedTotal
+export async function submitRenewalRequest(
+  formData: FormData
+): Promise<Omit<Extract<SubmitRenewalResult, { success: true }>, "createdRequest"> | Extract<SubmitRenewalResult, { success: false }>> {
+  try {
+    const session = await auth()
+    if (!session?.user?.id) {
+      return {
+        success: false,
+        code: "UNAUTHORIZED",
+        error: "Your session has expired or you are signed out. Please sign in again to submit your renewal request.",
       }
+    }
+
+    try {
+      await RateLimitService.checkLimit('FINANCIAL')
+    } catch (rateErr) {
+      if (rateErr instanceof RateLimitError) {
+        return {
+          success: false,
+          code: "RATE_LIMIT",
+          error: "Too many submission attempts. Please wait a minute and try again.",
+        }
+      }
+    }
+
+    const carePlanId = String(formData.get("carePlanId") || "").trim()
+    const variantType = String(formData.get("variantType") || "").trim()
+    const durationMonths = parseInt(String(formData.get("durationMonths") || "0"), 10)
+    const requestedStartDate = String(formData.get("requestedStartDate") || "").trim()
+    const subscriptionIdRaw = formData.get("subscriptionId")
+    const subscriptionId = typeof subscriptionIdRaw === "string" ? subscriptionIdRaw.trim() || null : null
+    const addOnIds = formData.getAll("addOns").map((v) => String(v))
+
+    const result = await RenewalSubmissionService.submitRenewalRequest({
+      userId: session.user.id,
+      carePlanId,
+      variantType,
+      durationMonths,
+      requestedStartDate,
+      addOnIds,
+      subscriptionId,
     })
 
-    if (addOnIds.length > 0) {
-      const dbAddOns = await tx.addOn.findMany({ where: { id: { in: addOnIds } } })
-      if (dbAddOns.length !== addOnIds.length) throw new Error("Invalid Add-ons")
-      
-      await tx.renewalRequestAddOn.createMany({
-        data: dbAddOns.map(a => ({
-          renewalRequestId: createdRequest.id,
-          addOnId: a.id
-        }))
-      })
+    if (!result.success) {
+      return result
     }
-  })
 
-  // Fire notification AFTER transaction succeeds
-  if (createdRequest) {
-    notificationService.onRenewalSubmitted(createdRequest).catch(() => {})
+    // Fire notification AFTER transaction succeeds (non-blocking)
+    notificationService.onRenewalSubmitted(result.createdRequest).catch((notifyErr) => {
+      logger.warn("Renewal notification dispatch warning (non-fatal)", {
+        renewalRequestId: result.renewalRequestId,
+        error: notifyErr?.message || String(notifyErr),
+      })
+    })
+
+    try {
+      revalidatePath('/dashboard')
+      revalidatePath('/dashboard/renew')
+      revalidatePath('/admin/renewals')
+    } catch {
+      // Safe outside Next request scope
+    }
+
+    const { createdRequest: _ignored, ...safeClientResult } = result
+    return safeClientResult
+  } catch (error: any) {
+    logger.error("Unhandled error in submitRenewalRequest action", {
+      error: error?.message || "Unknown error",
+    })
+    return {
+      success: false,
+      code: "SERVER_ERROR",
+      error: "We encountered an unexpected server error while submitting your renewal request. Please try again.",
+    }
   }
-
-  redirect('/dashboard?renewal=success')
 }
 
 export async function getActiveAddOns() {
@@ -215,30 +166,14 @@ export async function getFeedbackHistory() {
     orderBy: { createdAt: 'desc' }
   })
 }
-export async function getUserRenewalState() {
+export async function getUserRenewalState(preferredSubscriptionId?: string | null) {
   const session = await auth()
   if (!session?.user?.id) return null
 
-  const pendingRenewal = await db.renewalRequest.findFirst({
-    where: { 
-      userId: session.user.id,
-      status: { in: ['SUBMITTED', 'APPROVED'] }
-    },
-    orderBy: { createdAt: 'desc' }
-  })
-
-  if (!pendingRenewal) return null
-
-  // Check if there is a payment attempt for this renewal
-  const payment = await db.payment.findFirst({
-    where: { renewalRequestId: pendingRenewal.id },
-    orderBy: { createdAt: 'desc' }
-  })
-
-  return {
-    renewal: pendingRenewal,
-    payment: payment
-  }
+  return RenewalSubmissionService.getActiveRenewalStateForUser(
+    session.user.id,
+    preferredSubscriptionId
+  )
 }
 
 export async function getMembershipHistory() {

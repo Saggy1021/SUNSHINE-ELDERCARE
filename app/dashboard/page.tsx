@@ -5,7 +5,12 @@ import Link from "next/link"
 import { Shield, Clock, CalendarDays, CheckCircle2, Receipt, AlertCircle, Fingerprint } from "lucide-react"
 import { initiateRenewalCheckout } from "@/app/actions/checkout"
 
-export default async function DashboardPage() {
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ renewal?: string }>
+}) {
+  const params = (await searchParams) || {}
   const session = await auth()
   const subscription = await getUserSubscription()
   const renewalState = await getUserRenewalState()
@@ -43,6 +48,13 @@ export default async function DashboardPage() {
           </div>
         </div>
       </div>
+
+      {params.renewal === "success" && (
+        <div className="bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl p-4 flex items-center gap-3 text-sm font-medium">
+          <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
+          <span>Your membership renewal request has been submitted and is now awaiting admin approval.</span>
+        </div>
+      )}
 
       {!subscription ? (
         <div className="bg-card p-10 rounded-xl border border-border/60 shadow-xs text-center max-w-xl mx-auto">
@@ -131,6 +143,18 @@ export default async function DashboardPage() {
               <Link 
                 href="/dashboard/renew"
                 className="text-xs font-semibold text-white bg-red-600 hover:bg-red-700 px-4 py-2 rounded-lg transition-colors shadow-xs"
+              >
+                Renew Membership
+              </Link>
+            </div>
+          )}
+
+          {['ACTIVE', 'EXPIRING'].includes(subscription.status) && !renewalState && (
+            <div className="bg-slate-50 px-6 py-4 border-t border-slate-100 flex justify-between items-center">
+              <p className="text-xs text-slate-600">Want to extend or upgrade your current care plan?</p>
+              <Link
+                href={`/dashboard/renew?subscriptionId=${encodeURIComponent(subscription.id)}`}
+                className="text-xs font-semibold text-white bg-[#091329] hover:bg-[#162850] px-4 py-2 rounded-lg transition-colors shadow-xs"
               >
                 Renew Membership
               </Link>
