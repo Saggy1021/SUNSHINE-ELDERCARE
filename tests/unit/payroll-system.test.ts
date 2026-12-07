@@ -41,10 +41,12 @@ function createInMemoryPayrollMockDb() {
         senderEmail: "care@sunshineeldercare.in",
         weeklyOffDays: [0],
         lwpDeductionBasis: "CALENDAR_DAYS",
+        attendanceTrackingEnabled: false,
         attendanceTrackingStartDateKey: "2026-11-23",
-        defaultClPerYear: 6,
-        defaultSlPerYear: 6,
-        defaultElPerYear: 12,
+        leaveTrackingEnabled: false,
+        defaultClPerYear: 0,
+        defaultSlPerYear: 0,
+        defaultElPerYear: 0,
         unapprovedAbsenceRule: "REQUIRE_REVIEW",
         defaultPayslipNote: null,
         updatedById: null,
@@ -701,6 +703,18 @@ async function runPayrollTests() {
   console.log("PASS: 3. Single source of truth Date of Joining & null preservation");
 
   // 4. Historical Attendance Policy (tracking started 2026-11-23)
+  // Activate tracking & test quotas explicitly for Tests 4..15 (default policy starts at false / 0)
+  await PayrollService.updatePolicy(
+    {
+      attendanceTrackingEnabled: true,
+      leaveTrackingEnabled: true,
+      defaultClPerYear: 6,
+      defaultSlPerYear: 6,
+      defaultElPerYear: 12,
+    },
+    actor
+  );
+
   // Populate DutySession for Nov 23..Nov 30 for emp_1 & emp_2 (excluding Sunday Nov 29).
   // Nov 1..Nov 22 has ZERO DutySessions -> MUST NOT trigger any absence flags or LWP deductions!
   for (let d = 23; d <= 30; d++) {
@@ -1569,6 +1583,20 @@ async function runPayrollTests() {
     "Weekly Off modification must be audited with admin email, change, and reason"
   );
 
+  // Restore emp_2 back to company default weekly off pattern
+  await PayrollService.updateEmployeeWeeklyOffFromPayroll(
+    {
+      payrollEntryId: febEmp2.id,
+      useCompanyDefault: true,
+      reason: "Restored standard company Sunday weekly off schedule",
+      todayISTOverride: "2027-02-10",
+    },
+    actor
+  );
+  const febDetailEmp2Restored = await PayrollService.getEntryAttendanceDetail(febEmp2.id, "2027-02-10");
+  assert.strictEqual(febDetailEmp2Restored.summary.weeklyOffDays, 4);
+  assert.strictEqual(febDetailEmp2Restored.hasWeeklyOffOverride, false);
+
   // Also test Payslip PDF PAN rendering & hydration + Not Provided fallback + no giant 31-row calendar requirement in UI
   for (const e of [febEmp1, febEmp2, febEmp3]) {
     await PayrollService.reviewEntryAttendance(
@@ -1609,6 +1637,165 @@ async function runPayrollTests() {
     "AttendanceReviewModal must include direct Edit / Manage controls under Weekly Off and Holiday entries"
   );
   console.log("PASS: 15. Multi-employee default day rules, audited Weekly Off/Holiday management, & PAN display");
+
+  // 16. Untracked Mode (0 Leave Balances + 0 Default Attendance Counters) + Full 7-Status Admin Editing + Voided Payslip Blocking
+  await PayrollService.updatePolicy(
+    {
+      attendanceTrackingEnabled: false,
+      leaveTrackingEnabled: false,
+      defaultClPerYear: 0,
+      defaultSlPerYear: 0,
+      defaultElPerYear: 0,
+    },
+    actor
+  );
+
+  // Seed unverified DutySessions & LeaveRequests in March 2027 to ensure untracked mode ignores unverified data
+  for (const dk of ["2027-03-02", "2027-03-03", "2027-03-04"]) {
+    store.dutySession.push({
+      id: nextDutyId(),
+      employeeId: "emp_1",
+      startTime: new Date(`${dk}T09:00:00+05:30`),
+      endTime: new Date(`${dk}T18:00:00+05:30`),
+      durationMinutes: 540,
+      status: "COMPLETED",
+    });
+  }
+  store.employeeLeaveRequest.push({
+    id: "lv_mar_unverified",
+    employeeId: "emp_3",
+    leaveType: "SL",
+    leaveCategory: "SICK",
+    status: "APPROVED",
+    startDate: new Date("2027-03-05T00:00:00+05:30"),
+    endDate: new Date("2027-03-06T23:59:59+05:30"),
+    totalDays: 2,
+    reason: "Unverified test leave",
+  });
+
+  const marPrepared = await PayrollService.prepareOrRefreshPayrollPeriod(
+    { year: 2027, month: 3, todayISTOverride: "2027-03-10" },
+    actor
+  );
+  assert.strictEqual(marPrepared.entries.length, 3);
+  for (const e of marPrepared.entries) {
+    assert.strictEqual(e.calendarDays, 31, "Calendar days must equal actual month days (31)");
+    assert.strictEqual(e.presentDays, 0, "Untracked presentDays must start at 0");
+    assert.strictEqual(e.preTrackingDays, 0, "Untracked preTrackingDays must start at 0");
+    assert.strictEqual(e.weeklyOffDays, 0, "Untracked weeklyOffDays must start at 0");
+    assert.strictEqual(e.holidayDays, 0, "Untracked holidayDays must start at 0");
+    assert.strictEqual(e.paidLeaveDays, 0, "Untracked paidLeaveDays must start at 0");
+    assert.strictEqual(e.unpaidLeaveDays, 0, "Untracked unpaidLeaveDays must start at 0");
+    assert.strictEqual(e.unapprovedAbsenceDays, 0, "Untracked unmarked/absent days must start at 0");
+    assert.strictEqual(e.totalPayableDays, 0, "Untracked payable attendance days must start at 0");
+    assert.ok(e.netPay > 0, "Untracked fixed monthly salary must not be wrongly withheld");
+  }
+
+  // Test full admin editing controls across all 7 attendance statuses in untracked mode on emp_2 (not just Raja Kar!)
+  const marEmp2 = marPrepared.entries.find((e: any) => e.employeeCode === "SE099SAGK20");
+  await PayrollService.correctDailyAttendance(
+    { payrollEntryId: marEmp2.id, dateKey: "2027-03-02", status: "PRESENT", checkInTime: "09:00", checkOutTime: "18:00", reason: "Verified shift", todayISTOverride: "2027-03-10" },
+    actor
+  );
+  await PayrollService.correctDailyAttendance(
+    { payrollEntryId: marEmp2.id, dateKey: "2027-03-03", status: "ABSENT", reason: "Confirmed absent", todayISTOverride: "2027-03-10" },
+    actor
+  );
+  await PayrollService.correctDailyAttendance(
+    { payrollEntryId: marEmp2.id, dateKey: "2027-03-04", status: "UNMARKED", reason: "Reset to unmarked pending check", todayISTOverride: "2027-03-10" },
+    actor
+  );
+  await PayrollService.correctDailyAttendance(
+    { payrollEntryId: marEmp2.id, dateKey: "2027-03-05", status: "WEEKLY_OFF", reason: "Special weekly off", todayISTOverride: "2027-03-10" },
+    actor
+  );
+  await PayrollService.correctDailyAttendance(
+    { payrollEntryId: marEmp2.id, dateKey: "2027-03-06", status: "HOLIDAY", reason: "Local holiday", todayISTOverride: "2027-03-10" },
+    actor
+  );
+  await PayrollService.correctDailyAttendance(
+    { payrollEntryId: marEmp2.id, dateKey: "2027-03-08", status: "PAID_LEAVE", leaveCategory: "CASUAL", reason: "Approved casual leave", todayISTOverride: "2027-03-10" },
+    actor
+  );
+  await PayrollService.correctDailyAttendance(
+    { payrollEntryId: marEmp2.id, dateKey: "2027-03-09", status: "UNPAID_LEAVE", reason: "Approved LWP", todayISTOverride: "2027-03-10" },
+    actor
+  );
+
+  const marEmp2Detail = await PayrollService.getEntryAttendanceDetail(marEmp2.id, "2027-03-10");
+  assert.strictEqual(marEmp2Detail.summary.presentDays, 1);
+  assert.strictEqual(marEmp2Detail.summary.adminAbsentDays, 1);
+  assert.strictEqual(marEmp2Detail.summary.unmarkedDays, 1);
+  assert.strictEqual(marEmp2Detail.summary.weeklyOffDays, 1);
+  assert.strictEqual(marEmp2Detail.summary.holidayDays, 1);
+  assert.strictEqual(marEmp2Detail.summary.paidLeaveDays, 1);
+  assert.strictEqual(marEmp2Detail.summary.unpaidLeaveDays, 1);
+  assert.strictEqual(marEmp2Detail.summary.totalPayableDays, 2); // 1 present + 1 paid leave
+
+  // Review marEmp2 unmarked day -> approve March -> generate payslips -> verify SL/EL/CL taken & balance ALL 0!
+  await PayrollService.reviewEntryAttendance(
+    { payrollEntryId: marEmp2.id, reviewedUnapprovedDeductDays: 1, attendanceReviewNotes: "Confirmed 1 absent" },
+    actor
+  );
+  await PayrollService.approvePayrollPeriod(marPrepared.id, "Approved March 2027", actor);
+  await PayrollService.generatePayslipsForPeriod({ periodId: marPrepared.id }, actor);
+
+  const marEmp1Payslip = store.payslip.find(
+    (ps) => ps.payrollPeriodId === marPrepared.id && ps.employeeId === "emp_1" && !ps.isVoided
+  );
+  const marEmp3Payslip = store.payslip.find(
+    (ps) => ps.payrollPeriodId === marPrepared.id && ps.employeeId === "emp_3" && !ps.isVoided
+  );
+  for (const ps of [marEmp1Payslip, marEmp3Payslip]) {
+    const ls = ps.snapshotData.attendance.leaveSummary;
+    assert.deepStrictEqual(ls, {
+      sickLeaveUsed: 0,
+      earnedLeaveUsed: 0,
+      casualLeaveUsed: 0,
+      balanceSl: 0,
+      balanceEl: 0,
+      balanceCl: 0,
+    });
+  }
+
+  // Record a genuine payment on emp_1's March entry, then VOID it & verify payment preserved + voided payslip cannot be downloaded or emailed!
+  const marEmp1Entry = (await PayrollService.getPayrollPeriodDetails(marPrepared.id)).entries.find(
+    (e: any) => e.employeeCode === "SE098TANA13"
+  );
+  await PayrollService.recordSalaryPayment(
+    {
+      payrollEntryId: marEmp1Entry.id,
+      amount: 5000,
+      paymentDate: "2027-03-31",
+      paymentMode: "NEFT",
+      referenceNumber: "UTR-MAR-PRESERVE-1",
+      remarks: "Advance paid before payslip correction",
+    },
+    actor
+  );
+  await PayrollService.deleteOrVoidPayrollEntry(
+    { payrollEntryId: marEmp1Entry.id, reason: "Replacing incorrect payslip while preserving payment", canApprove: true },
+    actor
+  );
+  assert.ok(
+    store.salaryPayment.some((p) => p.referenceNumber === "UTR-MAR-PRESERVE-1"),
+    "Genuine payment history & UTR must never be deleted when voiding an incorrect payslip"
+  );
+  await assert.rejects(() => PayrollService.generatePayslipPdfBytes(marEmp1Payslip.id), /voided/);
+  await assert.rejects(() => PayrollService.sendPayslipEmail(marEmp1Payslip.id, actor), /voided/);
+
+  // Regenerate emp_1, approve, generate single new payslip -> zero duplicate active payslips!
+  const marEmp1Regen = await PayrollService.regenerateSingleEmployeeEntry(
+    { periodId: marPrepared.id, employeeId: "emp_1", todayISTOverride: "2027-03-10" },
+    actor
+  );
+  await PayrollService.approveSinglePayrollEntry(marEmp1Regen.entryId, "Corrected March approval", actor);
+  await PayrollService.generatePayslipsForPeriod({ periodId: marPrepared.id, employeeIds: ["emp_1"] }, actor);
+  const activeMarEmp1Payslips = store.payslip.filter(
+    (ps) => ps.payrollPeriodId === marPrepared.id && ps.employeeId === "emp_1" && !ps.isVoided
+  );
+  assert.strictEqual(activeMarEmp1Payslips.length, 1, "Must have exactly 1 active payslip per employee+period");
+  console.log("PASS: 16. Untracked zero-defaults, zero SL/EL/CL balances, 7-status admin editing, & voided payslip protection");
 
   setPayrollDb(undefined);
   setDesignationSalaryDb(undefined);

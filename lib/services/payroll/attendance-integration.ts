@@ -22,6 +22,7 @@ export type DailyAttendanceStatus =
   | "HOLIDAY"
   | "PRE_TRACKING"
   | "UNMARKED"
+  | "UNTRACKED"
   | "UPCOMING";
 
 export interface DailyAttendanceDayItem {
@@ -199,6 +200,8 @@ export async function aggregateMonthlyAttendanceForEmployees(params: {
   companyWeeklyOffDays: number[];
   employeeWeeklyOffOverrides?: Map<string, number[]>;
   existingReviewedUnapprovedMap?: Map<string, number>;
+  attendanceTrackingEnabled?: boolean;
+  leaveTrackingEnabled?: boolean;
   attendanceTrackingStartDateKey?: string | null;
   todayISTOverride?: string;
   prismaClient?: any;
@@ -208,6 +211,8 @@ export async function aggregateMonthlyAttendanceForEmployees(params: {
   const monthKeySet = new Set(bounds.dateKeys);
   const todayKeyIST = params.todayISTOverride || toISTDateKey(new Date());
   const trackingStartKey = params.attendanceTrackingStartDateKey?.trim() || "2026-11-23";
+  const trackingEnabled = Boolean(params.attendanceTrackingEnabled);
+  const leaveEnabled = Boolean(params.leaveTrackingEnabled);
 
   if (params.employeeIds.length === 0) {
     return new Map();
@@ -282,8 +287,12 @@ export async function aggregateMonthlyAttendanceForEmployees(params: {
   const result = new Map<string, EmployeeMonthlyAttendanceDetail>();
 
   for (const employeeId of params.employeeIds) {
-    const empWeeklyOffs =
-      params.employeeWeeklyOffOverrides?.get(employeeId) || params.companyWeeklyOffDays;
+    const hasExplicitWeeklyOff = Boolean(params.employeeWeeklyOffOverrides?.has(employeeId));
+    const empWeeklyOffs = hasExplicitWeeklyOff
+      ? params.employeeWeeklyOffOverrides!.get(employeeId)!
+      : trackingEnabled
+      ? params.companyWeeklyOffDays
+      : [];
     const weeklyOffSet = new Set(empWeeklyOffs);
 
     const empSessions = sessionsByEmp.get(employeeId) || [];
@@ -294,20 +303,22 @@ export async function aggregateMonthlyAttendanceForEmployees(params: {
     const sessionByDate = new Map<string, any>();
     let totalDutyMinutes = 0;
 
-    for (const s of empSessions) {
-      if (s.status === "CANCELLED") continue;
-      const startKey = toISTDateKey(new Date(s.startTime));
-      if (monthKeySet.has(startKey)) {
-        presentKeySet.add(startKey);
-        if (!sessionByDate.has(startKey)) sessionByDate.set(startKey, s);
-      }
-      if (typeof s.durationMinutes === "number" && s.durationMinutes > 0) {
-        totalDutyMinutes += s.durationMinutes;
-      } else if (s.endTime) {
-        totalDutyMinutes += Math.max(
-          0,
-          Math.round((new Date(s.endTime).getTime() - new Date(s.startTime).getTime()) / 60000)
-        );
+    if (trackingEnabled) {
+      for (const s of empSessions) {
+        if (s.status === "CANCELLED") continue;
+        const startKey = toISTDateKey(new Date(s.startTime));
+        if (monthKeySet.has(startKey)) {
+          presentKeySet.add(startKey);
+          if (!sessionByDate.has(startKey)) sessionByDate.set(startKey, s);
+        }
+        if (typeof s.durationMinutes === "number" && s.durationMinutes > 0) {
+          totalDutyMinutes += s.durationMinutes;
+        } else if (s.endTime) {
+          totalDutyMinutes += Math.max(
+            0,
+            Math.round((new Date(s.endTime).getTime() - new Date(s.startTime).getTime()) / 60000)
+          );
+        }
       }
     }
 
@@ -315,17 +326,19 @@ export async function aggregateMonthlyAttendanceForEmployees(params: {
     const approvedLwpMap = new Map<string, any>();
     const pendingLeaveMap = new Map<string, any>();
 
-    for (const l of empLeaves) {
-      const covered = expandIntervalToDateKeys(new Date(l.startDate), new Date(l.endDate), monthKeySet);
-      for (const key of covered) {
-        if (l.status === "APPROVED") {
-          if ((l.leaveCategory || "CASUAL").toUpperCase() === "LWP") {
-            approvedLwpMap.set(key, l);
-          } else {
-            approvedPaidLeaveMap.set(key, l);
+    if (leaveEnabled) {
+      for (const l of empLeaves) {
+        const covered = expandIntervalToDateKeys(new Date(l.startDate), new Date(l.endDate), monthKeySet);
+        for (const key of covered) {
+          if (l.status === "APPROVED") {
+            if ((l.leaveCategory || "CASUAL").toUpperCase() === "LWP") {
+              approvedLwpMap.set(key, l);
+            } else {
+              approvedPaidLeaveMap.set(key, l);
+            }
+          } else if (l.status === "PENDING") {
+            pendingLeaveMap.set(key, l);
           }
-        } else if (l.status === "PENDING") {
-          pendingLeaveMap.set(key, l);
         }
       }
     }
@@ -346,22 +359,7 @@ export async function aggregateMonthlyAttendanceForEmployees(params: {
       const ov = empOverrides.get(dateKey);
       const daySession = sessionByDate.get(dateKey);
 
-      if (holidayKeyMap.has(dateKey)) {
-        holidayDateKeys.push(dateKey);
-        dailyBreakdown.push({
-          dateKey,
-          weekday,
-          status: "HOLIDAY",
-          holidayName: holidayKeyMap.get(dateKey) || "Holiday",
-        });
-      } else if (weeklyOffSet.has(weekday)) {
-        weeklyOffDateKeys.push(dateKey);
-        dailyBreakdown.push({
-          dateKey,
-          weekday,
-          status: "WEEKLY_OFF",
-        });
-      } else if (ov) {
+      if (ov) {
         if (ov.status === "PRESENT") {
           presentDateKeys.push(dateKey);
           if (!daySession && typeof ov.dutyMinutes === "number" && ov.dutyMinutes > 0) {
@@ -403,6 +401,34 @@ export async function aggregateMonthlyAttendanceForEmployees(params: {
             overrideReason: ov.reason,
             leaveRequestId: lv?.id || null,
           });
+        } else if (ov.status === "WEEKLY_OFF") {
+          weeklyOffDateKeys.push(dateKey);
+          dailyBreakdown.push({
+            dateKey,
+            weekday,
+            status: "WEEKLY_OFF",
+            isOverridden: true,
+            overrideReason: ov.reason,
+          });
+        } else if (ov.status === "HOLIDAY") {
+          holidayDateKeys.push(dateKey);
+          dailyBreakdown.push({
+            dateKey,
+            weekday,
+            status: "HOLIDAY",
+            holidayName: ov.reason || holidayKeyMap.get(dateKey) || "Holiday",
+            isOverridden: true,
+            overrideReason: ov.reason,
+          });
+        } else if (ov.status === "UNMARKED") {
+          unapprovedAbsenceDateKeys.push(dateKey);
+          dailyBreakdown.push({
+            dateKey,
+            weekday,
+            status: "UNMARKED",
+            isOverridden: true,
+            overrideReason: ov.reason,
+          });
         } else {
           adminAbsentDateKeys.push(dateKey);
           unapprovedAbsenceDateKeys.push(dateKey);
@@ -414,6 +440,29 @@ export async function aggregateMonthlyAttendanceForEmployees(params: {
             overrideReason: ov.reason,
           });
         }
+      } else if (holidayKeyMap.has(dateKey)) {
+        holidayDateKeys.push(dateKey);
+        dailyBreakdown.push({
+          dateKey,
+          weekday,
+          status: "HOLIDAY",
+          holidayName: holidayKeyMap.get(dateKey) || "Holiday",
+        });
+      } else if (weeklyOffSet.has(weekday)) {
+        weeklyOffDateKeys.push(dateKey);
+        dailyBreakdown.push({
+          dateKey,
+          weekday,
+          status: "WEEKLY_OFF",
+        });
+      } else if (!trackingEnabled) {
+        // Formal attendance tracking has not started: start all untracked counters at 0
+        // without assuming presence, absence, unmarked days, weekly offs, or leaves.
+        dailyBreakdown.push({
+          dateKey,
+          weekday,
+          status: "UNTRACKED",
+        });
       } else if (presentKeySet.has(dateKey)) {
         presentDateKeys.push(dateKey);
         dailyBreakdown.push({
@@ -549,6 +598,7 @@ export async function getEmployeeLeaveSummariesForPayrollPeriod(params: {
   employeeIds: string[];
   year: number;
   month: number;
+  leaveTrackingEnabled?: boolean;
   defaultSlPerYear?: number;
   defaultElPerYear?: number;
   defaultClPerYear?: number;
@@ -558,11 +608,26 @@ export async function getEmployeeLeaveSummariesForPayrollPeriod(params: {
   const output = new Map<string, PayslipLeaveSummary>();
   if (params.employeeIds.length === 0) return output;
 
+  // Formal leave tracking is disabled until explicitly activated: all balances and taken counts start at 0.
+  if (!params.leaveTrackingEnabled) {
+    for (const empId of params.employeeIds) {
+      output.set(empId, {
+        sickLeaveUsed: 0,
+        earnedLeaveUsed: 0,
+        casualLeaveUsed: 0,
+        balanceSl: 0,
+        balanceEl: 0,
+        balanceCl: 0,
+      });
+    }
+    return output;
+  }
+
   const bounds = getMonthBoundsIST(params.year, params.month);
   const yearStart = new Date(`${params.year}-01-01T00:00:00.000+05:30`);
-  const slQuota = Math.max(0, Number(params.defaultSlPerYear ?? 6));
-  const elQuota = Math.max(0, Number(params.defaultElPerYear ?? 12));
-  const clQuota = Math.max(0, Number(params.defaultClPerYear ?? 6));
+  const slQuota = Math.max(0, Number(params.defaultSlPerYear ?? 0));
+  const elQuota = Math.max(0, Number(params.defaultElPerYear ?? 0));
+  const clQuota = Math.max(0, Number(params.defaultClPerYear ?? 0));
 
   const yearKeys: string[] = [];
   for (let m = 1; m <= params.month; m++) {

@@ -1503,10 +1503,12 @@ model PayrollPolicy {
   senderEmail            String   @default("info.sunshineeldercare@gmail.com")
   weeklyOffDays                Json     @default("[0]") // Array of JS weekday ints in IST (0 = Sunday)
   lwpDeductionBasis            String   @default("CALENDAR_DAYS") // CALENDAR_DAYS | FIXED_30 | WORKING_DAYS
+  attendanceTrackingEnabled    Boolean  @default(false)
   attendanceTrackingStartDateKey String @default("2026-11-23") // Dates before this YYYY-MM-DD (IST) are never flagged/deducted as missing attendance
-  defaultClPerYear             Int      @default(6)
-  defaultSlPerYear       Int      @default(6)
-  defaultElPerYear       Int      @default(12)
+  leaveTrackingEnabled         Boolean  @default(false)
+  defaultClPerYear             Int      @default(0)
+  defaultSlPerYear             Int      @default(0)
+  defaultElPerYear             Int      @default(0)
   unapprovedAbsenceRule  String   @default("REQUIRE_REVIEW") // REQUIRE_REVIEW | DEDUCT_AFTER_REVIEW
   defaultPayslipNote     String?  @db.Text
   updatedById            String?
@@ -1602,7 +1604,7 @@ model EmployeeSalaryStructure {
   tdsApplicable        Boolean  @default(false)
   tdsAmount            Decimal  @default(0) @db.Decimal(12, 2)
 
-  paidLeaveQuotaAnnual Int      @default(24)
+  paidLeaveQuotaAnnual Int      @default(0)
   weeklyOffOverride    Json?    // Optional array of weekday ints overriding company policy
   effectiveFrom        DateTime @default(now())
   isActive             Boolean  @default(true)

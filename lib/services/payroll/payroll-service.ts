@@ -147,10 +147,12 @@ export class PayrollService {
           senderEmail: "care@sunshineeldercare.in",
           weeklyOffDays: [0], // Sunday paid weekly off
           lwpDeductionBasis: "CALENDAR_DAYS",
+          attendanceTrackingEnabled: false,
           attendanceTrackingStartDateKey: "2026-11-23",
-          defaultClPerYear: 6,
-          defaultSlPerYear: 6,
-          defaultElPerYear: 12,
+          leaveTrackingEnabled: false,
+          defaultClPerYear: 0,
+          defaultSlPerYear: 0,
+          defaultElPerYear: 0,
           unapprovedAbsenceRule: "REQUIRE_REVIEW",
         },
       });
@@ -172,7 +174,9 @@ export class PayrollService {
       senderEmail?: string;
       weeklyOffDays?: number[];
       lwpDeductionBasis?: LwpDeductionBasis;
+      attendanceTrackingEnabled?: boolean;
       attendanceTrackingStartDateKey?: string;
+      leaveTrackingEnabled?: boolean;
       defaultClPerYear?: number;
       defaultSlPerYear?: number;
       defaultElPerYear?: number;
@@ -193,14 +197,31 @@ export class PayrollService {
           ? parseWeeklyOffDays(input.weeklyOffDays)
           : existing.weeklyOffDays,
         lwpDeductionBasis: input.lwpDeductionBasis ?? existing.lwpDeductionBasis,
+        attendanceTrackingEnabled:
+          input.attendanceTrackingEnabled !== undefined
+            ? Boolean(input.attendanceTrackingEnabled)
+            : Boolean(existing.attendanceTrackingEnabled),
         attendanceTrackingStartDateKey:
           input.attendanceTrackingStartDateKey &&
           /^\d{4}-\d{2}-\d{2}$/.test(input.attendanceTrackingStartDateKey.trim())
             ? input.attendanceTrackingStartDateKey.trim()
             : existing.attendanceTrackingStartDateKey,
-        defaultClPerYear: input.defaultClPerYear ?? existing.defaultClPerYear,
-        defaultSlPerYear: input.defaultSlPerYear ?? existing.defaultSlPerYear,
-        defaultElPerYear: input.defaultElPerYear ?? existing.defaultElPerYear,
+        leaveTrackingEnabled:
+          input.leaveTrackingEnabled !== undefined
+            ? Boolean(input.leaveTrackingEnabled)
+            : Boolean(existing.leaveTrackingEnabled),
+        defaultClPerYear:
+          input.defaultClPerYear !== undefined
+            ? Math.max(0, Math.round(toNumber(input.defaultClPerYear)))
+            : existing.defaultClPerYear,
+        defaultSlPerYear:
+          input.defaultSlPerYear !== undefined
+            ? Math.max(0, Math.round(toNumber(input.defaultSlPerYear)))
+            : existing.defaultSlPerYear,
+        defaultElPerYear:
+          input.defaultElPerYear !== undefined
+            ? Math.max(0, Math.round(toNumber(input.defaultElPerYear)))
+            : existing.defaultElPerYear,
         defaultPayslipNote:
           input.defaultPayslipNote !== undefined
             ? input.defaultPayslipNote
@@ -446,7 +467,7 @@ export class PayrollService {
       ptAmount: input.ptApplicable ? Math.max(0, roundINR(toNumber(input.ptAmount))) : 0,
       tdsApplicable: Boolean(input.tdsApplicable),
       tdsAmount: input.tdsApplicable ? Math.max(0, roundINR(toNumber(input.tdsAmount))) : 0,
-      paidLeaveQuotaAnnual: Math.max(0, Math.round(toNumber(input.paidLeaveQuotaAnnual ?? 24))),
+      paidLeaveQuotaAnnual: Math.max(0, Math.round(toNumber(input.paidLeaveQuotaAnnual ?? 0))),
       effectiveFrom: isNaN(effectiveFromDate.getTime()) ? new Date() : effectiveFromDate,
       isActive: input.isActive ?? true,
       notes: input.notes?.trim() || null,
@@ -824,6 +845,8 @@ export class PayrollService {
       companyWeeklyOffDays: companyWeeklyOffs,
       employeeWeeklyOffOverrides: weeklyOffOverrides,
       existingReviewedUnapprovedMap: reviewedUnapprovedMap,
+      attendanceTrackingEnabled: Boolean(policy.attendanceTrackingEnabled),
+      leaveTrackingEnabled: Boolean(policy.leaveTrackingEnabled),
       attendanceTrackingStartDateKey: policy.attendanceTrackingStartDateKey,
       todayISTOverride: input.todayISTOverride,
       prismaClient: activeDb,
@@ -1285,7 +1308,11 @@ export class PayrollService {
     tx: any,
     entry: any,
     policy: any,
-    options?: { todayISTOverride?: string; reviewedUnapprovedOverride?: number }
+    options?: {
+      todayISTOverride?: string;
+      reviewedUnapprovedOverride?: number;
+      forceUnreviewed?: boolean;
+    }
   ) {
     const companyWeeklyOffs = parseWeeklyOffDays(policy.weeklyOffDays, [0]);
     const lwpBasis = (policy.lwpDeductionBasis || "CALENDAR_DAYS") as LwpDeductionBasis;
@@ -1312,13 +1339,18 @@ export class PayrollService {
       companyWeeklyOffDays: companyWeeklyOffs,
       employeeWeeklyOffOverrides: weeklyOffOverrides,
       existingReviewedUnapprovedMap: reviewedMap,
+      attendanceTrackingEnabled: Boolean(policy.attendanceTrackingEnabled),
+      leaveTrackingEnabled: Boolean(policy.leaveTrackingEnabled),
       attendanceTrackingStartDateKey: policy.attendanceTrackingStartDateKey,
       todayISTOverride: options?.todayISTOverride,
       prismaClient: tx,
     });
     const att = attendanceMap.get(entry.employeeId)!;
-    const nextAttendanceReviewed =
-      att.unmarkedDays === 0 && att.pendingLeaveDays === 0 ? true : Boolean(entry.attendanceReviewed);
+    const nextAttendanceReviewed = options?.forceUnreviewed
+      ? false
+      : att.unmarkedDays === 0 && att.pendingLeaveDays === 0
+      ? true
+      : Boolean(entry.attendanceReviewed);
 
     const syncedCalc = calculateMonthlyPayroll({
       components: {
@@ -1434,6 +1466,8 @@ export class PayrollService {
       companyWeeklyOffDays: companyWeeklyOffs,
       employeeWeeklyOffOverrides: weeklyOffOverrides,
       existingReviewedUnapprovedMap: reviewedMap,
+      attendanceTrackingEnabled: Boolean(policy.attendanceTrackingEnabled),
+      leaveTrackingEnabled: Boolean(policy.leaveTrackingEnabled),
       attendanceTrackingStartDateKey: policy.attendanceTrackingStartDateKey,
       todayISTOverride,
       prismaClient: activeDb,
@@ -1532,7 +1566,14 @@ export class PayrollService {
     input: {
       payrollEntryId: string;
       dateKey: string;
-      status: "PRESENT" | "ABSENT" | "PAID_LEAVE" | "UNPAID_LEAVE";
+      status:
+        | "PRESENT"
+        | "ABSENT"
+        | "UNMARKED"
+        | "WEEKLY_OFF"
+        | "HOLIDAY"
+        | "PAID_LEAVE"
+        | "UNPAID_LEAVE";
       leaveCategory?: "CASUAL" | "SICK" | "EARNED" | "LWP";
       checkInTime?: string;
       checkOutTime?: string;
@@ -1592,18 +1633,14 @@ export class PayrollService {
       employeeIds: [entry.employeeId],
       companyWeeklyOffDays: companyWeeklyOffs,
       employeeWeeklyOffOverrides: weeklyOffOverrides,
+      attendanceTrackingEnabled: Boolean(policy.attendanceTrackingEnabled),
+      leaveTrackingEnabled: Boolean(policy.leaveTrackingEnabled),
       attendanceTrackingStartDateKey: policy.attendanceTrackingStartDateKey,
       todayISTOverride: input.todayISTOverride,
       prismaClient: activeDb,
     });
     const beforeDay = beforeMap.get(entry.employeeId)?.dailyBreakdown.find((d) => d.dateKey === cleanDateKey);
-    const previousStatus = beforeDay?.status || "UNMARKED";
-
-    if (beforeDay?.status === "HOLIDAY" || beforeDay?.status === "WEEKLY_OFF") {
-      throw new Error(
-        `${cleanDateKey} is a ${beforeDay.status === "HOLIDAY" ? "paid company holiday" : "scheduled weekly off"} under payroll policy and does not require absence deduction.`
-      );
-    }
+    const previousStatus = beforeDay?.status || "UNTRACKED";
 
     const employeeName = `${entry.employee.firstName} ${entry.employee.lastName}`.trim();
 
@@ -1681,14 +1718,19 @@ export class PayrollService {
           reason: cleanReason,
           actor,
         });
-      } else if (input.status === "ABSENT") {
+      } else if (
+        input.status === "ABSENT" ||
+        input.status === "UNMARKED" ||
+        input.status === "WEEKLY_OFF" ||
+        input.status === "HOLIDAY"
+      ) {
         for (const s of existingDaySessions) {
           if (s.status !== "CANCELLED") {
             await tx.dutySession.update({
               where: { id: s.id },
               data: {
                 status: "CANCELLED",
-                notes: `Cancelled via admin Absent correction: ${cleanReason}`,
+                notes: `Cancelled via admin ${input.status} correction: ${cleanReason}`,
               },
             });
           }
@@ -1828,6 +1870,7 @@ export class PayrollService {
       await this.resyncPayrollEntryFromLiveAttendance(tx, entry, policy, {
         todayISTOverride: input.todayISTOverride,
         reviewedUnapprovedOverride: previousAdminAbsentAdjust,
+        forceUnreviewed: input.status === "UNMARKED",
       });
 
       await writePayrollAudit(tx, {
@@ -2500,6 +2543,7 @@ export class PayrollService {
           employeeIds: [entry.employeeId],
           year: entry.payrollPeriod.year,
           month: entry.payrollPeriod.month,
+          leaveTrackingEnabled: Boolean(policy.leaveTrackingEnabled),
           defaultSlPerYear: policy.defaultSlPerYear,
           defaultElPerYear: policy.defaultElPerYear,
           defaultClPerYear: policy.defaultClPerYear,
@@ -2827,6 +2871,7 @@ export class PayrollService {
       employeeIds: activeEmployeeIds,
       year: period.year,
       month: period.month,
+      leaveTrackingEnabled: Boolean(policy.leaveTrackingEnabled),
       defaultSlPerYear: policy.defaultSlPerYear,
       defaultElPerYear: policy.defaultElPerYear,
       defaultClPerYear: policy.defaultClPerYear,
@@ -3041,6 +3086,8 @@ export class PayrollService {
       employeeIds: [employee.id],
       companyWeeklyOffDays: companyWeeklyOffs,
       employeeWeeklyOffOverrides: weeklyOffOverrides,
+      attendanceTrackingEnabled: Boolean(policy.attendanceTrackingEnabled),
+      leaveTrackingEnabled: Boolean(policy.leaveTrackingEnabled),
       attendanceTrackingStartDateKey: policy.attendanceTrackingStartDateKey,
       todayISTOverride: input.todayISTOverride,
       prismaClient: activeDb,
@@ -3182,6 +3229,7 @@ export class PayrollService {
       employeeIds: [entry.employeeId],
       year: entry.payrollPeriod.year,
       month: entry.payrollPeriod.month,
+      leaveTrackingEnabled: Boolean(policy.leaveTrackingEnabled),
       defaultSlPerYear: policy.defaultSlPerYear,
       defaultElPerYear: policy.defaultElPerYear,
       defaultClPerYear: policy.defaultClPerYear,
@@ -3278,6 +3326,7 @@ export class PayrollService {
       employeeIds: targetEntries.map((e: any) => e.employeeId),
       year: period.year,
       month: period.month,
+      leaveTrackingEnabled: Boolean(policy.leaveTrackingEnabled),
       defaultSlPerYear: policy.defaultSlPerYear,
       defaultElPerYear: policy.defaultElPerYear,
       defaultClPerYear: policy.defaultClPerYear,
@@ -3418,17 +3467,30 @@ export class PayrollService {
       },
     });
     if (!payslip) throw new Error("Payslip record not found.");
+    if (payslip.isVoided || payslip.payrollEntry?.isVoided) {
+      throw new Error("This payslip has been voided/replaced and cannot be downloaded or emailed.");
+    }
 
     const rawSnapshot = payslip.snapshotData as PayslipSnapshot;
     const salaryStructure = payslip.employee?.salaryStructure || null;
     const policy = await this.getOrCreatePolicy().catch(() => null);
 
     let leaveSummary = rawSnapshot.attendance?.leaveSummary;
-    if (!leaveSummary && payslip.payrollPeriod?.year && payslip.payrollPeriod?.month) {
+    if (!policy?.leaveTrackingEnabled) {
+      leaveSummary = {
+        sickLeaveUsed: 0,
+        earnedLeaveUsed: 0,
+        casualLeaveUsed: 0,
+        balanceSl: 0,
+        balanceEl: 0,
+        balanceCl: 0,
+      };
+    } else if (!leaveSummary && payslip.payrollPeriod?.year && payslip.payrollPeriod?.month) {
       const leaveMap = await getEmployeeLeaveSummariesForPayrollPeriod({
         employeeIds: [payslip.employeeId],
         year: payslip.payrollPeriod.year,
         month: payslip.payrollPeriod.month,
+        leaveTrackingEnabled: Boolean(policy?.leaveTrackingEnabled),
         defaultSlPerYear: policy?.defaultSlPerYear,
         defaultElPerYear: policy?.defaultElPerYear,
         defaultClPerYear: policy?.defaultClPerYear,
@@ -3489,9 +3551,13 @@ export class PayrollService {
       include: {
         employee: true,
         payrollPeriod: true,
+        payrollEntry: true,
       },
     });
     if (!payslip) throw new Error("Payslip record not found.");
+    if (payslip.isVoided || payslip.payrollEntry?.isVoided) {
+      throw new Error("This payslip has been voided/replaced and cannot be emailed.");
+    }
 
     const recipient = payslip.employee.email?.trim() || "";
     const subject = `Your ${payslip.payrollPeriod.periodLabel} Salary Slip – Sunshine Eldercare`;

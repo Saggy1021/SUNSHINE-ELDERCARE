@@ -100,7 +100,9 @@ export async function updatePayrollPolicyAction(input: {
   senderEmail?: string;
   weeklyOffDays?: number[];
   lwpDeductionBasis?: LwpDeductionBasis;
+  attendanceTrackingEnabled?: boolean;
   attendanceTrackingStartDateKey?: string;
+  leaveTrackingEnabled?: boolean;
   defaultClPerYear?: number;
   defaultSlPerYear?: number;
   defaultElPerYear?: number;
@@ -294,7 +296,14 @@ export async function getEntryAttendanceDetailAction(payrollEntryId: string) {
 export async function correctDailyAttendanceAction(input: {
   payrollEntryId: string;
   dateKey: string;
-  status: "PRESENT" | "ABSENT" | "PAID_LEAVE" | "UNPAID_LEAVE";
+  status:
+    | "PRESENT"
+    | "ABSENT"
+    | "UNMARKED"
+    | "WEEKLY_OFF"
+    | "HOLIDAY"
+    | "PAID_LEAVE"
+    | "UNPAID_LEAVE";
   leaveCategory?: "CASUAL" | "SICK" | "EARNED" | "LWP";
   checkInTime?: string;
   checkOutTime?: string;

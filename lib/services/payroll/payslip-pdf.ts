@@ -118,7 +118,7 @@ function formatAttendanceDays(val: number | null | undefined): string {
 
 function formatLeaveValue(val: number | null | undefined): string {
   if (val === null || val === undefined || !Number.isFinite(Number(val))) {
-    return "NA";
+    return "0";
   }
   return String(Number(val));
 }

@@ -100,6 +100,8 @@ function getDailyStatusBadge(day: any): { label: string; className: string } {
       return { label: "Pre-Tracking (Unrecorded)", className: "bg-slate-50 text-slate-500 border-slate-200" };
     case "UNMARKED":
       return { label: "Unmarked / Unrecorded", className: "bg-amber-50 text-amber-800 border-amber-200" };
+    case "UNTRACKED":
+      return { label: "Untracked (Default 0)", className: "bg-slate-50 text-slate-500 border-slate-200" };
     default:
       return { label: "Upcoming", className: "bg-slate-50 text-slate-400 border-slate-200" };
   }
@@ -135,7 +137,9 @@ export function AttendanceReviewModal({
 
   // Focused attendance / missed check-in correction editor
   const [targetDateKey, setTargetDateKey] = useState("");
-  const [targetStatus, setTargetStatus] = useState<"PRESENT" | "ABSENT" | "PAID_LEAVE" | "UNPAID_LEAVE">("PRESENT");
+  const [targetStatus, setTargetStatus] = useState<
+    "PRESENT" | "ABSENT" | "UNMARKED" | "WEEKLY_OFF" | "HOLIDAY" | "PAID_LEAVE" | "UNPAID_LEAVE"
+  >("PRESENT");
   const [targetLeaveCat, setTargetLeaveCat] = useState<"CASUAL" | "SICK" | "EARNED">("CASUAL");
   const [checkInTime, setCheckInTime] = useState("09:00");
   const [checkOutTime, setCheckOutTime] = useState("18:00");
@@ -203,11 +207,12 @@ export function AttendanceReviewModal({
 
   const monthKeyPrefix = detail?.monthKey || "";
   const dailyList = detail?.dailyBreakdown || [];
-  const editableDays = dailyList.filter((d: any) => d.status !== "HOLIDAY" && d.status !== "WEEKLY_OFF");
+  const editableDays = dailyList;
   const exceptionOrRecordedDays = dailyList.filter(
     (d: any) =>
       d.status === "PRESENT" ||
       d.status === "ABSENT" ||
+      d.status === "UNMARKED" ||
       d.status === "PAID_LEAVE" ||
       d.status === "UNPAID_LEAVE" ||
       d.status === "PENDING_LEAVE" ||
@@ -227,6 +232,12 @@ export function AttendanceReviewModal({
       setTargetStatus("UNPAID_LEAVE");
     } else if (day.status === "ABSENT") {
       setTargetStatus("ABSENT");
+    } else if (day.status === "UNMARKED") {
+      setTargetStatus("UNMARKED");
+    } else if (day.status === "WEEKLY_OFF") {
+      setTargetStatus("WEEKLY_OFF");
+    } else if (day.status === "HOLIDAY") {
+      setTargetStatus("HOLIDAY");
     } else {
       setTargetStatus("PRESENT");
     }
@@ -1023,6 +1034,9 @@ export function AttendanceReviewModal({
                           >
                             <option value="PRESENT">Mark as Present</option>
                             <option value="ABSENT">Mark as Absent (LWP)</option>
+                            <option value="UNMARKED">Mark as Unmarked / Unrecorded</option>
+                            <option value="WEEKLY_OFF">Mark as Weekly Off</option>
+                            <option value="HOLIDAY">Mark as Holiday</option>
                             <option value="PAID_LEAVE">Mark as Paid Leave</option>
                             <option value="UNPAID_LEAVE">Mark as Unpaid Leave (LWP)</option>
                           </select>

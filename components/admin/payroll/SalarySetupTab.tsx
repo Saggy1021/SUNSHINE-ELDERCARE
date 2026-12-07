@@ -76,6 +76,15 @@ export function SalarySetupTab({
   const [trackingStartKey, setTrackingStartKey] = useState(
     policy?.attendanceTrackingStartDateKey || "2026-11-23"
   );
+  const [attendanceTrackingEnabled, setAttendanceTrackingEnabled] = useState(
+    Boolean(policy?.attendanceTrackingEnabled)
+  );
+  const [leaveTrackingEnabled, setLeaveTrackingEnabled] = useState(
+    Boolean(policy?.leaveTrackingEnabled)
+  );
+  const [defaultSlPerYear, setDefaultSlPerYear] = useState(String(policy?.defaultSlPerYear ?? 0));
+  const [defaultElPerYear, setDefaultElPerYear] = useState(String(policy?.defaultElPerYear ?? 0));
+  const [defaultClPerYear, setDefaultClPerYear] = useState(String(policy?.defaultClPerYear ?? 0));
   const [weeklyOffs, setWeeklyOffs] = useState<number[]>(
     Array.isArray(policy?.weeklyOffDays) ? policy.weeklyOffDays : [0]
   );
@@ -124,7 +133,7 @@ export function SalarySetupTab({
   const [tdsApplicable, setTdsApplicable] = useState(false);
   const [tdsAmount, setTdsAmount] = useState("0");
 
-  const [paidLeaveQuotaAnnual, setPaidLeaveQuotaAnnual] = useState("24");
+  const [paidLeaveQuotaAnnual, setPaidLeaveQuotaAnnual] = useState("0");
   const [effectiveFrom, setEffectiveFrom] = useState(() => new Date().toISOString().slice(0, 10));
   const [revisionReason, setRevisionReason] = useState("");
 
@@ -175,7 +184,7 @@ export function SalarySetupTab({
     setPtAmount(String(s?.ptAmount ?? "0"));
     setTdsApplicable(Boolean(s?.tdsApplicable));
     setTdsAmount(String(s?.tdsAmount ?? "0"));
-    setPaidLeaveQuotaAnnual(String(s?.paidLeaveQuotaAnnual ?? "24"));
+    setPaidLeaveQuotaAnnual(String(s?.paidLeaveQuotaAnnual ?? "0"));
     setEffectiveFrom(new Date().toISOString().slice(0, 10));
     setRevisionReason(s ? "Salary structure revision" : "Initial salary structure setup");
   };
@@ -310,7 +319,7 @@ export function SalarySetupTab({
         ptAmount: Number(ptAmount) || 0,
         tdsApplicable,
         tdsAmount: Number(tdsAmount) || 0,
-        paidLeaveQuotaAnnual: Number(paidLeaveQuotaAnnual) || 24,
+        paidLeaveQuotaAnnual: Number(paidLeaveQuotaAnnual) || 0,
         effectiveFrom,
         revisionReason,
         isActive: true,
@@ -350,7 +359,12 @@ export function SalarySetupTab({
         companyAddress,
         contactEmail,
         lwpDeductionBasis: lwpBasis,
+        attendanceTrackingEnabled,
         attendanceTrackingStartDateKey: trackingStartKey,
+        leaveTrackingEnabled,
+        defaultSlPerYear: Math.max(0, Math.round(Number(defaultSlPerYear) || 0)),
+        defaultElPerYear: Math.max(0, Math.round(Number(defaultElPerYear) || 0)),
+        defaultClPerYear: Math.max(0, Math.round(Number(defaultClPerYear) || 0)),
         weeklyOffDays: weeklyOffs,
       });
       if (!res || !res.success) {
@@ -1162,6 +1176,77 @@ export function SalarySetupTab({
                     <option value="FIXED_30">Fixed 30-Day Standard Divisor</option>
                     <option value="WORKING_DAYS">Scheduled Working Days Only</option>
                   </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-slate-50 border border-slate-200 rounded-lg">
+                <label className="flex items-start gap-2 text-xs text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={attendanceTrackingEnabled}
+                    onChange={(e) => setAttendanceTrackingEnabled(e.target.checked)}
+                    disabled={!canConfigureSalary}
+                    className="mt-0.5 rounded border-slate-300"
+                  />
+                  <span>
+                    <strong className="block text-[#091329]">Activate Formal Attendance Tracking</strong>
+                    When unchecked, untracked payroll periods start with 0 present, 0 unmarked, and 0 off/holiday days until edited manually.
+                  </span>
+                </label>
+                <label className="flex items-start gap-2 text-xs text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={leaveTrackingEnabled}
+                    onChange={(e) => setLeaveTrackingEnabled(e.target.checked)}
+                    disabled={!canConfigureSalary}
+                    className="mt-0.5 rounded border-slate-300"
+                  />
+                  <span>
+                    <strong className="block text-[#091329]">Activate Formal Leave Tracking</strong>
+                    When unchecked, Sick Leave, Earned Leave, and Casual Leave taken &amp; balances remain 0 for all employees.
+                  </span>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Annual Sick Leave (SL)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={defaultSlPerYear}
+                    onChange={(e) => setDefaultSlPerYear(e.target.value)}
+                    disabled={!canConfigureSalary}
+                    className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Annual Earned Leave (EL)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={defaultElPerYear}
+                    onChange={(e) => setDefaultElPerYear(e.target.value)}
+                    disabled={!canConfigureSalary}
+                    className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Annual Casual Leave (CL)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={defaultClPerYear}
+                    onChange={(e) => setDefaultClPerYear(e.target.value)}
+                    disabled={!canConfigureSalary}
+                    className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm"
+                  />
                 </div>
               </div>
 

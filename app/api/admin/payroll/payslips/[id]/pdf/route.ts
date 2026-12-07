@@ -56,6 +56,9 @@ export async function GET(
     });
   } catch (error: any) {
     console.error("[PAYSLIP_PDF_DOWNLOAD_ERROR]", error);
+    if (error?.message?.includes("voided")) {
+      return new NextResponse("Payslip Voided", { status: 410 });
+    }
     if (error?.message?.includes("not found")) {
       return new NextResponse("Not Found", { status: 404 });
     }
