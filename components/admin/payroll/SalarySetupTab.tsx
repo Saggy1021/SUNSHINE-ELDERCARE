@@ -107,6 +107,8 @@ export function SalarySetupTab({
   const [basicSalary, setBasicSalary] = useState("0");
   const [hra, setHra] = useState("0");
   const [conveyanceAllowance, setConveyanceAllowance] = useState("0");
+  const [mobileAllowance, setMobileAllowance] = useState("0");
+  const [raincoatAllowance, setRaincoatAllowance] = useState("0");
   const [medicalAllowance, setMedicalAllowance] = useState("0");
   const [specialAllowance, setSpecialAllowance] = useState("0");
   const [otherAllowance, setOtherAllowance] = useState("0");
@@ -157,6 +159,8 @@ export function SalarySetupTab({
     setBasicSalary(String(s?.basicSalary ?? "15000"));
     setHra(String(s?.hra ?? "0"));
     setConveyanceAllowance(String(s?.conveyanceAllowance ?? "0"));
+    setMobileAllowance(String(s?.mobileAllowance ?? "0"));
+    setRaincoatAllowance(String(s?.raincoatAllowance ?? "0"));
     setMedicalAllowance(String(s?.medicalAllowance ?? "0"));
     setSpecialAllowance(String(s?.specialAllowance ?? "0"));
     setOtherAllowance(String(s?.otherAllowance ?? "0"));
@@ -183,6 +187,8 @@ export function SalarySetupTab({
     setBasicSalary(String(ref.basicSalary));
     setHra(String(ref.hra));
     setConveyanceAllowance(String(ref.conveyanceAllowance));
+    setMobileAllowance(String(ref.mobileAllowance ?? "0"));
+    setRaincoatAllowance(String(ref.raincoatAllowance ?? "0"));
     setMedicalAllowance(String(ref.medicalAllowance));
     setSpecialAllowance(String(ref.specialAllowance));
     setOtherAllowance(String(ref.otherAllowance));
@@ -238,6 +244,8 @@ export function SalarySetupTab({
     (Number(basicSalary) || 0) +
     (Number(hra) || 0) +
     (Number(conveyanceAllowance) || 0) +
+    (Number(mobileAllowance) || 0) +
+    (Number(raincoatAllowance) || 0) +
     (Number(medicalAllowance) || 0) +
     (Number(specialAllowance) || 0) +
     (Number(otherAllowance) || 0);
@@ -279,6 +287,8 @@ export function SalarySetupTab({
         basicSalary: Number(basicSalary) || 0,
         hra: Number(hra) || 0,
         conveyanceAllowance: Number(conveyanceAllowance) || 0,
+        mobileAllowance: Number(mobileAllowance) || 0,
+        raincoatAllowance: Number(raincoatAllowance) || 0,
         medicalAllowance: Number(medicalAllowance) || 0,
         specialAllowance: Number(specialAllowance) || 0,
         otherAllowance: Number(otherAllowance) || 0,
@@ -713,11 +723,13 @@ export function SalarySetupTab({
                     </span>
                   </div>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   {[
                     ["Basic Salary *", basicSalary, setBasicSalary],
                     ["HRA", hra, setHra],
                     ["Conveyance Allowance", conveyanceAllowance, setConveyanceAllowance],
+                    ["Mobile Allowance", mobileAllowance, setMobileAllowance],
+                    ["Raincoat Allowance", raincoatAllowance, setRaincoatAllowance],
                     ["Medical Allowance", medicalAllowance, setMedicalAllowance],
                     ["Special Allowance", specialAllowance, setSpecialAllowance],
                     ["Other Fixed Allowance", otherAllowance, setOtherAllowance],

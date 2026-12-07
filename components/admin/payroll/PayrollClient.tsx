@@ -22,6 +22,12 @@ interface PayrollClientProps {
     periods: any[];
     reports: any;
     selectedPeriod: any | null;
+    currentIST?: {
+      year: number;
+      month: number;
+      monthKey: string;
+      periodLabel: string;
+    };
   };
   permissions: {
     isOwner: boolean;
@@ -45,6 +51,7 @@ export function PayrollClient({ initialData, permissions }: PayrollClientProps) 
   const [periods, setPeriods] = useState(initialData.periods);
   const [reports, setReports] = useState(initialData.reports);
   const [selectedPeriod, setSelectedPeriod] = useState<any | null>(initialData.selectedPeriod);
+  const [currentIST, setCurrentIST] = useState(initialData.currentIST);
   const [refreshError, setRefreshError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -55,12 +62,14 @@ export function PayrollClient({ initialData, permissions }: PayrollClientProps) 
     setPeriods(initialData.periods);
     setReports(initialData.reports);
     setSelectedPeriod(initialData.selectedPeriod);
+    if (initialData.currentIST) setCurrentIST(initialData.currentIST);
   }, [initialData]);
 
-  const handleRefreshAll = async (periodIdOverride?: string): Promise<void> => {
+  const handleRefreshAll = async (periodIdOverride?: string | null): Promise<void> => {
     setRefreshError(null);
     try {
-      const targetId = periodIdOverride || selectedPeriod?.id || undefined;
+      const targetId =
+        periodIdOverride !== undefined ? periodIdOverride : selectedPeriod?.id || undefined;
       const boot = await getPayrollBootstrapAction(targetId);
       if (!boot || !boot.success) {
         const msg = boot?.error || "Failed to refresh payroll data.";
@@ -74,6 +83,7 @@ export function PayrollClient({ initialData, permissions }: PayrollClientProps) 
       setPeriods(boot.data.periods);
       setReports(boot.data.reports);
       setSelectedPeriod(boot.data.selectedPeriod || null);
+      if (boot.data.currentIST) setCurrentIST(boot.data.currentIST);
     } catch (err: any) {
       const msg = err?.message || "Failed to refresh payroll data from server.";
       setRefreshError(msg);
@@ -81,8 +91,12 @@ export function PayrollClient({ initialData, permissions }: PayrollClientProps) 
     }
   };
 
-  const handleSelectPeriod = async (periodId: string) => {
+  const handleSelectPeriod = async (periodId: string | null) => {
     setRefreshError(null);
+    if (!periodId) {
+      setSelectedPeriod(null);
+      return;
+    }
     try {
       const detail = await getPayrollPeriodDetailsAction(periodId);
       if (detail.success) {
@@ -92,6 +106,13 @@ export function PayrollClient({ initialData, permissions }: PayrollClientProps) 
       }
     } catch (err: any) {
       setRefreshError(err?.message || "Failed to load selected period.");
+    }
+  };
+
+  const handleTabChange = (tabKey: PayrollTabKey) => {
+    setActiveTab(tabKey);
+    if (tabKey === "payslips_payments" && !selectedPeriod && periods.length > 0) {
+      void handleSelectPeriod(periods[0].id);
     }
   };
 
@@ -117,7 +138,7 @@ export function PayrollClient({ initialData, permissions }: PayrollClientProps) 
               <button
                 key={tab.key}
                 type="button"
-                onClick={() => setActiveTab(tab.key)}
+                onClick={() => handleTabChange(tab.key)}
                 className={`inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${
                   active
                     ? "border-[#091329] text-[#091329] bg-slate-50/80"
@@ -163,12 +184,14 @@ export function PayrollClient({ initialData, permissions }: PayrollClientProps) 
         <PayrollPrepareTab
           periods={periods}
           selectedPeriod={selectedPeriod}
+          employees={employees}
           policy={policy}
+          currentIST={currentIST}
           canPrepare={permissions.canPrepare || permissions.isOwner}
           canApprove={permissions.canApprove || permissions.isOwner}
           onSelectPeriod={handleSelectPeriod}
           onRefresh={handleRefreshAll}
-          onGoToPayslips={() => setActiveTab("payslips_payments")}
+          onGoToPayslips={() => handleTabChange("payslips_payments")}
         />
       )}
 

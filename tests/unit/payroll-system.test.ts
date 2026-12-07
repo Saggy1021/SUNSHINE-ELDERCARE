@@ -10,6 +10,7 @@ import {
   maskBankAccount,
 } from "../../lib/services/payroll/calculator";
 import {
+  getCurrentISTMonthYear,
   getMonthBoundsIST,
   getWeekdayIST,
 } from "../../lib/services/payroll/attendance-integration";
@@ -344,12 +345,31 @@ function createInMemoryPayrollMockDb() {
         if (!adj) return null;
         return { ...adj, payrollEntry: hydrateEntry(store.payrollEntry.find((e) => e.id === adj.payrollEntryId)) };
       },
+      findFirst: async ({ where }: any) =>
+        store.payrollAdjustment.find(
+          (a) =>
+            (!where?.payrollEntryId || a.payrollEntryId === where.payrollEntryId) &&
+            (!where?.idempotencyKey || a.idempotencyKey === where.idempotencyKey)
+        ) || null,
       findMany: async ({ where }: any) =>
         store.payrollAdjustment.filter((a) => a.payrollEntryId === where.payrollEntryId),
       create: async ({ data }: any) => {
+        if (
+          data.idempotencyKey &&
+          store.payrollAdjustment.some(
+            (a) => a.payrollEntryId === data.payrollEntryId && a.idempotencyKey === data.idempotencyKey
+          )
+        ) {
+          throw new Error("Unique constraint failed on payrollEntryId_idempotencyKey");
+        }
         const created = { id: nextId("adj"), createdAt: new Date(), ...data };
         store.payrollAdjustment.push(created);
         return created;
+      },
+      update: async ({ where, data }: any) => {
+        const idx = store.payrollAdjustment.findIndex((a) => a.id === where.id);
+        store.payrollAdjustment[idx] = { ...store.payrollAdjustment[idx], ...data };
+        return store.payrollAdjustment[idx];
       },
       delete: async ({ where }: any) => {
         const idx = store.payrollAdjustment.findIndex((a) => a.id === where.id);
@@ -899,6 +919,241 @@ async function runPayrollTests() {
   const recentEmailLogs = await PayrollService.getRecentEmailLogs(40);
   assert.ok(Array.isArray(recentEmailLogs));
   console.log("PASS: 9. Server Action timeout prevention, Joining Date preservation, cached details, & UI safety regressions");
+
+  // 10. IST Period Defaults & Switching (Dec 2026, Jan 2027, Feb 2027, Nov 2026 processed in Dec 2026)
+  const istDec26 = getCurrentISTMonthYear(new Date("2026-12-07T10:00:00Z"));
+  assert.strictEqual(istDec26.year, 2026);
+  assert.strictEqual(istDec26.month, 12);
+  // 2026-12-31T19:00:00Z is 2027-01-01 00:30 IST -> must be January 2027 in Asia/Kolkata!
+  const istJan27 = getCurrentISTMonthYear(new Date("2026-12-31T19:00:00Z"));
+  assert.strictEqual(istJan27.year, 2027);
+  assert.strictEqual(istJan27.month, 1);
+  const istFeb27 = getCurrentISTMonthYear(new Date("2027-02-15T12:00:00+05:30"));
+  assert.strictEqual(istFeb27.year, 2027);
+  assert.strictEqual(istFeb27.month, 2);
+
+  // Duplicate-period protection: approved Nov 2026 must reject recalculation & remain intact
+  await assert.rejects(
+    () => PayrollService.prepareOrRefreshPayrollPeriod({ year: 2026, month: 11, todayISTOverride: "2026-12-07" }, actor),
+    /already .*locked against recalculation/
+  );
+  // Check Nov 2026 email subject/content & PDF filename carry November 2026 / 2026-11
+  assert.ok(sentEmails[0].subject.includes("November 2026"));
+  assert.ok(sentEmails[0].html.includes("November 2026"));
+  assert.ok(sentEmails[0].attachments[0].filename.endsWith("-2026-11.pdf"));
+  console.log("PASS: 10. Asia/Kolkata period defaults, duplicate-period lock, & period-accurate email/PDF");
+
+  // 11. Fixed Allowances (Mobile + Raincoat combinations) & Statutory Deductions (All/None/Missing Config)
+  await PayrollService.saveEmployeeSalaryStructure(
+    {
+      employeeId: "emp_1",
+      basicSalary: 18000,
+      hra: 4000,
+      conveyanceAllowance: 1500,
+      mobileAllowance: 500, // Mobile only
+      raincoatAllowance: 0,
+      medicalAllowance: 1000,
+      specialAllowance: 1000,
+      otherAllowance: 500,
+      pfApplicable: true,
+      pfEmployeeAmount: 1800,
+      esiApplicable: true,
+      esiEmployeeAmount: 200,
+      ptApplicable: true,
+      ptAmount: 200,
+      tdsApplicable: true,
+      tdsAmount: 500,
+      revisionReason: "Test Mobile Allowance + all 4 statutory deductions",
+    },
+    actor
+  );
+  await PayrollService.saveEmployeeSalaryStructure(
+    {
+      employeeId: "emp_2",
+      basicSalary: 16000,
+      mobileAllowance: 0,
+      raincoatAllowance: 300, // Raincoat only
+      pfApplicable: true,
+      pfEmployeeAmount: 0, // Missing statutory config! Must report safely and not invent rate
+      esiApplicable: false,
+      esiEmployeeAmount: 250, // Disabled -> must be 0
+      ptApplicable: true,
+      ptAmount: 150,
+      tdsApplicable: false,
+      tdsAmount: 300, // Disabled -> must be 0
+      revisionReason: "Test Raincoat Allowance + partial/missing statutory config",
+    },
+    actor
+  );
+  await PayrollService.saveEmployeeSalaryStructure(
+    {
+      employeeId: "emp_3",
+      basicSalary: 30000,
+      mobileAllowance: 700, // Both Mobile & Raincoat
+      raincoatAllowance: 400,
+      pfApplicable: false,
+      esiApplicable: false,
+      ptApplicable: false,
+      tdsApplicable: false,
+      revisionReason: "Test both Mobile & Raincoat + all statutory disabled",
+    },
+    actor
+  );
+
+  // Prepare Dec 2026 and Jan 2027 without affecting Nov 2026
+  for (let d = 1; d <= 7; d++) {
+    const dk = `2026-12-${String(d).padStart(2, "0")}`;
+    if (getWeekdayIST(dk) === 0) continue;
+    for (const eid of ["emp_1", "emp_2", "emp_3"]) {
+      store.dutySession.push({
+        id: nextDutyId(),
+        employeeId: eid,
+        startTime: new Date(`${dk}T09:00:00+05:30`),
+        endTime: new Date(`${dk}T18:00:00+05:30`),
+        durationMinutes: 540,
+        status: "COMPLETED",
+      });
+    }
+  }
+  const decPrepared = await PayrollService.prepareOrRefreshPayrollPeriod(
+    { year: 2026, month: 12, todayISTOverride: "2026-12-07" },
+    actor
+  );
+  assert.strictEqual(decPrepared.entries.length, 3);
+  const decEmp1 = decPrepared.entries.find((e: any) => e.employeeCode === "SE098TANA13");
+  const decEmp2 = decPrepared.entries.find((e: any) => e.employeeCode === "SE099SAGK20");
+  const decEmp3 = decPrepared.entries.find((e: any) => e.employeeCode === "SE101RAJK01");
+
+  assert.strictEqual(decEmp1.mobileAllowance, 500);
+  assert.strictEqual(decEmp1.raincoatAllowance, 0);
+  assert.strictEqual(decEmp1.grossSalary, 26500); // 18000+4000+1500+500+0+1000+1000+500
+  assert.strictEqual(decEmp1.pfDeduction, 1800);
+  assert.strictEqual(decEmp1.esiDeduction, 200);
+  assert.strictEqual(decEmp1.ptDeduction, 200);
+  assert.strictEqual(decEmp1.tdsDeduction, 500);
+  assert.strictEqual(decEmp1.totalDeductions, 2700);
+  assert.strictEqual(decEmp1.netPay, 23800);
+
+  assert.strictEqual(decEmp2.mobileAllowance, 0);
+  assert.strictEqual(decEmp2.raincoatAllowance, 300);
+  assert.strictEqual(decEmp2.grossSalary, 16300);
+  assert.strictEqual(decEmp2.pfDeduction, 0, "Missing PF amount must stay 0, never invented");
+  assert.strictEqual(decEmp2.esiDeduction, 0, "Disabled ESI must never deduct");
+  assert.strictEqual(decEmp2.ptDeduction, 150);
+  assert.strictEqual(decEmp2.tdsDeduction, 0, "Disabled TDS must never deduct");
+  assert.ok(
+    decEmp2.missingStatutoryConfig.some((w: string) => w.includes("PF Applicable")),
+    "Missing statutory config must be reported"
+  );
+
+  assert.strictEqual(decEmp3.mobileAllowance, 700);
+  assert.strictEqual(decEmp3.raincoatAllowance, 400);
+  assert.strictEqual(decEmp3.grossSalary, 31100);
+  assert.strictEqual(decEmp3.totalDeductions, 0);
+  console.log("PASS: 11. Mobile/Raincoat allowances & statutory deductions (all/none/combinations/missing config)");
+
+  // 12. Variable Earnings Before Approval: All 7 categories, Multiple entries, Zero-value, Edit, Idempotency & Reimbursement
+  const varEntries = [
+    { category: "OVERTIME", title: "Sunday Night Shift", amount: 1200, reason: "Extra shift", idempotencyKey: "ot-1" },
+    { category: "OVERTIME", title: "Holiday Overtime", amount: 800, reason: "Second OT entry", idempotencyKey: "ot-2" },
+    { category: "EXTRA_DUTY", title: "ICU Coverage", amount: 1500, reason: "Extra duty", idempotencyKey: "ed-1" },
+    { category: "BONUS", title: "Annual Bonus", amount: 2000, reason: "Festival", idempotencyKey: "bon-1" },
+    { category: "INCENTIVE", title: "Performance Incentive", amount: 1000, reason: "KPI met", idempotencyKey: "inc-1" },
+    { category: "ARREARS", title: "Oct Arrears", amount: 600, reason: "Back pay", idempotencyKey: "arr-1" },
+    { category: "REIMBURSEMENT", title: "Travel Fuel", amount: 900, reason: "Field visit bills", idempotencyKey: "reimb-1" },
+    { category: "OTHER_EARNING", title: "Uniform Allowance", amount: 400, reason: "Misc", idempotencyKey: "oth-1" },
+    { category: "OTHER_EARNING", title: "Zero Placeholder", amount: 0, reason: "Should be omitted from PDF", idempotencyKey: "zero-1" },
+  ];
+
+  let firstAdjId = "";
+  for (const ve of varEntries) {
+    const res = await PayrollService.addAdjustment(
+      { payrollEntryId: decEmp1.id, type: "EARNING", ...ve },
+      actor
+    );
+    if (ve.idempotencyKey === "ot-1") firstAdjId = res.adjustmentId!;
+  }
+  // Repeat submission with same idempotencyKey must NOT create a duplicate!
+  const dupRes = await PayrollService.addAdjustment(
+    { payrollEntryId: decEmp1.id, type: "EARNING", ...varEntries[0] },
+    actor
+  );
+  assert.strictEqual(dupRes.deduplicated, true);
+
+  // Edit first overtime entry before approval (1200 -> 1400)
+  await PayrollService.updateAdjustment(
+    { adjustmentId: firstAdjId, category: "OVERTIME", title: "Sunday Night Shift (Revised)", amount: 1400, reason: "Verified hours" },
+    actor
+  );
+
+  const decAfterVars = await PayrollService.getPayrollPeriodDetails(decPrepared.id);
+  const updatedDecEmp1 = decAfterVars.entries.find((e: any) => e.employeeCode === "SE098TANA13");
+  // Expected variable sum: (1400+800) + 1500 + 2000 + 1000 + 600 + 900 + 400 + 0 = 8600
+  assert.strictEqual(updatedDecEmp1.overtimeAmount, 2200);
+  assert.strictEqual(updatedDecEmp1.extraDutyAmount, 1500);
+  assert.strictEqual(updatedDecEmp1.bonusAmount, 2000);
+  assert.strictEqual(updatedDecEmp1.incentiveAmount, 1000);
+  assert.strictEqual(updatedDecEmp1.arrearsAmount, 600);
+  assert.strictEqual(updatedDecEmp1.reimbursementAmount, 900);
+  assert.strictEqual(updatedDecEmp1.otherEarningsAmount, 400);
+  assert.strictEqual(updatedDecEmp1.grossSalary, 26500 + 8600);
+  assert.strictEqual(updatedDecEmp1.taxableGrossEarnings, 26500 + 8600 - 900, "Reimbursement must be excluded from taxable gross");
+  assert.strictEqual(updatedDecEmp1.netPay, 35100 - 2700);
+  console.log("PASS: 12. Pre-approval variable earnings (all 7 categories, multi-OT, zero-value, edit, idempotency, reimbursement)");
+
+  // 13. Approve Dec 2026, Generate Snapshot & PDF, Controlled Post-Approval Correction, & Verify Jan 2027 isolation
+  await PayrollService.approvePayrollPeriod(decPrepared.id, "Dec 2026 approved", actor);
+  // Controlled post-approval correction on unpaid emp_3
+  await PayrollService.addAdjustment(
+    {
+      payrollEntryId: decEmp3.id,
+      type: "EARNING",
+      category: "POST_APPROVAL_CORRECTION",
+      title: "Late Shift Correction",
+      amount: 500,
+      reason: "Approved late log correction",
+      allowPostApproval: true,
+    },
+    actor
+  );
+
+  const genDec = await PayrollService.generatePayslipsForPeriod({ periodId: decPrepared.id }, actor);
+  assert.strictEqual(genDec.createdCount, 3);
+  const decEmp1Payslip = store.payslip.find(
+    (ps) => ps.payrollPeriodId === decPrepared.id && ps.employeeId === "emp_1" && !ps.isVoided
+  );
+  const snap = decEmp1Payslip.snapshotData;
+  const earningLabels = snap.earnings.map((e: any) => e.label);
+  assert.ok(earningLabels.includes("Basic Salary"));
+  assert.ok(earningLabels.includes("Mobile Allowance"));
+  assert.ok(!earningLabels.includes("Raincoat Allowance"), "Zero-value Raincoat Allowance must not render");
+  assert.ok(!earningLabels.some((l: string) => l.includes("Zero Placeholder")), "Zero-value variable earning must not render");
+  assert.ok(earningLabels.includes("Overtime - Sunday Night Shift (Revised)"));
+  assert.ok(earningLabels.includes("Overtime - Holiday Overtime"));
+  assert.ok(earningLabels.includes("Reimbursement - Travel Fuel"));
+  const dedLabels = snap.deductions.map((d: any) => d.label);
+  assert.deepStrictEqual(dedLabels, ["PF", "ESI", "Professional Tax", "TDS"]);
+  assert.strictEqual(snap.totals.netPay, 32400);
+  assert.strictEqual(snap.totals.netPayInWords, amountToIndianWords(32400));
+
+  const { pdfBytes: decPdfBytes, filename: decFilename } = await PayrollService.generatePayslipPdfBytes(
+    decEmp1Payslip.id
+  );
+  assert.ok(decFilename.includes("2026-12"));
+  const decPdfDoc = await PDFDocument.load(decPdfBytes);
+  assert.strictEqual(decPdfDoc.getPageCount(), 1, "All 8 fixed + 8 variable items must fit cleanly on 1 A4 page");
+
+  // Prepare Jan 2027 and ensure historical Nov 2026 & Dec 2026 remain untouched
+  const janPrepared = await PayrollService.prepareOrRefreshPayrollPeriod(
+    { year: 2027, month: 1, todayISTOverride: "2027-01-05" },
+    actor
+  );
+  assert.strictEqual(janPrepared.periodLabel, "January 2027");
+  assert.strictEqual(janPrepared.totalCalendarDays, 31);
+  const novCheck = await PayrollService.getPayrollPeriodDetails(novPrepared.id);
+  assert.strictEqual(novCheck.periodLabel, "November 2026");
+  assert.strictEqual(novCheck.status, "PAYMENT_PARTIALLY_COMPLETED");
+  console.log("PASS: 13. Dec 2026 PDF/snapshot line items, Controlled Post-Approval Correction, & Jan 2027 period isolation");
 
   setPayrollDb(undefined);
   setDesignationSalaryDb(undefined);

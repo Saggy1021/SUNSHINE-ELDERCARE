@@ -22,6 +22,25 @@ function formatDurationMinutesLabel(totalMinutes: number): string {
   return `${h}h ${m}m`;
 }
 
+const EARNING_CATEGORY_LABELS: Record<string, string> = {
+  OVERTIME: "Overtime",
+  EXTRA_DUTY: "Extra Duty",
+  BONUS: "Bonus",
+  INCENTIVE: "Incentive",
+  ARREARS: "Arrears",
+  REIMBURSEMENT: "Reimbursement",
+  OTHER_EARNING: "Other Earning",
+  POST_APPROVAL_CORRECTION: "Post-Approval Correction",
+};
+
+const DEDUCTION_CATEGORY_LABELS: Record<string, string> = {
+  ADVANCE_RECOVERY: "Advance Recovery",
+  LOAN_EMI: "Loan EMI",
+  PENALTY: "Penalty",
+  OTHER_DEDUCTION: "Other Deduction",
+  POST_APPROVAL_CORRECTION: "Post-Approval Correction",
+};
+
 /**
  * Builds the canonical immutable PayslipSnapshot JSON structure used for both
  * approval snapshot locking (`PayrollEntry.approvedSnapshot`) and individual
@@ -83,12 +102,14 @@ export function buildPayslipSnapshot(params: {
     }
   };
 
-  pushEarning("Basic Pay and DA", entry.basicSalary, true);
+  pushEarning("Basic Salary", entry.basicSalary, true);
   pushEarning("HRA", entry.hra);
-  pushEarning("Special Allowance", entry.specialAllowance);
-  pushEarning("Conveyance/Mobile Allowance", entry.conveyanceAllowance);
+  pushEarning("Conveyance Allowance", entry.conveyanceAllowance);
+  pushEarning("Mobile Allowance", entry.mobileAllowance);
+  pushEarning("Raincoat Allowance", entry.raincoatAllowance);
   pushEarning("Medical Allowance", entry.medicalAllowance);
-  pushEarning("Other Allowances", entry.otherAllowance);
+  pushEarning("Special Allowance", entry.specialAllowance);
+  pushEarning("Other Fixed Allowance", entry.otherAllowance);
 
   // Itemize variable adjustments clearly if provided, else use aggregate columns
   const variableAdjustments = (params.adjustments || []).filter((a) => a.type === "EARNING");
@@ -97,21 +118,25 @@ export function buildPayslipSnapshot(params: {
   if (variableAdjustments.length > 0) {
     for (const adj of variableAdjustments) {
       const adjAmt = roundINR(toNumber(adj.amount));
+      if (adjAmt <= 0) continue;
       if (adj.category === "INCENTIVE") incentiveFromAdjustments = roundINR(incentiveFromAdjustments + adjAmt);
       if (adj.category === "BONUS") bonusFromAdjustments = roundINR(bonusFromAdjustments + adjAmt);
-      pushEarning(
-        adj.category === "INCENTIVE" ? `Incentive - ${adj.title}` : `${adj.title} (${adj.category.replace(/_/g, " ")})`,
-        adj.amount
-      );
+      const catLabel = EARNING_CATEGORY_LABELS[adj.category] || adj.category.replace(/_/g, " ");
+      const cleanTitle = (adj.title || "").trim();
+      const lineLabel =
+        !cleanTitle || cleanTitle.toLowerCase() === catLabel.toLowerCase()
+          ? catLabel
+          : `${catLabel} - ${cleanTitle}`;
+      pushEarning(lineLabel, adjAmt);
     }
   } else {
-    pushEarning("Incentive", entry.incentiveAmount);
     pushEarning("Overtime", entry.overtimeAmount);
-    pushEarning("Extra Duty Allowance", entry.extraDutyAmount);
+    pushEarning("Extra Duty", entry.extraDutyAmount);
     pushEarning("Bonus", entry.bonusAmount);
+    pushEarning("Incentive", entry.incentiveAmount);
     pushEarning("Arrears", entry.arrearsAmount);
-    pushEarning("Reimbursements", entry.reimbursementAmount);
-    pushEarning("Other Earnings", entry.otherEarningsAmount);
+    pushEarning("Reimbursement", entry.reimbursementAmount);
+    pushEarning("Other Earning", entry.otherEarningsAmount);
   }
 
   const deductions: Array<{ label: string; amount: number }> = [];
@@ -129,9 +154,9 @@ export function buildPayslipSnapshot(params: {
       entry.lwpDeduction
     );
   }
-  pushDeduction("Provident Fund", entry.pfDeduction);
-  pushDeduction("Professional Tax", entry.ptDeduction);
+  pushDeduction("PF", entry.pfDeduction);
   pushDeduction("ESI", entry.esiDeduction);
+  pushDeduction("Professional Tax", entry.ptDeduction);
   pushDeduction("TDS", entry.tdsDeduction);
 
   const dedAdjustments = (params.adjustments || []).filter((a) => a.type === "DEDUCTION");
@@ -139,8 +164,15 @@ export function buildPayslipSnapshot(params: {
   if (dedAdjustments.length > 0) {
     for (const adj of dedAdjustments) {
       const adjAmt = roundINR(toNumber(adj.amount));
+      if (adjAmt <= 0) continue;
       if (adj.category === "ADVANCE_RECOVERY") advanceFromAdjustments = roundINR(advanceFromAdjustments + adjAmt);
-      pushDeduction(`${adj.title} (${adj.category.replace(/_/g, " ")})`, adj.amount);
+      const catLabel = DEDUCTION_CATEGORY_LABELS[adj.category] || adj.category.replace(/_/g, " ");
+      const cleanTitle = (adj.title || "").trim();
+      const lineLabel =
+        !cleanTitle || cleanTitle.toLowerCase() === catLabel.toLowerCase()
+          ? catLabel
+          : `${catLabel} - ${cleanTitle}`;
+      pushDeduction(lineLabel, adjAmt);
     }
   } else {
     pushDeduction("Advance Recovery", entry.advanceDeduction);
@@ -163,6 +195,8 @@ export function buildPayslipSnapshot(params: {
     toNumber(entry.basicSalary) +
       toNumber(entry.hra) +
       toNumber(entry.conveyanceAllowance) +
+      toNumber(entry.mobileAllowance) +
+      toNumber(entry.raincoatAllowance) +
       toNumber(entry.medicalAllowance) +
       toNumber(entry.specialAllowance) +
       toNumber(entry.otherAllowance)

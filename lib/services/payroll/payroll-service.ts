@@ -320,6 +320,8 @@ export class PayrollService {
             basicSalary: toNumber(emp.salaryStructure.basicSalary),
             hra: toNumber(emp.salaryStructure.hra),
             conveyanceAllowance: toNumber(emp.salaryStructure.conveyanceAllowance),
+            mobileAllowance: toNumber(emp.salaryStructure.mobileAllowance),
+            raincoatAllowance: toNumber(emp.salaryStructure.raincoatAllowance),
             medicalAllowance: toNumber(emp.salaryStructure.medicalAllowance),
             specialAllowance: toNumber(emp.salaryStructure.specialAllowance),
             otherAllowance: toNumber(emp.salaryStructure.otherAllowance),
@@ -360,6 +362,8 @@ export class PayrollService {
       basicSalary: number;
       hra?: number;
       conveyanceAllowance?: number;
+      mobileAllowance?: number;
+      raincoatAllowance?: number;
       medicalAllowance?: number;
       specialAllowance?: number;
       otherAllowance?: number;
@@ -393,6 +397,8 @@ export class PayrollService {
       basicSalary: Math.max(0, roundINR(toNumber(input.basicSalary))),
       hra: Math.max(0, roundINR(toNumber(input.hra))),
       conveyanceAllowance: Math.max(0, roundINR(toNumber(input.conveyanceAllowance))),
+      mobileAllowance: Math.max(0, roundINR(toNumber(input.mobileAllowance))),
+      raincoatAllowance: Math.max(0, roundINR(toNumber(input.raincoatAllowance))),
       medicalAllowance: Math.max(0, roundINR(toNumber(input.medicalAllowance))),
       specialAllowance: Math.max(0, roundINR(toNumber(input.specialAllowance))),
       otherAllowance: Math.max(0, roundINR(toNumber(input.otherAllowance))),
@@ -595,61 +601,106 @@ export class PayrollService {
           }),
     ]);
 
-    const formatEntry = (entry: any) => ({
-      ...entry,
-      perDayRate: toNumber(entry.perDayRate),
-      basicSalary: toNumber(entry.basicSalary),
-      hra: toNumber(entry.hra),
-      conveyanceAllowance: toNumber(entry.conveyanceAllowance),
-      medicalAllowance: toNumber(entry.medicalAllowance),
-      specialAllowance: toNumber(entry.specialAllowance),
-      otherAllowance: toNumber(entry.otherAllowance),
-      overtimeAmount: toNumber(entry.overtimeAmount),
-      extraDutyAmount: toNumber(entry.extraDutyAmount),
-      bonusAmount: toNumber(entry.bonusAmount),
-      incentiveAmount: toNumber(entry.incentiveAmount),
-      arrearsAmount: toNumber(entry.arrearsAmount),
-      reimbursementAmount: toNumber(entry.reimbursementAmount),
-      otherEarningsAmount: toNumber(entry.otherEarningsAmount),
-      lwpDeduction: toNumber(entry.lwpDeduction),
-      pfDeduction: toNumber(entry.pfDeduction),
-      esiDeduction: toNumber(entry.esiDeduction),
-      ptDeduction: toNumber(entry.ptDeduction),
-      tdsDeduction: toNumber(entry.tdsDeduction),
-      advanceDeduction: toNumber(entry.advanceDeduction),
-      loanDeduction: toNumber(entry.loanDeduction),
-      penaltyDeduction: toNumber(entry.penaltyDeduction),
-      otherDeduction: toNumber(entry.otherDeduction),
-      grossSalary: toNumber(entry.grossSalary),
-      totalDeductions: toNumber(entry.totalDeductions),
-      netPay: toNumber(entry.netPay),
-      paidAmount: toNumber(entry.paidAmount),
-      balanceAmount: toNumber(entry.balanceAmount),
-      employeeName: `${entry.employee.firstName} ${entry.employee.lastName}`.trim(),
-      employeeCode: entry.employee.employeeId,
-      designation: entry.employee.designation,
-      department: entry.employee.salaryStructure?.department || "Operations",
-      maskedAccountNumber: maskBankAccount(entry.employee.salaryStructure?.accountNumber),
-      paymentPreference: entry.employee.salaryStructure?.paymentPreference || "BANK_TRANSFER",
-      employee: {
-        id: entry.employee.id,
-        employeeId: entry.employee.employeeId,
-        firstName: entry.employee.firstName,
-        lastName: entry.employee.lastName,
+    const formatEntry = (entry: any) => {
+      const s = entry.employee?.salaryStructure || null;
+      const pfApplicable = Boolean(s?.pfApplicable);
+      const esiApplicable = Boolean(s?.esiApplicable);
+      const ptApplicable = Boolean(s?.ptApplicable);
+      const tdsApplicable = Boolean(s?.tdsApplicable);
+      const pfDeduction = toNumber(entry.pfDeduction);
+      const esiDeduction = toNumber(entry.esiDeduction);
+      const ptDeduction = toNumber(entry.ptDeduction);
+      const tdsDeduction = toNumber(entry.tdsDeduction);
+      const reimbursementAmount = toNumber(entry.reimbursementAmount);
+      const grossSalary = toNumber(entry.grossSalary);
+      const missingStatutoryConfig: string[] = [];
+      if (pfApplicable && pfDeduction <= 0) {
+        missingStatutoryConfig.push(
+          "PF Applicable is enabled, but monthly Employee PF amount is ₹0 (no statutory rate/amount configured)"
+        );
+      }
+      if (esiApplicable && esiDeduction <= 0) {
+        missingStatutoryConfig.push(
+          "ESI Applicable is enabled, but monthly Employee ESI amount is ₹0 (no statutory rate/amount configured)"
+        );
+      }
+      if (ptApplicable && ptDeduction <= 0) {
+        missingStatutoryConfig.push(
+          "Professional Tax (PT) is enabled, but monthly PT amount is ₹0 (no statutory slab/amount configured)"
+        );
+      }
+      if (tdsApplicable && tdsDeduction <= 0) {
+        missingStatutoryConfig.push(
+          "TDS Applicable is enabled, but monthly TDS amount is ₹0 (no statutory rate/amount configured)"
+        );
+      }
+
+      return {
+        ...entry,
+        perDayRate: toNumber(entry.perDayRate),
+        basicSalary: toNumber(entry.basicSalary),
+        hra: toNumber(entry.hra),
+        conveyanceAllowance: toNumber(entry.conveyanceAllowance),
+        mobileAllowance: toNumber(entry.mobileAllowance),
+        raincoatAllowance: toNumber(entry.raincoatAllowance),
+        medicalAllowance: toNumber(entry.medicalAllowance),
+        specialAllowance: toNumber(entry.specialAllowance),
+        otherAllowance: toNumber(entry.otherAllowance),
+        overtimeAmount: toNumber(entry.overtimeAmount),
+        extraDutyAmount: toNumber(entry.extraDutyAmount),
+        bonusAmount: toNumber(entry.bonusAmount),
+        incentiveAmount: toNumber(entry.incentiveAmount),
+        arrearsAmount: toNumber(entry.arrearsAmount),
+        reimbursementAmount,
+        otherEarningsAmount: toNumber(entry.otherEarningsAmount),
+        lwpDeduction: toNumber(entry.lwpDeduction),
+        pfDeduction,
+        esiDeduction,
+        ptDeduction,
+        tdsDeduction,
+        advanceDeduction: toNumber(entry.advanceDeduction),
+        loanDeduction: toNumber(entry.loanDeduction),
+        penaltyDeduction: toNumber(entry.penaltyDeduction),
+        otherDeduction: toNumber(entry.otherDeduction),
+        grossSalary,
+        taxableGrossEarnings: roundINR(Math.max(0, grossSalary - reimbursementAmount)),
+        totalDeductions: toNumber(entry.totalDeductions),
+        netPay: toNumber(entry.netPay),
+        paidAmount: toNumber(entry.paidAmount),
+        balanceAmount: toNumber(entry.balanceAmount),
+        statutoryConfig: {
+          pfApplicable,
+          esiApplicable,
+          ptApplicable,
+          tdsApplicable,
+        },
+        missingStatutoryConfig,
+        employeeName: `${entry.employee.firstName} ${entry.employee.lastName}`.trim(),
+        employeeCode: entry.employee.employeeId,
         designation: entry.employee.designation,
-        joiningDate: entry.employee.joiningDate || null,
-        email: entry.employee.email,
-        status: entry.employee.status,
-      },
-      adjustments: (entry.adjustments || []).map((a: any) => ({
-        ...a,
-        amount: toNumber(a.amount),
-      })),
-      payments: (entry.payments || []).map((pay: any) => ({
-        ...pay,
-        amount: toNumber(pay.amount),
-      })),
-    });
+        department: s?.department || "Operations",
+        maskedAccountNumber: maskBankAccount(s?.accountNumber),
+        paymentPreference: s?.paymentPreference || "BANK_TRANSFER",
+        employee: {
+          id: entry.employee.id,
+          employeeId: entry.employee.employeeId,
+          firstName: entry.employee.firstName,
+          lastName: entry.employee.lastName,
+          designation: entry.employee.designation,
+          joiningDate: entry.employee.joiningDate || null,
+          email: entry.employee.email,
+          status: entry.employee.status,
+        },
+        adjustments: (entry.adjustments || []).map((a: any) => ({
+          ...a,
+          amount: toNumber(a.amount),
+        })),
+        payments: (entry.payments || []).map((pay: any) => ({
+          ...pay,
+          amount: toNumber(pay.amount),
+        })),
+      };
+    };
 
     const activeEntries = period.entries
       .filter((e: any) => !e.isVoided)
@@ -817,6 +868,8 @@ export class PayrollService {
             basicSalary: toNumber(s.basicSalary),
             hra: toNumber(s.hra),
             conveyanceAllowance: toNumber(s.conveyanceAllowance),
+            mobileAllowance: toNumber(s.mobileAllowance),
+            raincoatAllowance: toNumber(s.raincoatAllowance),
             medicalAllowance: toNumber(s.medicalAllowance),
             specialAllowance: toNumber(s.specialAllowance),
             otherAllowance: toNumber(s.otherAllowance),
@@ -863,6 +916,8 @@ export class PayrollService {
           basicSalary: toNumber(s.basicSalary),
           hra: toNumber(s.hra),
           conveyanceAllowance: toNumber(s.conveyanceAllowance),
+          mobileAllowance: toNumber(s.mobileAllowance),
+          raincoatAllowance: toNumber(s.raincoatAllowance),
           medicalAllowance: toNumber(s.medicalAllowance),
           specialAllowance: toNumber(s.specialAllowance),
           otherAllowance: toNumber(s.otherAllowance),
@@ -923,6 +978,78 @@ export class PayrollService {
     return this.getPayrollPeriodDetails(periodId);
   }
 
+  private static recalculateEntryFromAdjustments(
+    entry: any,
+    adjustments: Array<{
+      type: AdjustmentType;
+      category: AdjustmentCategory | string;
+      title: string;
+      amount: number;
+      reason: string;
+    }>,
+    lwpBasis: LwpDeductionBasis,
+    confirmedDeductDaysOverride?: number
+  ) {
+    const s = entry.employee?.salaryStructure;
+    return calculateMonthlyPayroll({
+      components: {
+        basicSalary: toNumber(entry.basicSalary),
+        hra: toNumber(entry.hra),
+        conveyanceAllowance: toNumber(entry.conveyanceAllowance),
+        mobileAllowance: toNumber(entry.mobileAllowance),
+        raincoatAllowance: toNumber(entry.raincoatAllowance),
+        medicalAllowance: toNumber(entry.medicalAllowance),
+        specialAllowance: toNumber(entry.specialAllowance),
+        otherAllowance: toNumber(entry.otherAllowance),
+      },
+      statutory: {
+        pfApplicable: Boolean(s?.pfApplicable),
+        pfEmployeeAmount: entry.isLocked
+          ? toNumber(entry.pfDeduction)
+          : s
+          ? toNumber(s.pfEmployeeAmount)
+          : toNumber(entry.pfDeduction),
+        pfEmployerAmount: toNumber(s?.pfEmployerAmount),
+        esiApplicable: Boolean(s?.esiApplicable),
+        esiEmployeeAmount: entry.isLocked
+          ? toNumber(entry.esiDeduction)
+          : s
+          ? toNumber(s.esiEmployeeAmount)
+          : toNumber(entry.esiDeduction),
+        esiEmployerAmount: toNumber(s?.esiEmployerAmount),
+        ptApplicable: Boolean(s?.ptApplicable),
+        ptAmount: entry.isLocked
+          ? toNumber(entry.ptDeduction)
+          : s
+          ? toNumber(s.ptAmount)
+          : toNumber(entry.ptDeduction),
+        tdsApplicable: Boolean(s?.tdsApplicable),
+        tdsAmount: entry.isLocked
+          ? toNumber(entry.tdsDeduction)
+          : s
+          ? toNumber(s.tdsAmount)
+          : toNumber(entry.tdsDeduction),
+      },
+      attendance: {
+        calendarDays: entry.calendarDays,
+        presentDays: entry.presentDays,
+        weeklyOffDays: entry.weeklyOffDays,
+        holidayDays: entry.holidayDays,
+        paidLeaveDays: entry.paidLeaveDays,
+        unpaidLeaveDays: entry.unpaidLeaveDays,
+        pendingLeaveDays: entry.pendingLeaveDays,
+        unapprovedAbsenceDays: entry.unapprovedAbsenceDays,
+        reviewedUnapprovedDeductDays:
+          confirmedDeductDaysOverride !== undefined
+            ? confirmedDeductDaysOverride
+            : entry.reviewedUnapprovedDeductDays,
+        totalDutyMinutes: entry.totalDutyMinutes,
+      },
+      adjustments,
+      lwpDeductionBasis: lwpBasis,
+    });
+  }
+
   static async reviewEntryAttendance(
     input: {
       payrollEntryId: string;
@@ -953,49 +1080,18 @@ export class PayrollService {
     const policy = await this.getOrCreatePolicy();
     const lwpBasis = (policy.lwpDeductionBasis || "CALENDAR_DAYS") as LwpDeductionBasis;
 
-    const s = entry.employee.salaryStructure;
-    const calc = calculateMonthlyPayroll({
-      components: {
-        basicSalary: toNumber(entry.basicSalary),
-        hra: toNumber(entry.hra),
-        conveyanceAllowance: toNumber(entry.conveyanceAllowance),
-        medicalAllowance: toNumber(entry.medicalAllowance),
-        specialAllowance: toNumber(entry.specialAllowance),
-        otherAllowance: toNumber(entry.otherAllowance),
-      },
-      statutory: {
-        pfApplicable: Boolean(s?.pfApplicable),
-        pfEmployeeAmount: toNumber(entry.pfDeduction),
-        pfEmployerAmount: toNumber(s?.pfEmployerAmount),
-        esiApplicable: Boolean(s?.esiApplicable),
-        esiEmployeeAmount: toNumber(entry.esiDeduction),
-        esiEmployerAmount: toNumber(s?.esiEmployerAmount),
-        ptApplicable: Boolean(s?.ptApplicable),
-        ptAmount: toNumber(entry.ptDeduction),
-        tdsApplicable: Boolean(s?.tdsApplicable),
-        tdsAmount: toNumber(entry.tdsDeduction),
-      },
-      attendance: {
-        calendarDays: entry.calendarDays,
-        presentDays: entry.presentDays,
-        weeklyOffDays: entry.weeklyOffDays,
-        holidayDays: entry.holidayDays,
-        paidLeaveDays: entry.paidLeaveDays,
-        unpaidLeaveDays: entry.unpaidLeaveDays,
-        pendingLeaveDays: entry.pendingLeaveDays,
-        unapprovedAbsenceDays: entry.unapprovedAbsenceDays,
-        reviewedUnapprovedDeductDays: confirmedDeductDays,
-        totalDutyMinutes: entry.totalDutyMinutes,
-      },
-      adjustments: entry.adjustments.map((a: any) => ({
+    const calc = this.recalculateEntryFromAdjustments(
+      entry,
+      entry.adjustments.map((a: any) => ({
         type: a.type,
         category: a.category,
         title: a.title,
         amount: toNumber(a.amount),
         reason: a.reason,
       })),
-      lwpDeductionBasis: lwpBasis,
-    });
+      lwpBasis,
+      confirmedDeductDays
+    );
 
     await activeDb.$transaction(async (tx: any) => {
       await tx.payrollEntry.update({
@@ -1007,6 +1103,10 @@ export class PayrollService {
           attendanceReviewNotes: input.attendanceReviewNotes?.trim() || null,
           perDayRate: calc.deductions.perDayRate,
           lwpDeduction: calc.deductions.lwpDeduction,
+          pfDeduction: calc.deductions.pfDeduction,
+          esiDeduction: calc.deductions.esiDeduction,
+          ptDeduction: calc.deductions.ptDeduction,
+          tdsDeduction: calc.deductions.tdsDeduction,
           grossSalary: calc.grossSalary,
           totalDeductions: calc.deductions.totalDeductions,
           netPay: calc.netPay,
@@ -1038,15 +1138,17 @@ export class PayrollService {
       amount: number;
       reason: string;
       allowPostApproval?: boolean;
+      idempotencyKey?: string | null;
     },
     actor: { userId: string; email?: string | null }
   ) {
-    const amount = roundINR(toNumber(input.amount));
-    if (amount <= 0) {
-      throw new Error("Adjustment amount must be greater than zero.");
+    const rawAmount = toNumber(input.amount);
+    const amount = roundINR(rawAmount);
+    if (!Number.isFinite(rawAmount) || amount < 0) {
+      throw new Error("Adjustment amount cannot be negative.");
     }
-    if (!input.title.trim() || !input.reason.trim()) {
-      throw new Error("Adjustment title and audit reason are required.");
+    if (!input.title.trim()) {
+      throw new Error("Adjustment title or description is required.");
     }
 
     const entry = await activeDb.payrollEntry.findUnique({
@@ -1067,10 +1169,27 @@ export class PayrollService {
         "This payroll entry is locked after approval. Use the controlled post-approval correction workflow instead."
       );
     }
+    if (isApproved && amount <= 0) {
+      throw new Error("Post-approval correction amount must be greater than zero.");
+    }
+    if (isApproved && !input.reason.trim()) {
+      throw new Error("Audit reason is required for post-approval corrections.");
+    }
     if (isApproved && toNumber(entry.paidAmount) > 0) {
       throw new Error("Cannot apply post-approval corrections after salary payments have already been recorded.");
     }
 
+    const cleanKey = input.idempotencyKey?.trim() || null;
+    if (cleanKey) {
+      const existingDup = (entry.adjustments || []).find(
+        (a: any) => a.idempotencyKey && a.idempotencyKey === cleanKey
+      );
+      if (existingDup) {
+        return { success: true, deduplicated: true, adjustmentId: existingDup.id };
+      }
+    }
+
+    const cleanReason = input.reason.trim() || "Monthly preparation entry";
     const policy = await this.getOrCreatePolicy();
     const lwpBasis = (policy.lwpDeductionBasis || "CALENDAR_DAYS") as LwpDeductionBasis;
     const allAdjustments = [
@@ -1086,62 +1205,39 @@ export class PayrollService {
         category: input.category,
         title: input.title.trim(),
         amount,
-        reason: input.reason.trim(),
+        reason: cleanReason,
       },
     ];
 
-    const s = entry.employee.salaryStructure;
-    const calc = calculateMonthlyPayroll({
-      components: {
-        basicSalary: toNumber(entry.basicSalary),
-        hra: toNumber(entry.hra),
-        conveyanceAllowance: toNumber(entry.conveyanceAllowance),
-        medicalAllowance: toNumber(entry.medicalAllowance),
-        specialAllowance: toNumber(entry.specialAllowance),
-        otherAllowance: toNumber(entry.otherAllowance),
-      },
-      statutory: {
-        pfApplicable: Boolean(s?.pfApplicable),
-        pfEmployeeAmount: toNumber(entry.pfDeduction),
-        pfEmployerAmount: toNumber(s?.pfEmployerAmount),
-        esiApplicable: Boolean(s?.esiApplicable),
-        esiEmployeeAmount: toNumber(entry.esiDeduction),
-        esiEmployerAmount: toNumber(s?.esiEmployerAmount),
-        ptApplicable: Boolean(s?.ptApplicable),
-        ptAmount: toNumber(entry.ptDeduction),
-        tdsApplicable: Boolean(s?.tdsApplicable),
-        tdsAmount: toNumber(entry.tdsDeduction),
-      },
-      attendance: {
-        calendarDays: entry.calendarDays,
-        presentDays: entry.presentDays,
-        weeklyOffDays: entry.weeklyOffDays,
-        holidayDays: entry.holidayDays,
-        paidLeaveDays: entry.paidLeaveDays,
-        unpaidLeaveDays: entry.unpaidLeaveDays,
-        pendingLeaveDays: entry.pendingLeaveDays,
-        unapprovedAbsenceDays: entry.unapprovedAbsenceDays,
-        reviewedUnapprovedDeductDays: entry.reviewedUnapprovedDeductDays,
-        totalDutyMinutes: entry.totalDutyMinutes,
-      },
-      adjustments: allAdjustments,
-      lwpDeductionBasis: lwpBasis,
-    });
+    const calc = this.recalculateEntryFromAdjustments(entry, allAdjustments, lwpBasis);
 
+    let createdAdjId: string | undefined;
     await activeDb.$transaction(async (tx: any) => {
-      await tx.payrollAdjustment.create({
+      if (cleanKey && typeof tx.payrollAdjustment?.findFirst === "function") {
+        const txDup = await tx.payrollAdjustment.findFirst({
+          where: { payrollEntryId: entry.id, idempotencyKey: cleanKey },
+        });
+        if (txDup) {
+          createdAdjId = txDup.id;
+          return;
+        }
+      }
+
+      const created = await tx.payrollAdjustment.create({
         data: {
           payrollEntryId: entry.id,
           type: input.type,
           category: input.category,
           title: input.title.trim(),
           amount,
-          reason: input.reason.trim(),
+          reason: cleanReason,
           isPostApproval: isApproved,
+          idempotencyKey: cleanKey,
           createdById: actor.userId,
           createdByEmail: actor.email || null,
         },
       });
+      createdAdjId = created?.id;
 
       const updatedEntry = await tx.payrollEntry.update({
         where: { id: entry.id },
@@ -1216,8 +1312,118 @@ export class PayrollService {
         actorUserId: actor.userId,
         actorEmail: actor.email,
         action: isApproved ? "POST_APPROVAL_CORRECTION_ADDED" : "PAYROLL_ADJUSTMENT_ADDED",
-        summary: `Added ${input.type} "${input.title.trim()}" for ${entry.employee.employeeId}: ${input.reason.trim()}`,
-        metadata: { type: input.type, category: input.category, isPostApproval: isApproved },
+        summary: `Added ${input.type} "${input.title.trim()}" for ${entry.employee.employeeId}: ${cleanReason}`,
+        metadata: { type: input.type, category: input.category, isPostApproval: isApproved, amount },
+      });
+    });
+
+    return { success: true, adjustmentId: createdAdjId };
+  }
+
+  static async updateAdjustment(
+    input: {
+      adjustmentId: string;
+      category?: AdjustmentCategory | string;
+      title: string;
+      amount: number;
+      reason?: string;
+    },
+    actor: { userId: string; email?: string | null }
+  ) {
+    const rawAmount = toNumber(input.amount);
+    const amount = roundINR(rawAmount);
+    if (!Number.isFinite(rawAmount) || amount < 0) {
+      throw new Error("Adjustment amount cannot be negative.");
+    }
+    if (!input.title.trim()) {
+      throw new Error("Adjustment title or description is required.");
+    }
+
+    const adj = await activeDb.payrollAdjustment.findUnique({
+      where: { id: input.adjustmentId },
+      include: {
+        payrollEntry: {
+          include: {
+            payrollPeriod: true,
+            employee: { include: { salaryStructure: true } },
+            adjustments: true,
+          },
+        },
+      },
+    });
+    if (!adj) throw new Error("Adjustment not found.");
+    const entry = adj.payrollEntry;
+    if (entry.isVoided) throw new Error("Voided payroll entries cannot be edited.");
+    if (entry.isLocked) {
+      throw new Error("Approved payroll entries are locked and pre-approval adjustments cannot be edited.");
+    }
+
+    const nextCategory = input.category || adj.category;
+    const nextTitle = input.title.trim();
+    const nextReason = input.reason !== undefined ? input.reason.trim() || "Monthly preparation entry" : adj.reason;
+
+    const updatedAdjustments = entry.adjustments.map((a: any) =>
+      a.id === adj.id
+        ? {
+            type: a.type,
+            category: nextCategory,
+            title: nextTitle,
+            amount,
+            reason: nextReason,
+          }
+        : {
+            type: a.type,
+            category: a.category,
+            title: a.title,
+            amount: toNumber(a.amount),
+            reason: a.reason,
+          }
+    );
+
+    const policy = await this.getOrCreatePolicy();
+    const lwpBasis = (policy.lwpDeductionBasis || "CALENDAR_DAYS") as LwpDeductionBasis;
+    const calc = this.recalculateEntryFromAdjustments(entry, updatedAdjustments, lwpBasis);
+
+    await activeDb.$transaction(async (tx: any) => {
+      await tx.payrollAdjustment.update({
+        where: { id: adj.id },
+        data: {
+          category: nextCategory,
+          title: nextTitle,
+          amount,
+          reason: nextReason,
+        },
+      });
+      await tx.payrollEntry.update({
+        where: { id: entry.id },
+        data: {
+          overtimeAmount: calc.variableEarnings.overtimeAmount,
+          extraDutyAmount: calc.variableEarnings.extraDutyAmount,
+          bonusAmount: calc.variableEarnings.bonusAmount,
+          incentiveAmount: calc.variableEarnings.incentiveAmount,
+          arrearsAmount: calc.variableEarnings.arrearsAmount,
+          reimbursementAmount: calc.variableEarnings.reimbursementAmount,
+          otherEarningsAmount: calc.variableEarnings.otherEarningsAmount,
+          advanceDeduction: calc.deductions.advanceDeduction,
+          loanDeduction: calc.deductions.loanDeduction,
+          penaltyDeduction: calc.deductions.penaltyDeduction,
+          otherDeduction: calc.deductions.otherDeduction,
+          grossSalary: calc.grossSalary,
+          totalDeductions: calc.deductions.totalDeductions,
+          netPay: calc.netPay,
+          balanceAmount: Math.max(0, roundINR(calc.netPay - toNumber(entry.paidAmount))),
+        },
+      });
+      await recomputePeriodTotals(tx, entry.payrollPeriodId);
+      await writePayrollAudit(tx, {
+        payrollPeriodId: entry.payrollPeriodId,
+        payrollEntryId: entry.id,
+        employeeId: entry.employeeId,
+        actorUserId: actor.userId,
+        actorEmail: actor.email,
+        action: "PAYROLL_ADJUSTMENT_UPDATED",
+        summary: `Updated ${adj.type} "${nextTitle}" (${amount}) for ${entry.employee.employeeId}.`,
+        metadata: { adjustmentId: adj.id, category: nextCategory, amount },
       });
     });
 
@@ -1247,50 +1453,18 @@ export class PayrollService {
     const remaining = entry.adjustments.filter((a: any) => a.id !== adjustmentId);
     const policy = await this.getOrCreatePolicy();
     const lwpBasis = (policy.lwpDeductionBasis || "CALENDAR_DAYS") as LwpDeductionBasis;
-    const s = entry.employee.salaryStructure;
 
-    const calc = calculateMonthlyPayroll({
-      components: {
-        basicSalary: toNumber(entry.basicSalary),
-        hra: toNumber(entry.hra),
-        conveyanceAllowance: toNumber(entry.conveyanceAllowance),
-        medicalAllowance: toNumber(entry.medicalAllowance),
-        specialAllowance: toNumber(entry.specialAllowance),
-        otherAllowance: toNumber(entry.otherAllowance),
-      },
-      statutory: {
-        pfApplicable: Boolean(s?.pfApplicable),
-        pfEmployeeAmount: toNumber(entry.pfDeduction),
-        pfEmployerAmount: toNumber(s?.pfEmployerAmount),
-        esiApplicable: Boolean(s?.esiApplicable),
-        esiEmployeeAmount: toNumber(entry.esiDeduction),
-        esiEmployerAmount: toNumber(s?.esiEmployerAmount),
-        ptApplicable: Boolean(s?.ptApplicable),
-        ptAmount: toNumber(entry.ptDeduction),
-        tdsApplicable: Boolean(s?.tdsApplicable),
-        tdsAmount: toNumber(entry.tdsDeduction),
-      },
-      attendance: {
-        calendarDays: entry.calendarDays,
-        presentDays: entry.presentDays,
-        weeklyOffDays: entry.weeklyOffDays,
-        holidayDays: entry.holidayDays,
-        paidLeaveDays: entry.paidLeaveDays,
-        unpaidLeaveDays: entry.unpaidLeaveDays,
-        pendingLeaveDays: entry.pendingLeaveDays,
-        unapprovedAbsenceDays: entry.unapprovedAbsenceDays,
-        reviewedUnapprovedDeductDays: entry.reviewedUnapprovedDeductDays,
-        totalDutyMinutes: entry.totalDutyMinutes,
-      },
-      adjustments: remaining.map((a: any) => ({
+    const calc = this.recalculateEntryFromAdjustments(
+      entry,
+      remaining.map((a: any) => ({
         type: a.type,
         category: a.category,
         title: a.title,
         amount: toNumber(a.amount),
         reason: a.reason,
       })),
-      lwpDeductionBasis: lwpBasis,
-    });
+      lwpBasis
+    );
 
     await activeDb.$transaction(async (tx: any) => {
       await tx.payrollAdjustment.delete({ where: { id: adjustmentId } });
@@ -1648,6 +1822,8 @@ export class PayrollService {
         basicSalary: toNumber(s.basicSalary),
         hra: toNumber(s.hra),
         conveyanceAllowance: toNumber(s.conveyanceAllowance),
+        mobileAllowance: toNumber(s.mobileAllowance),
+        raincoatAllowance: toNumber(s.raincoatAllowance),
         medicalAllowance: toNumber(s.medicalAllowance),
         specialAllowance: toNumber(s.specialAllowance),
         otherAllowance: toNumber(s.otherAllowance),
@@ -1696,6 +1872,8 @@ export class PayrollService {
           basicSalary: toNumber(s.basicSalary),
           hra: toNumber(s.hra),
           conveyanceAllowance: toNumber(s.conveyanceAllowance),
+          mobileAllowance: toNumber(s.mobileAllowance),
+          raincoatAllowance: toNumber(s.raincoatAllowance),
           medicalAllowance: toNumber(s.medicalAllowance),
           specialAllowance: toNumber(s.specialAllowance),
           otherAllowance: toNumber(s.otherAllowance),

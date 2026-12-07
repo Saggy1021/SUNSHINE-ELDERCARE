@@ -97,6 +97,27 @@ export function toISTDateKey(date: Date): string {
 }
 
 /**
+ * Returns the current calendar year and month (1..12) in Asia/Kolkata timezone.
+ */
+export function getCurrentISTMonthYear(now: Date = new Date()): {
+  year: number;
+  month: number;
+  monthKey: string;
+  periodLabel: string;
+} {
+  const istKey = toISTDateKey(now);
+  const [yStr, mStr] = istKey.split("-");
+  const year = Number(yStr);
+  const month = Number(mStr);
+  return {
+    year,
+    month,
+    monthKey: `${yStr}-${mStr}`,
+    periodLabel: `${MONTH_NAMES[month - 1]} ${year}`,
+  };
+}
+
+/**
  * Returns the IST day-of-week (0 = Sunday .. 6 = Saturday) for a YYYY-MM-DD key.
  */
 export function getWeekdayIST(dateKey: string): number {

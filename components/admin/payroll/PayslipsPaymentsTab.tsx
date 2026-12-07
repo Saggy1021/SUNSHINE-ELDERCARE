@@ -56,8 +56,9 @@ export function PayslipsPaymentsTab({
     details?: string[];
   } | null>(null);
 
-  // Email delivery logs modal
+  // Email delivery logs modal & Payroll History modal
   const [showLogs, setShowLogs] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
 
   // Record Manual Payment modal
   const [paymentTarget, setPaymentTarget] = useState<any | null>(null);
@@ -70,8 +71,27 @@ export function PayslipsPaymentsTab({
 
   if (!selectedPeriod) {
     return (
-      <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-slate-500">
-        Prepare and approve a monthly payroll period under <strong>Prepare &amp; Approve</strong> first.
+      <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-slate-500 space-y-4">
+        <p>
+          Prepare and approve a monthly payroll period under <strong>Prepare &amp; Approve</strong> first
+          {periods.length > 0 ? ", or select an existing payroll period below:" : "."}
+        </p>
+        {periods.length > 0 && (
+          <div className="inline-flex items-center gap-2">
+            <select
+              value=""
+              onChange={(e) => e.target.value && onSelectPeriod(e.target.value)}
+              className="border border-slate-300 rounded-lg px-3 py-2 text-sm text-[#091329]"
+            >
+              <option value="">-- Select Payroll Period --</option>
+              {periods.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.periodLabel} ({getPeriodStatusBadge(p.status).label})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
     );
   }
@@ -327,10 +347,17 @@ export function PayslipsPaymentsTab({
             </button>
             <button
               type="button"
+              onClick={() => setShowHistory(true)}
+              className="inline-flex items-center gap-1 px-3 py-2 border border-slate-300 rounded-lg text-xs font-medium hover:bg-slate-50"
+            >
+              <History className="h-3.5 w-3.5" /> Payroll History
+            </button>
+            <button
+              type="button"
               onClick={() => setShowLogs(true)}
               className="inline-flex items-center gap-1 px-3 py-2 border border-slate-300 rounded-lg text-xs font-medium hover:bg-slate-50"
             >
-              <History className="h-3.5 w-3.5" /> Email Logs
+              <Mail className="h-3.5 w-3.5" /> Email Logs
             </button>
           </div>
         </div>
@@ -711,6 +738,85 @@ export function PayslipsPaymentsTab({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Payroll History Modal */}
+      {showHistory && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl max-w-3xl w-full p-6 space-y-4 shadow-xl border border-slate-200 max-h-[85vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold text-[#091329]">Payroll History Across Periods</h3>
+                <p className="text-xs text-slate-500">
+                  Each period retains its own payroll calculations, approved snapshots, and payment records.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowHistory(false)}
+                className="p-1 hover:bg-slate-100 rounded"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="overflow-x-auto border border-slate-200 rounded-lg">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-50 text-slate-600 uppercase">
+                  <tr>
+                    <th className="px-3 py-2">Payroll Period</th>
+                    <th className="px-3 py-2">Status</th>
+                    <th className="px-3 py-2 text-right">Employees</th>
+                    <th className="px-3 py-2 text-right">Total Earnings</th>
+                    <th className="px-3 py-2 text-right">Deductions</th>
+                    <th className="px-3 py-2 text-right">Net Payable</th>
+                    <th className="px-3 py-2 text-right">Paid</th>
+                    <th className="px-3 py-2 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {periods.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="px-3 py-6 text-center text-slate-400">
+                        No payroll periods created yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    periods.map((p: any) => {
+                      const badge = getPeriodStatusBadge(p.status);
+                      return (
+                        <tr key={p.id} className="hover:bg-slate-50">
+                          <td className="px-3 py-2 font-semibold text-[#091329]">{p.periodLabel}</td>
+                          <td className="px-3 py-2">
+                            <span className={`inline-flex px-2 py-0.5 rounded-full border ${badge.className}`}>
+                              {badge.label}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2 text-right">{p._count?.entries ?? p.totalEmployees ?? 0}</td>
+                          <td className="px-3 py-2 text-right">{formatINR(p.totalGrossPay)}</td>
+                          <td className="px-3 py-2 text-right text-rose-700">{formatINR(p.totalDeductions)}</td>
+                          <td className="px-3 py-2 text-right font-semibold text-[#091329]">{formatINR(p.totalNetPay)}</td>
+                          <td className="px-3 py-2 text-right text-emerald-700">{formatINR(p.totalPaidAmount)}</td>
+                          <td className="px-3 py-2 text-right">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowHistory(false);
+                                void onSelectPeriod(p.id);
+                              }}
+                              className="px-2 py-1 border border-slate-300 rounded hover:bg-slate-100 font-medium"
+                            >
+                              Open
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}

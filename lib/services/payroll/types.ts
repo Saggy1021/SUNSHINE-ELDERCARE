@@ -33,6 +33,8 @@ export interface FixedSalaryComponentsInput {
   basicSalary: number;
   hra: number;
   conveyanceAllowance: number;
+  mobileAllowance?: number;
+  raincoatAllowance?: number;
   medicalAllowance: number;
   specialAllowance: number;
   otherAllowance: number;
@@ -73,6 +75,7 @@ export interface PayrollAdjustmentItem {
   amount: number;
   reason: string;
   isPostApproval?: boolean;
+  idempotencyKey?: string | null;
 }
 
 export interface MonthlyCalculationInput {
@@ -96,6 +99,7 @@ export interface MonthlyCalculationResult {
     totalVariableEarnings: number;
   };
   grossSalary: number;
+  taxableGrossEarnings: number;
   deductions: {
     lwpDaysApplied: number;
     lwpDivisor: number;
@@ -116,6 +120,7 @@ export interface MonthlyCalculationResult {
   totalPayableDays: number;
   hasAttendanceDiscrepancy: boolean;
   discrepancyReasons: string[];
+  missingStatutoryConfig: string[];
 }
 
 export interface PayslipSnapshot {

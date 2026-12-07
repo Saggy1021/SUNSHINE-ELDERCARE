@@ -4,6 +4,7 @@ import { AuthorizationService } from "@/lib/services/authorization";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { PayrollService } from "@/lib/services/payroll/payroll-service";
 import { DesignationSalaryService } from "@/lib/services/payroll/designation-service";
+import { getCurrentISTMonthYear } from "@/lib/services/payroll/attendance-integration";
 import { PayrollClient } from "@/components/admin/payroll/PayrollClient";
 
 export const dynamic = "force-dynamic";
@@ -53,8 +54,10 @@ export default async function AdminPayrollPage() {
     PayrollService.getRecentEmailLogs(40),
   ]);
 
-  const selectedPeriod = periods[0]?.id
-    ? await PayrollService.getPayrollPeriodDetails(periods[0].id, {
+  const currentIST = getCurrentISTMonthYear();
+  const defaultPeriod = periods.find((p: any) => p.monthKey === currentIST.monthKey) || null;
+  const selectedPeriod = defaultPeriod?.id
+    ? await PayrollService.getPayrollPeriodDetails(defaultPeriod.id, {
         policy,
         holidays,
         activeEmployees: employees,
@@ -83,6 +86,7 @@ export default async function AdminPayrollPage() {
           periods,
           reports,
           selectedPeriod,
+          currentIST,
         }}
         permissions={{
           isOwner,

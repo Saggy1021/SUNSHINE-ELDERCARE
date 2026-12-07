@@ -39,6 +39,8 @@ export function computeFixedMonthlyGross(components: FixedSalaryComponentsInput)
     Math.max(0, toNumber(components.basicSalary)) +
       Math.max(0, toNumber(components.hra)) +
       Math.max(0, toNumber(components.conveyanceAllowance)) +
+      Math.max(0, toNumber(components.mobileAllowance)) +
+      Math.max(0, toNumber(components.raincoatAllowance)) +
       Math.max(0, toNumber(components.medicalAllowance)) +
       Math.max(0, toNumber(components.specialAllowance)) +
       Math.max(0, toNumber(components.otherAllowance))
@@ -147,6 +149,8 @@ export function calculateMonthlyPayroll(input: MonthlyCalculationInput): Monthly
   );
 
   const grossSalary = roundINR(fixedMonthlyGross + totalVariableEarnings);
+  // Reimbursements remain separately identifiable and are excluded from taxable earnings.
+  const taxableGrossEarnings = roundINR(Math.max(0, grossSalary - reimbursementAmount));
 
   const calendarDays = Math.max(28, Math.min(31, input.attendance.calendarDays || 30));
   const unpaidLeaveDays = Math.max(0, input.attendance.unpaidLeaveDays);
@@ -174,7 +178,8 @@ export function calculateMonthlyPayroll(input: MonthlyCalculationInput): Monthly
       ? fixedMonthlyGross
       : roundINR(Math.min(fixedMonthlyGross, (fixedMonthlyGross / lwpDivisor) * lwpDaysApplied));
 
-  // Statutory deductions ONLY apply if explicitly opted in on EmployeeSalaryStructure
+  // Statutory deductions ONLY apply if explicitly opted in on EmployeeSalaryStructure.
+  // Never invent rates, percentages, or fixed amounts when configured amount is missing/zero.
   const pfDeduction = input.statutory.pfApplicable
     ? Math.max(0, roundINR(toNumber(input.statutory.pfEmployeeAmount)))
     : 0;
@@ -187,6 +192,28 @@ export function calculateMonthlyPayroll(input: MonthlyCalculationInput): Monthly
   const tdsDeduction = input.statutory.tdsApplicable
     ? Math.max(0, roundINR(toNumber(input.statutory.tdsAmount)))
     : 0;
+
+  const missingStatutoryConfig: string[] = [];
+  if (input.statutory.pfApplicable && pfDeduction <= 0) {
+    missingStatutoryConfig.push(
+      "PF Applicable is enabled, but monthly Employee PF amount is ₹0 (no statutory rate/amount configured)"
+    );
+  }
+  if (input.statutory.esiApplicable && esiDeduction <= 0) {
+    missingStatutoryConfig.push(
+      "ESI Applicable is enabled, but monthly Employee ESI amount is ₹0 (no statutory rate/amount configured)"
+    );
+  }
+  if (input.statutory.ptApplicable && ptDeduction <= 0) {
+    missingStatutoryConfig.push(
+      "Professional Tax (PT) is enabled, but monthly PT amount is ₹0 (no statutory slab/amount configured)"
+    );
+  }
+  if (input.statutory.tdsApplicable && tdsDeduction <= 0) {
+    missingStatutoryConfig.push(
+      "TDS Applicable is enabled, but monthly TDS amount is ₹0 (no statutory rate/amount configured)"
+    );
+  }
 
   const totalDeductions = roundINR(
     lwpDeduction +
@@ -230,6 +257,7 @@ export function calculateMonthlyPayroll(input: MonthlyCalculationInput): Monthly
       totalVariableEarnings,
     },
     grossSalary,
+    taxableGrossEarnings,
     deductions: {
       lwpDaysApplied,
       lwpDivisor,
@@ -250,6 +278,7 @@ export function calculateMonthlyPayroll(input: MonthlyCalculationInput): Monthly
     totalPayableDays,
     hasAttendanceDiscrepancy: discrepancyReasons.length > 0,
     discrepancyReasons,
+    missingStatutoryConfig,
   };
 }
 

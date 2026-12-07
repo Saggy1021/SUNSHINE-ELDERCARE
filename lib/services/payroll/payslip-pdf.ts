@@ -225,12 +225,13 @@ export async function generatePayslipPdfBuffer(snapshot: PayslipSnapshot): Promi
   const attSummaryBandH = 20;
   const leaveBalanceBandH = 32;
 
-  const earnings = snapshot.earnings || [];
-  const deductions = snapshot.deductions || [];
+  const earnings = (snapshot.earnings || []).filter((e) => e.label === "Basic Salary" || e.label === "Basic Pay and DA" || roundINR(e.amount) > 0);
+  const deductions = (snapshot.deductions || []).filter((d) => roundINR(d.amount) > 0);
   const earnDedHeaderH = 19;
-  const rowStep = 14;
   const minBodyRows = 6;
   const maxRows = Math.max(earnings.length, deductions.length, minBodyRows);
+  const rowStep = maxRows > 24 ? 11.2 : maxRows > 19 ? 12.5 : 14;
+  const bodyFontSize = maxRows > 24 ? 7.2 : 8;
   const earnDedBodyH = maxRows * rowStep + 8;
   const earnDedTotalsH = 20;
 
@@ -472,17 +473,17 @@ export async function generatePayslipPdfBuffer(snapshot: PayslipSnapshot): Promi
 
   const bodyTopY = cursorY;
   for (let i = 0; i < maxRows; i++) {
-    const ry = bodyTopY - 12 - i * rowStep;
+    const ry = bodyTopY - 11.5 - i * rowStep;
     const earnItem = earnings[i];
     if (earnItem) {
       drawTextSafe(page, earnItem.label, {
         x: marginX + 6,
         y: ry,
-        size: 8,
+        size: bodyFontSize,
         font: regular,
         maxWidth: midX - marginX - 72,
       });
-      drawRightAlignedText(page, formatPlainAmount(earnItem.amount), midX - 6, ry, 8, regular);
+      drawRightAlignedText(page, formatPlainAmount(earnItem.amount), midX - 6, ry, bodyFontSize, regular);
     }
 
     const dedItem = deductions[i];
@@ -490,11 +491,11 @@ export async function generatePayslipPdfBuffer(snapshot: PayslipSnapshot): Promi
       drawTextSafe(page, dedItem.label, {
         x: midX + 6,
         y: ry,
-        size: 8,
+        size: bodyFontSize,
         font: regular,
         maxWidth: rightX - midX - 72,
       });
-      drawRightAlignedText(page, formatPlainAmount(dedItem.amount), rightX - 6, ry, 8, regular);
+      drawRightAlignedText(page, formatPlainAmount(dedItem.amount), rightX - 6, ry, bodyFontSize, regular);
     }
   }
 

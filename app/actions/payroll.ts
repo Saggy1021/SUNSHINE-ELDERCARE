@@ -14,6 +14,7 @@ import {
   AdjustmentType,
   LwpDeductionBasis,
 } from "@/lib/services/payroll/types";
+import { getCurrentISTMonthYear } from "@/lib/services/payroll/attendance-integration";
 import { db } from "@/lib/db";
 import { parseCalendarDateToUTC } from "@/lib/utils/calendar-date";
 
@@ -34,7 +35,7 @@ function wrapActionError(error: any, fallback: string) {
   };
 }
 
-export async function getPayrollBootstrapAction(selectedPeriodId?: string) {
+export async function getPayrollBootstrapAction(selectedPeriodId?: string | null) {
   try {
     await requirePayrollPermission(PERMISSIONS.PAYROLL_VIEW);
     const [policy, holidays, designationSalaries, employees, periods, recentEmailLogs] =
@@ -47,10 +48,13 @@ export async function getPayrollBootstrapAction(selectedPeriodId?: string) {
         PayrollService.getRecentEmailLogs(40),
       ]);
 
+    const currentIST = getCurrentISTMonthYear();
     const targetPeriodId =
-      selectedPeriodId && periods.some((p: any) => p.id === selectedPeriodId)
+      selectedPeriodId === null
+        ? undefined
+        : selectedPeriodId && periods.some((p: any) => p.id === selectedPeriodId)
         ? selectedPeriodId
-        : periods[0]?.id;
+        : periods.find((p: any) => p.monthKey === currentIST.monthKey)?.id;
 
     const selectedPeriod = targetPeriodId
       ? await PayrollService.getPayrollPeriodDetails(targetPeriodId, {
@@ -70,6 +74,7 @@ export async function getPayrollBootstrapAction(selectedPeriodId?: string) {
         periods,
         reports: { recentEmailLogs },
         selectedPeriod,
+        currentIST,
       },
     };
   } catch (error: any) {
@@ -209,6 +214,8 @@ export async function saveEmployeeSalaryStructureAction(input: {
   basicSalary: number;
   hra?: number;
   conveyanceAllowance?: number;
+  mobileAllowance?: number;
+  raincoatAllowance?: number;
   medicalAllowance?: number;
   specialAllowance?: number;
   otherAllowance?: number;
@@ -298,16 +305,37 @@ export async function addPayrollAdjustmentAction(input: {
   amount: number;
   reason: string;
   allowPostApproval?: boolean;
+  idempotencyKey?: string | null;
 }) {
   try {
     const perm = input.allowPostApproval
       ? PERMISSIONS.PAYROLL_APPROVE
       : PERMISSIONS.PAYROLL_PREPARE;
     const actor = await requirePayrollPermission(perm);
-    await PayrollService.addAdjustment(input, actor);
-    return { success: true as const };
+    const res = await PayrollService.addAdjustment(input, actor);
+    return {
+      success: true as const,
+      deduplicated: Boolean((res as any).deduplicated),
+      adjustmentId: res.adjustmentId,
+    };
   } catch (error: any) {
     return wrapActionError(error, "Failed to add payroll adjustment.");
+  }
+}
+
+export async function updatePayrollAdjustmentAction(input: {
+  adjustmentId: string;
+  category?: AdjustmentCategory | string;
+  title: string;
+  amount: number;
+  reason?: string;
+}) {
+  try {
+    const actor = await requirePayrollPermission(PERMISSIONS.PAYROLL_PREPARE);
+    await PayrollService.updateAdjustment(input, actor);
+    return { success: true as const };
+  } catch (error: any) {
+    return wrapActionError(error, "Failed to update payroll adjustment.");
   }
 }
 
