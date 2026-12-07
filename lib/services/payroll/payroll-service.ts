@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { db as prisma } from "@/lib/db";
 import { emailService as defaultEmailService } from "@/lib/services/email";
 import { logger } from "@/lib/logger";
@@ -48,10 +49,12 @@ const APPROVED_OR_LATER_STATUSES = new Set([
   "PAYMENT_COMPLETED",
 ]);
 
-function parseWeeklyOffDays(value: unknown, fallback: number[] = [0]): number[] {
+function parseWeeklyOffDays(value: unknown, fallback: number[] = [0], allowEmpty = false): number[] {
   if (Array.isArray(value)) {
-    const valid = value.map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6);
-    if (valid.length > 0) return valid;
+    const valid = Array.from(
+      new Set(value.map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))
+    ).sort((a, b) => a - b);
+    if (valid.length > 0 || allowEmpty) return valid;
   }
   return fallback;
 }
@@ -793,10 +796,10 @@ export class PayrollService {
     const employeeIds = activeEmployees.map((e: any) => e.id);
     const weeklyOffOverrides = new Map<string, number[]>();
     for (const emp of activeEmployees) {
-      if (emp.salaryStructure?.weeklyOffOverride) {
+      if (Array.isArray(emp.salaryStructure?.weeklyOffOverride)) {
         weeklyOffOverrides.set(
           emp.id,
-          parseWeeklyOffDays(emp.salaryStructure.weeklyOffOverride, companyWeeklyOffs)
+          parseWeeklyOffDays(emp.salaryStructure.weeklyOffOverride, companyWeeklyOffs, true)
         );
       }
     }
@@ -875,6 +878,11 @@ export class PayrollService {
           reason: a.reason,
         }));
 
+        const entryAttendanceReviewed =
+          att.unmarkedDays === 0 && att.pendingLeaveDays === 0
+            ? true
+            : prevEntry?.attendanceReviewed ?? false;
+
         const calc = calculateMonthlyPayroll({
           components: {
             basicSalary: toNumber(s.basicSalary),
@@ -898,7 +906,10 @@ export class PayrollService {
             tdsApplicable: Boolean(s.tdsApplicable),
             tdsAmount: toNumber(s.tdsAmount),
           },
-          attendance: att,
+          attendance: {
+            ...att,
+            attendanceReviewed: entryAttendanceReviewed,
+          },
           adjustments: existingAdjustments,
           lwpDeductionBasis: lwpBasis,
         });
@@ -920,10 +931,7 @@ export class PayrollService {
           reviewedUnapprovedDeductDays: att.reviewedUnapprovedDeductDays,
           totalPayableDays: calc.totalPayableDays,
           totalDutyMinutes: att.totalDutyMinutes,
-          attendanceReviewed:
-            att.unapprovedAbsenceDays === 0 && att.pendingLeaveDays === 0
-              ? true
-              : prevEntry?.attendanceReviewed ?? false,
+          attendanceReviewed: entryAttendanceReviewed,
           perDayRate: calc.deductions.perDayRate,
           basicSalary: toNumber(s.basicSalary),
           hra: toNumber(s.hra),
@@ -1000,9 +1008,22 @@ export class PayrollService {
       reason: string;
     }>,
     lwpBasis: LwpDeductionBasis,
-    confirmedDeductDaysOverride?: number
+    confirmedDeductDaysOverride?: number,
+    attendanceReviewedOverride?: boolean
   ) {
     const s = entry.employee?.salaryStructure;
+    const confirmedDeductDays =
+      confirmedDeductDaysOverride !== undefined
+        ? confirmedDeductDaysOverride
+        : entry.reviewedUnapprovedDeductDays;
+    const isReviewed =
+      attendanceReviewedOverride !== undefined
+        ? attendanceReviewedOverride
+        : Boolean(entry.attendanceReviewed);
+    const derivedUnmarkedDays = Math.max(
+      0,
+      Math.round(toNumber(entry.unapprovedAbsenceDays)) - Math.round(toNumber(confirmedDeductDays))
+    );
     return calculateMonthlyPayroll({
       components: {
         basicSalary: toNumber(entry.basicSalary),
@@ -1051,10 +1072,9 @@ export class PayrollService {
         unpaidLeaveDays: entry.unpaidLeaveDays,
         pendingLeaveDays: entry.pendingLeaveDays,
         unapprovedAbsenceDays: entry.unapprovedAbsenceDays,
-        reviewedUnapprovedDeductDays:
-          confirmedDeductDaysOverride !== undefined
-            ? confirmedDeductDaysOverride
-            : entry.reviewedUnapprovedDeductDays,
+        unmarkedDays: derivedUnmarkedDays,
+        reviewedUnapprovedDeductDays: confirmedDeductDays,
+        attendanceReviewed: isReviewed,
         totalDutyMinutes: entry.totalDutyMinutes,
       },
       adjustments,
@@ -1102,7 +1122,8 @@ export class PayrollService {
         reason: a.reason,
       })),
       lwpBasis,
-      confirmedDeductDays
+      confirmedDeductDays,
+      true
     );
 
     await activeDb.$transaction(async (tx: any) => {
@@ -1269,10 +1290,10 @@ export class PayrollService {
     const companyWeeklyOffs = parseWeeklyOffDays(policy.weeklyOffDays, [0]);
     const lwpBasis = (policy.lwpDeductionBasis || "CALENDAR_DAYS") as LwpDeductionBasis;
     const weeklyOffOverrides = new Map<string, number[]>();
-    if (entry.employee?.salaryStructure?.weeklyOffOverride) {
+    if (Array.isArray(entry.employee?.salaryStructure?.weeklyOffOverride)) {
       weeklyOffOverrides.set(
         entry.employeeId,
-        parseWeeklyOffDays(entry.employee.salaryStructure.weeklyOffOverride, companyWeeklyOffs)
+        parseWeeklyOffDays(entry.employee.salaryStructure.weeklyOffOverride, companyWeeklyOffs, true)
       );
     }
 
@@ -1296,6 +1317,8 @@ export class PayrollService {
       prismaClient: tx,
     });
     const att = attendanceMap.get(entry.employeeId)!;
+    const nextAttendanceReviewed =
+      att.unmarkedDays === 0 && att.pendingLeaveDays === 0 ? true : Boolean(entry.attendanceReviewed);
 
     const syncedCalc = calculateMonthlyPayroll({
       components: {
@@ -1328,7 +1351,10 @@ export class PayrollService {
           ? toNumber(entry.employee.salaryStructure.tdsAmount)
           : toNumber(entry.tdsDeduction),
       },
-      attendance: att,
+      attendance: {
+        ...att,
+        attendanceReviewed: nextAttendanceReviewed,
+      },
       adjustments: (entry.adjustments || []).map((a: any) => ({
         type: a.type,
         category: a.category,
@@ -1354,8 +1380,7 @@ export class PayrollService {
         reviewedUnapprovedDeductDays: att.reviewedUnapprovedDeductDays,
         totalPayableDays: syncedCalc.totalPayableDays,
         totalDutyMinutes: att.totalDutyMinutes,
-        attendanceReviewed:
-          att.unmarkedDays === 0 && att.pendingLeaveDays === 0 ? true : entry.attendanceReviewed,
+        attendanceReviewed: nextAttendanceReviewed,
         perDayRate: syncedCalc.deductions.perDayRate,
         lwpDeduction: syncedCalc.deductions.lwpDeduction,
         pfDeduction: syncedCalc.deductions.pfDeduction,
@@ -1385,13 +1410,19 @@ export class PayrollService {
 
     const policy = await this.getOrCreatePolicy();
     const companyWeeklyOffs = parseWeeklyOffDays(policy.weeklyOffDays, [0]);
+    const hasWeeklyOffOverride = Array.isArray(entry.employee?.salaryStructure?.weeklyOffOverride);
+    const employeeWeeklyOffDays = hasWeeklyOffOverride
+      ? parseWeeklyOffDays(entry.employee.salaryStructure.weeklyOffOverride, companyWeeklyOffs, true)
+      : companyWeeklyOffs;
     const weeklyOffOverrides = new Map<string, number[]>();
-    if (entry.employee?.salaryStructure?.weeklyOffOverride) {
-      weeklyOffOverrides.set(
-        entry.employeeId,
-        parseWeeklyOffDays(entry.employee.salaryStructure.weeklyOffOverride, companyWeeklyOffs)
-      );
+    if (hasWeeklyOffOverride) {
+      weeklyOffOverrides.set(entry.employeeId, employeeWeeklyOffDays);
     }
+
+    const holidaysInPeriod = await activeDb.payrollHoliday.findMany({
+      where: { year: entry.payrollPeriod.year, month: entry.payrollPeriod.month },
+      orderBy: { dateKey: "asc" },
+    });
 
     const reviewedMap = new Map<string, number>();
     reviewedMap.set(entry.employeeId, entry.reviewedUnapprovedDeductDays || 0);
@@ -1473,6 +1504,7 @@ export class PayrollService {
         unmarkedDays: att.unmarkedDays,
         unapprovedAbsenceDays: att.unapprovedAbsenceDays,
         reviewedUnapprovedDeductDays: toNumber(entry.reviewedUnapprovedDeductDays),
+        attendanceReviewed: Boolean(entry.attendanceReviewed),
         totalPayableDays: toNumber(entry.totalPayableDays),
         perDayRate: toNumber(entry.perDayRate),
         lwpDeduction: toNumber(entry.lwpDeduction),
@@ -1481,6 +1513,15 @@ export class PayrollService {
         netPay: toNumber(entry.netPay),
         attendanceReviewNotes: entry.attendanceReviewNotes || "",
       },
+      companyWeeklyOffDays: companyWeeklyOffs,
+      employeeWeeklyOffDays,
+      hasWeeklyOffOverride,
+      holidaysInPeriod: (holidaysInPeriod || []).map((h: any) => ({
+        id: h.id,
+        dateKey: h.dateKey,
+        name: h.name,
+        isPaid: Boolean(h.isPaid),
+      })),
       dailyBreakdown: att.dailyBreakdown,
       leaveRequests: att.leaveRequestsInPeriod,
       correctionLogs,
@@ -1531,13 +1572,19 @@ export class PayrollService {
 
     const policy = await this.getOrCreatePolicy();
     const companyWeeklyOffs = parseWeeklyOffDays(policy.weeklyOffDays, [0]);
+    const hasWeeklyOffOverride = Array.isArray(entry.employee?.salaryStructure?.weeklyOffOverride);
+    const employeeWeeklyOffDays = hasWeeklyOffOverride
+      ? parseWeeklyOffDays(entry.employee.salaryStructure.weeklyOffOverride, companyWeeklyOffs, true)
+      : companyWeeklyOffs;
     const weeklyOffOverrides = new Map<string, number[]>();
-    if (entry.employee?.salaryStructure?.weeklyOffOverride) {
-      weeklyOffOverrides.set(
-        entry.employeeId,
-        parseWeeklyOffDays(entry.employee.salaryStructure.weeklyOffOverride, companyWeeklyOffs)
-      );
+    if (hasWeeklyOffOverride) {
+      weeklyOffOverrides.set(entry.employeeId, employeeWeeklyOffDays);
     }
+
+    const holidaysInPeriod = await activeDb.payrollHoliday.findMany({
+      where: { year: entry.payrollPeriod.year, month: entry.payrollPeriod.month },
+      orderBy: { dateKey: "asc" },
+    });
 
     const beforeMap = await aggregateMonthlyAttendanceForEmployees({
       year: entry.payrollPeriod.year,
@@ -1991,6 +2038,320 @@ export class PayrollService {
           oldCategory: leave.leaveCategory,
           newStatus: input.status,
           newCategory: input.leaveCategory,
+          reason: cleanReason,
+        },
+      });
+    });
+
+    return { success: true };
+  }
+
+  /**
+   * Admin-managed Weekly Off schedule directly from Attendance & Leave Management.
+   * Logs previous -> new weekly offs in AttendanceCorrectionLog & PayrollAuditLog,
+   * and immediately recalculates the employee's payroll entry.
+   */
+  static async updateEmployeeWeeklyOffFromPayroll(
+    input: {
+      payrollEntryId: string;
+      useCompanyDefault: boolean;
+      weeklyOffDays?: number[];
+      reason: string;
+      todayISTOverride?: string;
+    },
+    actor: { userId: string; email?: string | null }
+  ) {
+    const cleanReason = (input.reason || "").trim();
+    if (cleanReason.length < 3) {
+      throw new Error("A reason (at least 3 characters) is required to update Weekly Off settings.");
+    }
+
+    const entry = await activeDb.payrollEntry.findUnique({
+      where: { id: input.payrollEntryId },
+      include: {
+        payrollPeriod: true,
+        employee: { include: { salaryStructure: true } },
+        adjustments: true,
+      },
+    });
+    if (!entry) throw new Error("Payroll entry not found.");
+    if (entry.isVoided) throw new Error("Voided payroll entries cannot be edited.");
+    if (entry.isLocked) {
+      throw new Error(
+        `Payroll for ${entry.payrollPeriod.periodLabel} is approved and locked. Void and regenerate the entry before editing Weekly Offs.`
+      );
+    }
+    const salaryStructure = entry.employee?.salaryStructure;
+    if (!salaryStructure) {
+      throw new Error("Employee salary structure must be configured before setting Weekly Off overrides.");
+    }
+
+    const policy = await this.getOrCreatePolicy();
+    const companyWeeklyOffs = parseWeeklyOffDays(policy.weeklyOffDays, [0]);
+    const weekdayLabels = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const fmtDays = (arr: number[]) =>
+      arr.length > 0 ? arr.map((d) => weekdayLabels[d] || String(d)).join(", ") : "None";
+
+    const hadOverride = Array.isArray(salaryStructure.weeklyOffOverride);
+    const prevEffective = hadOverride
+      ? parseWeeklyOffDays(salaryStructure.weeklyOffOverride, companyWeeklyOffs, true)
+      : companyWeeklyOffs;
+    const nextOverrideArray = input.useCompanyDefault
+      ? null
+      : parseWeeklyOffDays(input.weeklyOffDays || [], companyWeeklyOffs, true);
+    const nextEffective = input.useCompanyDefault ? companyWeeklyOffs : nextOverrideArray!;
+
+    const dbNullOrNull = activeDb === prisma ? Prisma.DbNull : null;
+    const employeeName = `${entry.employee.firstName} ${entry.employee.lastName}`.trim();
+    const prevLabel = `${fmtDays(prevEffective)}${hadOverride ? " (Custom)" : " (Company Default)"}`;
+    const nextLabel = `${fmtDays(nextEffective)}${input.useCompanyDefault ? " (Company Default)" : " (Custom)"}`;
+
+    await activeDb.$transaction(async (tx: any) => {
+      const updatedSalary = await tx.employeeSalaryStructure.update({
+        where: { id: salaryStructure.id },
+        data: {
+          weeklyOffOverride: input.useCompanyDefault ? dbNullOrNull : nextOverrideArray,
+          updatedById: actor.userId,
+        },
+      });
+
+      if (typeof tx.attendanceCorrectionLog?.create === "function") {
+        await tx.attendanceCorrectionLog.create({
+          data: {
+            employeeId: entry.employeeId,
+            dateKey: `${entry.payrollPeriod.monthKey} (Weekly Off)`,
+            adminUserId: actor.userId,
+            adminEmail: actor.email || "admin",
+            reason: cleanReason,
+            previousState: JSON.stringify({
+              dateKey: `${entry.payrollPeriod.monthKey} (Weekly Off)`,
+              employeeCode: entry.employee.employeeId,
+              employeeName,
+              status: prevLabel,
+              weeklyOffDays: prevEffective,
+              useCompanyDefault: !hadOverride,
+            }),
+            newState: JSON.stringify({
+              dateKey: `${entry.payrollPeriod.monthKey} (Weekly Off)`,
+              employeeCode: entry.employee.employeeId,
+              employeeName,
+              status: nextLabel,
+              weeklyOffDays: nextEffective,
+              useCompanyDefault: input.useCompanyDefault,
+              reason: cleanReason,
+            }),
+          },
+        });
+      }
+
+      const refreshedEntry = {
+        ...entry,
+        employee: {
+          ...entry.employee,
+          salaryStructure: {
+            ...salaryStructure,
+            ...updatedSalary,
+            weeklyOffOverride: input.useCompanyDefault ? null : nextOverrideArray,
+          },
+        },
+      };
+
+      await this.resyncPayrollEntryFromLiveAttendance(tx, refreshedEntry, policy, {
+        todayISTOverride: input.todayISTOverride,
+      });
+
+      await writePayrollAudit(tx, {
+        payrollPeriodId: entry.payrollPeriodId,
+        payrollEntryId: entry.id,
+        employeeId: entry.employeeId,
+        actorUserId: actor.userId,
+        actorEmail: actor.email,
+        action: "WEEKLY_OFF_CORRECTED",
+        summary: `Updated Weekly Off for ${entry.employee.employeeId} (${employeeName}): ${prevLabel} → ${nextLabel}. Reason: ${cleanReason}`,
+        metadata: {
+          previousWeeklyOffs: prevEffective,
+          newWeeklyOffs: nextEffective,
+          useCompanyDefault: input.useCompanyDefault,
+          reason: cleanReason,
+        },
+      });
+    });
+
+    return { success: true };
+  }
+
+  /**
+   * Admin-managed Holiday entry directly from Attendance & Leave Management.
+   * Requires a reason, writes full audit history, and immediately recalculates all unlocked
+   * entries in the active payroll period.
+   */
+  static async managePayrollHolidayFromPayroll(
+    input: {
+      payrollEntryId: string;
+      mode: "UPSERT" | "DELETE";
+      holidayId?: string;
+      dateKey: string;
+      name?: string;
+      isPaid?: boolean;
+      reason: string;
+      todayISTOverride?: string;
+    },
+    actor: { userId: string; email?: string | null }
+  ) {
+    const cleanReason = (input.reason || "").trim();
+    if (cleanReason.length < 3) {
+      throw new Error("A reason (at least 3 characters) is required to modify Holiday entries.");
+    }
+
+    const entry = await activeDb.payrollEntry.findUnique({
+      where: { id: input.payrollEntryId },
+      include: {
+        payrollPeriod: true,
+        employee: { include: { salaryStructure: true } },
+        adjustments: true,
+      },
+    });
+    if (!entry) throw new Error("Payroll entry not found.");
+    if (entry.isVoided) throw new Error("Voided payroll entries cannot be edited.");
+    if (entry.isLocked) {
+      throw new Error(
+        `Payroll for ${entry.payrollPeriod.periodLabel} is approved and locked. Void and regenerate the entry before editing Holidays.`
+      );
+    }
+
+    const cleanDateKey = (input.dateKey || "").trim();
+    const match = cleanDateKey.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) {
+      throw new Error("Holiday date must be in YYYY-MM-DD format.");
+    }
+    const holidayYear = Number(match[1]);
+    const holidayMonth = Number(match[2]);
+    if (
+      holidayYear !== entry.payrollPeriod.year ||
+      holidayMonth !== entry.payrollPeriod.month
+    ) {
+      throw new Error(
+        `Holiday date ${cleanDateKey} must belong to ${entry.payrollPeriod.periodLabel} (${entry.payrollPeriod.monthKey}).`
+      );
+    }
+
+    const policy = await this.getOrCreatePolicy();
+    const employeeName = `${entry.employee.firstName} ${entry.employee.lastName}`.trim();
+
+    await activeDb.$transaction(async (tx: any) => {
+      const monthHolidays = await tx.payrollHoliday.findMany({
+        where: { year: holidayYear, month: holidayMonth },
+      });
+      const existingHoliday =
+        monthHolidays.find(
+          (h: any) => (input.holidayId && h.id === input.holidayId) || h.dateKey === cleanDateKey
+        ) || null;
+
+      let prevStatus = "Working Day / Non-Holiday";
+      let nextStatus = "Working Day / Non-Holiday";
+      let summaryText = "";
+
+      if (input.mode === "DELETE") {
+        if (!existingHoliday) {
+          throw new Error(`Holiday on ${cleanDateKey} was not found.`);
+        }
+        prevStatus = `Holiday: ${existingHoliday.name}${existingHoliday.isPaid ? " (Paid)" : " (Unpaid)"}`;
+        nextStatus = "Removed Holiday (Regular Day)";
+        await tx.payrollHoliday.delete({ where: { id: existingHoliday.id } });
+        summaryText = `Removed holiday "${existingHoliday.name}" (${cleanDateKey}) in ${entry.payrollPeriod.periodLabel}. Reason: ${cleanReason}`;
+      } else {
+        const cleanName = (input.name || "").trim();
+        if (cleanName.length < 2) {
+          throw new Error("Holiday name must be at least 2 characters.");
+        }
+        const paidFlag = input.isPaid ?? true;
+        if (existingHoliday) {
+          prevStatus = `Holiday: ${existingHoliday.name}${existingHoliday.isPaid ? " (Paid)" : " (Unpaid)"}`;
+        }
+        nextStatus = `Holiday: ${cleanName}${paidFlag ? " (Paid)" : " (Unpaid)"}`;
+        await tx.payrollHoliday.upsert({
+          where: { dateKey: cleanDateKey },
+          update: {
+            name: cleanName,
+            isPaid: paidFlag,
+            notes: cleanReason,
+          },
+          create: {
+            dateKey: cleanDateKey,
+            name: cleanName,
+            year: holidayYear,
+            month: holidayMonth,
+            isPaid: paidFlag,
+            notes: cleanReason,
+            createdBy: actor.userId,
+          },
+        });
+        summaryText = `${existingHoliday ? "Updated" : "Added"} holiday "${cleanName}" on ${cleanDateKey} in ${entry.payrollPeriod.periodLabel}. Reason: ${cleanReason}`;
+      }
+
+      if (typeof tx.attendanceCorrectionLog?.create === "function") {
+        await tx.attendanceCorrectionLog.create({
+          data: {
+            employeeId: entry.employeeId,
+            dateKey: cleanDateKey,
+            adminUserId: actor.userId,
+            adminEmail: actor.email || "admin",
+            reason: cleanReason,
+            previousState: JSON.stringify({
+              dateKey: cleanDateKey,
+              employeeCode: entry.employee.employeeId,
+              employeeName,
+              status: prevStatus,
+              holidayName: existingHoliday?.name || null,
+            }),
+            newState: JSON.stringify({
+              dateKey: cleanDateKey,
+              employeeCode: entry.employee.employeeId,
+              employeeName,
+              status: nextStatus,
+              holidayName: input.mode === "DELETE" ? null : (input.name || "").trim(),
+              reason: cleanReason,
+            }),
+          },
+        });
+      }
+
+      // Recalculate all active unlocked entries in this payroll period so holiday counts stay synchronized.
+      const periodEntries = await tx.payrollEntry.findMany({
+        where: { payrollPeriodId: entry.payrollPeriodId, isVoided: false },
+      });
+      for (const pe of periodEntries) {
+        if (pe.isLocked || pe.isVoided) continue;
+        const fullPe =
+          pe.id === entry.id
+            ? entry
+            : await tx.payrollEntry.findUnique({
+                where: { id: pe.id },
+                include: {
+                  payrollPeriod: true,
+                  employee: { include: { salaryStructure: true } },
+                  adjustments: true,
+                },
+              });
+        if (!fullPe) continue;
+        await this.resyncPayrollEntryFromLiveAttendance(tx, fullPe, policy, {
+          todayISTOverride: input.todayISTOverride,
+        });
+      }
+
+      await writePayrollAudit(tx, {
+        payrollPeriodId: entry.payrollPeriodId,
+        payrollEntryId: entry.id,
+        employeeId: entry.employeeId,
+        actorUserId: actor.userId,
+        actorEmail: actor.email,
+        action: "HOLIDAY_MANAGED_FROM_PAYROLL",
+        summary: summaryText,
+        metadata: {
+          mode: input.mode,
+          dateKey: cleanDateKey,
+          previousStatus: prevStatus,
+          newStatus: nextStatus,
           reason: cleanReason,
         },
       });
@@ -2667,10 +3028,10 @@ export class PayrollService {
     const companyWeeklyOffs = parseWeeklyOffDays(policy.weeklyOffDays, [0]);
     const lwpBasis = (policy.lwpDeductionBasis || "CALENDAR_DAYS") as LwpDeductionBasis;
     const weeklyOffOverrides = new Map<string, number[]>();
-    if (employee.salaryStructure.weeklyOffOverride) {
+    if (Array.isArray(employee.salaryStructure.weeklyOffOverride)) {
       weeklyOffOverrides.set(
         employee.id,
-        parseWeeklyOffDays(employee.salaryStructure.weeklyOffOverride, companyWeeklyOffs)
+        parseWeeklyOffDays(employee.salaryStructure.weeklyOffOverride, companyWeeklyOffs, true)
       );
     }
 
@@ -2686,6 +3047,7 @@ export class PayrollService {
     });
     const att = attendanceMap.get(employee.id)!;
     const s = employee.salaryStructure;
+    const initialAttendanceReviewed = att.unmarkedDays === 0 && att.pendingLeaveDays === 0;
 
     const calc = calculateMonthlyPayroll({
       components: {
@@ -2710,7 +3072,10 @@ export class PayrollService {
         tdsApplicable: Boolean(s.tdsApplicable),
         tdsAmount: toNumber(s.tdsAmount),
       },
-      attendance: att,
+      attendance: {
+        ...att,
+        attendanceReviewed: initialAttendanceReviewed,
+      },
       adjustments: [],
       lwpDeductionBasis: lwpBasis,
     });
@@ -2737,7 +3102,7 @@ export class PayrollService {
           reviewedUnapprovedDeductDays: att.reviewedUnapprovedDeductDays,
           totalPayableDays: calc.totalPayableDays,
           totalDutyMinutes: att.totalDutyMinutes,
-          attendanceReviewed: att.unapprovedAbsenceDays === 0 && att.pendingLeaveDays === 0,
+          attendanceReviewed: initialAttendanceReviewed,
           perDayRate: calc.deductions.perDayRate,
           basicSalary: toNumber(s.basicSalary),
           hra: toNumber(s.hra),
@@ -3082,6 +3447,7 @@ export class PayrollService {
       },
       employee: {
         ...rawSnapshot.employee,
+        panNumber: rawSnapshot.employee?.panNumber || salaryStructure?.panNumber || null,
         uanNumber: rawSnapshot.employee?.uanNumber ?? salaryStructure?.uanNumber ?? null,
         maskedAadhaarNumber:
           rawSnapshot.employee?.maskedAadhaarNumber ??

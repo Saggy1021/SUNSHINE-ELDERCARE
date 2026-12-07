@@ -63,7 +63,9 @@ export interface AttendanceSummaryInput {
   unpaidLeaveDays: number;
   pendingLeaveDays: number;
   unapprovedAbsenceDays: number;
+  unmarkedDays?: number;
   reviewedUnapprovedDeductDays: number;
+  attendanceReviewed?: boolean;
   totalDutyMinutes: number;
 }
 

@@ -1280,13 +1280,16 @@ async function runPayrollTests() {
   assert.strictEqual(novCheck.status, "PAYMENT_PARTIALLY_COMPLETED");
   console.log("PASS: 13. Dec 2026 PDF/snapshot line items, Controlled Post-Approval Correction, & Jan 2027 period isolation");
 
-  // 14. Admin-Controlled Attendance & Leave Management (Section 8)
+  // 14. Admin-Controlled Attendance & Leave Management (Section 8 + Default Day Calculation Rules)
   const janEmp3 = janPrepared.entries.find((e: any) => e.employeeCode === "SE101RAJK01");
   // Initially Jan 2027 (todayISTOverride 2027-01-05): Jan 1, 2, 4, 5 are unmarked (Jan 3 is Sunday -> weekly off)
+  // Unmarked days, Weekly Offs, and Holidays MUST count as 0 present days and 0 payable attendance days!
   assert.ok(janEmp3.unapprovedAbsenceDays >= 4);
-  const initialJanNet = janEmp3.netPay; // 31100 (0 LWP until reviewed)
+  assert.strictEqual(janEmp3.presentDays, 0);
+  assert.strictEqual(janEmp3.totalPayableDays, 0, "Unmarked/WeeklyOff days must not count as payable attendance days");
+  assert.strictEqual(janEmp3.netPay, 0, "With 0 payable days & unreviewed unmarked days, fixed pay must not auto-pay");
 
-  // (a) Mark 2027-01-01 as ABSENT -> immediate 1 day LWP deduction
+  // (a) Mark 2027-01-01 as ABSENT -> LWP deduction active, 0 payable days
   await PayrollService.correctDailyAttendance(
     {
       payrollEntryId: janEmp3.id,
@@ -1299,10 +1302,10 @@ async function runPayrollTests() {
   );
   let janDetail = await PayrollService.getEntryAttendanceDetail(janEmp3.id, "2027-01-05");
   assert.strictEqual(janDetail.summary.adminAbsentDays, 1);
+  assert.strictEqual(janDetail.summary.totalPayableDays, 0);
   assert.ok(janDetail.summary.lwpDeduction > 0, "Admin-marked Absent must calculate LWP deduction");
-  assert.ok(janDetail.summary.netPay < initialJanNet);
 
-  // (b) Correct the Absent day (2027-01-01) back to PRESENT (with check-in/check-out) -> LWP removed!
+  // (b) Correct the Absent day (2027-01-01) to PRESENT -> 1 present day, 1 payable day, netPay rises above 0!
   await PayrollService.correctDailyAttendance(
     {
       payrollEntryId: janEmp3.id,
@@ -1317,11 +1320,11 @@ async function runPayrollTests() {
   );
   janDetail = await PayrollService.getEntryAttendanceDetail(janEmp3.id, "2027-01-05");
   assert.strictEqual(janDetail.summary.presentDays, 1);
+  assert.strictEqual(janDetail.summary.totalPayableDays, 1);
   assert.strictEqual(janDetail.summary.adminAbsentDays, 0);
-  assert.strictEqual(janDetail.summary.lwpDeduction, 0);
-  assert.strictEqual(janDetail.summary.netPay, initialJanNet);
+  assert.ok(janDetail.summary.netPay > 0 && janDetail.summary.netPay < 31100);
 
-  // (c) Change unmarked day 2027-01-02 to PRESENT
+  // (c) Change unmarked day 2027-01-02 to PRESENT -> 2 present days, 2 payable days
   await PayrollService.correctDailyAttendance(
     {
       payrollEntryId: janEmp3.id,
@@ -1336,8 +1339,9 @@ async function runPayrollTests() {
   );
   janDetail = await PayrollService.getEntryAttendanceDetail(janEmp3.id, "2027-01-05");
   assert.strictEqual(janDetail.summary.presentDays, 2);
+  assert.strictEqual(janDetail.summary.totalPayableDays, 2);
 
-  // (d) Mark 2027-01-04 as PAID_LEAVE (SICK) -> no LWP deduction
+  // (d) Mark 2027-01-04 as PAID_LEAVE (SICK) -> 2 present + 1 paid leave = 3 payable days
   await PayrollService.correctDailyAttendance(
     {
       payrollEntryId: janEmp3.id,
@@ -1351,9 +1355,9 @@ async function runPayrollTests() {
   );
   janDetail = await PayrollService.getEntryAttendanceDetail(janEmp3.id, "2027-01-05");
   assert.strictEqual(janDetail.summary.paidLeaveDays, 1);
-  assert.strictEqual(janDetail.summary.lwpDeduction, 0);
+  assert.strictEqual(janDetail.summary.totalPayableDays, 3);
 
-  // (e) Mark 2027-01-05 as UNPAID_LEAVE (LWP) -> LWP deduction increases
+  // (e) Mark 2027-01-05 as UNPAID_LEAVE (LWP) -> 0 unmarked left, 1 LWP deduction, 3 payable days
   await PayrollService.correctDailyAttendance(
     {
       payrollEntryId: janEmp3.id,
@@ -1366,12 +1370,12 @@ async function runPayrollTests() {
   );
   janDetail = await PayrollService.getEntryAttendanceDetail(janEmp3.id, "2027-01-05");
   assert.strictEqual(janDetail.summary.unpaidLeaveDays, 1);
-  assert.strictEqual(janDetail.summary.totalPayableDays, 30);
+  assert.strictEqual(janDetail.summary.totalPayableDays, 3);
   const expectedOneDayLwp = Math.round(((31100 / 31) + Number.EPSILON) * 100) / 100;
   assert.strictEqual(janDetail.summary.lwpDeduction, expectedOneDayLwp);
   assert.strictEqual(janDetail.summary.netPay, Math.round((31100 - expectedOneDayLwp + Number.EPSILON) * 100) / 100);
 
-  // (f) Correct that approved LWP leave entry on 2027-01-05 to CASUAL Paid Leave -> LWP deduction returns to 0!
+  // (f) Correct that approved LWP leave entry on 2027-01-05 to CASUAL Paid Leave -> LWP deduction returns to 0, 4 payable days!
   const lwpLeave = janDetail.leaveRequests.find((l: any) => l.leaveCategory === "LWP" && l.status === "APPROVED");
   assert.ok(lwpLeave, "Approved LWP leave record must exist");
   await PayrollService.correctLeaveRequestFromPayroll(
@@ -1388,7 +1392,7 @@ async function runPayrollTests() {
   janDetail = await PayrollService.getEntryAttendanceDetail(janEmp3.id, "2027-01-05");
   assert.strictEqual(janDetail.summary.unpaidLeaveDays, 0);
   assert.strictEqual(janDetail.summary.paidLeaveDays, 2);
-  assert.strictEqual(janDetail.summary.totalPayableDays, 31);
+  assert.strictEqual(janDetail.summary.totalPayableDays, 4);
   assert.strictEqual(janDetail.summary.lwpDeduction, 0);
   assert.strictEqual(janDetail.summary.netPay, 31100);
 
@@ -1414,7 +1418,7 @@ async function runPayrollTests() {
   assert.strictEqual(janEmp3Payslip.snapshotData.attendance.presentDays, 2);
   assert.strictEqual(janEmp3Payslip.snapshotData.attendance.paidLeaveDays, 2);
   assert.strictEqual(janEmp3Payslip.snapshotData.attendance.unpaidLeaveDays, 0);
-  assert.strictEqual(janEmp3Payslip.snapshotData.attendance.totalPayableDays, 31);
+  assert.strictEqual(janEmp3Payslip.snapshotData.attendance.totalPayableDays, 4);
   const { pdfBytes: janPdfBytes } = await PayrollService.generatePayslipPdfBytes(janEmp3Payslip.id);
   const janPdf = await PDFDocument.load(janPdfBytes);
   assert.strictEqual(janPdf.getPageCount(), 1);
@@ -1437,10 +1441,174 @@ async function runPayrollTests() {
   assert.ok(
     payrollActionsSrc.includes("correctDailyAttendanceAction") &&
       payrollActionsSrc.includes("correctLeaveRequestFromPayrollAction") &&
+      payrollActionsSrc.includes("updateEmployeeWeeklyOffFromPayrollAction") &&
+      payrollActionsSrc.includes("managePayrollHolidayFromPayrollAction") &&
       payrollActionsSrc.includes("requirePayrollPermission(PERMISSIONS.PAYROLL_PREPARE)"),
-    "Attendance & leave correction actions must enforce PAYROLL_PREPARE permission"
+    "Attendance, Weekly Off, Holiday & leave correction actions must enforce PAYROLL_PREPARE permission"
   );
   console.log("PASS: 14. Admin-controlled attendance/leave corrections, payroll/payslip sync, audit trail, & RBAC guard");
+
+  // 15. Multi-Employee Default Day Rules, Audited Weekly Off & Holiday Edits, & PAN Display ("Not Provided" fallback)
+  // Configure PAN on emp_1 only; leave emp_2 & emp_3 without PAN
+  await PayrollService.saveEmployeeSalaryStructure(
+    {
+      employeeId: "emp_1",
+      panNumber: "abcde1234f",
+      basicSalary: 18000,
+      hra: 4000,
+      conveyanceAllowance: 1500,
+      mobileAllowance: 500,
+      medicalAllowance: 1000,
+      specialAllowance: 1000,
+      otherAllowance: 500,
+      pfApplicable: true,
+      pfEmployeeAmount: 1800,
+      esiApplicable: true,
+      esiEmployeeAmount: 200,
+      ptApplicable: true,
+      ptAmount: 200,
+      tdsApplicable: true,
+      tdsAmount: 500,
+      revisionReason: "Set employee PAN for payslip test",
+    },
+    actor
+  );
+
+  // Seed Feb 2027 attendance:
+  // - emp_1 (ZC): 0 recorded DutySessions, 0 paid leave -> strictly 0 present, 0 payable
+  // - emp_2 (ZC): 2 DutySessions (2027-02-02, 2027-02-03) -> strictly 2 present, 2 payable
+  // - emp_3 (Manager): 1 Approved Paid Leave (2027-02-05 CASUAL) -> 0 present, 1 payable
+  for (const dk of ["2027-02-02", "2027-02-03"]) {
+    store.dutySession.push({
+      id: nextDutyId(),
+      employeeId: "emp_2",
+      startTime: new Date(`${dk}T09:00:00+05:30`),
+      endTime: new Date(`${dk}T18:00:00+05:30`),
+      durationMinutes: 540,
+      status: "COMPLETED",
+    });
+  }
+  store.employeeLeaveRequest.push({
+    id: `lv_feb_emp3`,
+    employeeId: "emp_3",
+    leaveType: "CL",
+    leaveCategory: "CASUAL",
+    status: "APPROVED",
+    startDate: new Date("2027-02-05T00:00:00+05:30"),
+    endDate: new Date("2027-02-05T23:59:59+05:30"),
+    totalDays: 1,
+    reason: "Personal work",
+    adminRemarks: "Approved CL",
+  });
+
+  const febPrepared = await PayrollService.prepareOrRefreshPayrollPeriod(
+    { year: 2027, month: 2, todayISTOverride: "2027-02-10" },
+    actor
+  );
+  const febEmp1 = febPrepared.entries.find((e: any) => e.employeeCode === "SE098TANA13");
+  const febEmp2 = febPrepared.entries.find((e: any) => e.employeeCode === "SE099SAGK20");
+  const febEmp3 = febPrepared.entries.find((e: any) => e.employeeCode === "SE101RAJK01");
+
+  // Unmarked, Weekly Offs (4 Sundays in Feb 2027), and Holidays count as 0 present & 0 payable across ALL designations!
+  assert.strictEqual(febEmp1.presentDays, 0);
+  assert.strictEqual(febEmp1.weeklyOffDays, 4);
+  assert.strictEqual(febEmp1.totalPayableDays, 0);
+  assert.strictEqual(febEmp1.netPay, 0, "emp_1 with 0 present & unreviewed unmarked must not auto-pay");
+
+  assert.strictEqual(febEmp2.presentDays, 2);
+  assert.strictEqual(febEmp2.weeklyOffDays, 4);
+  assert.strictEqual(febEmp2.totalPayableDays, 2);
+
+  assert.strictEqual(febEmp3.presentDays, 0);
+  assert.strictEqual(febEmp3.paidLeaveDays, 1);
+  assert.strictEqual(febEmp3.weeklyOffDays, 4);
+  assert.strictEqual(febEmp3.totalPayableDays, 1);
+
+  // Admin Edit / Manage Holiday from Attendance & Leave Management (requires reason + logs audit + syncs period!)
+  await PayrollService.managePayrollHolidayFromPayroll(
+    {
+      payrollEntryId: febEmp3.id,
+      mode: "UPSERT",
+      dateKey: "2027-02-04",
+      name: "Founder Anniversary",
+      isPaid: true,
+      reason: "Declared paid company holiday for Feb 2027",
+      todayISTOverride: "2027-02-10",
+    },
+    actor
+  );
+  const febDetailEmp3 = await PayrollService.getEntryAttendanceDetail(febEmp3.id, "2027-02-10");
+  const febDetailEmp1AfterHol = await PayrollService.getEntryAttendanceDetail(febEmp1.id, "2027-02-10");
+  assert.strictEqual(febDetailEmp3.summary.holidayDays, 1);
+  assert.strictEqual(febDetailEmp3.summary.presentDays, 0, "Holiday must count as 0 present days");
+  assert.strictEqual(febDetailEmp3.summary.totalPayableDays, 1, "Holiday must count as 0 payable attendance days");
+  assert.strictEqual(febDetailEmp1AfterHol.summary.holidayDays, 1, "Period holiday syncs all unlocked employees");
+
+  // Admin Edit / Manage Weekly Off for emp_2 (requires reason + logs previous -> new + recalculates!)
+  await PayrollService.updateEmployeeWeeklyOffFromPayroll(
+    {
+      payrollEntryId: febEmp2.id,
+      useCompanyDefault: false,
+      weeklyOffDays: [6, 0], // Sat & Sun weekly off
+      reason: "Assigned 5-day Sat+Sun weekly off roster for field supervisor",
+      todayISTOverride: "2027-02-10",
+    },
+    actor
+  );
+  const febDetailEmp2AfterWo = await PayrollService.getEntryAttendanceDetail(febEmp2.id, "2027-02-10");
+  assert.strictEqual(febDetailEmp2AfterWo.summary.weeklyOffDays, 8, "Feb 2027 has 4 Saturdays + 4 Sundays");
+  assert.strictEqual(febDetailEmp2AfterWo.summary.presentDays, 2);
+  assert.strictEqual(febDetailEmp2AfterWo.summary.totalPayableDays, 2, "Weekly Offs still count as 0 payable attendance days");
+  assert.ok(
+    febDetailEmp2AfterWo.correctionLogs.some(
+      (l: any) =>
+        l.adminEmail === actor.email &&
+        l.reason === "Assigned 5-day Sat+Sun weekly off roster for field supervisor" &&
+        l.newStatus.includes("Sat")
+    ),
+    "Weekly Off modification must be audited with admin email, change, and reason"
+  );
+
+  // Also test Payslip PDF PAN rendering & hydration + Not Provided fallback + no giant 31-row calendar requirement in UI
+  for (const e of [febEmp1, febEmp2, febEmp3]) {
+    await PayrollService.reviewEntryAttendance(
+      { payrollEntryId: e.id, reviewedUnapprovedDeductDays: 0, attendanceReviewNotes: "Verified Feb rules" },
+      actor
+    );
+  }
+  await PayrollService.approvePayrollPeriod(febPrepared.id, "Approved Feb 2027", actor);
+  await PayrollService.generatePayslipsForPeriod({ periodId: febPrepared.id }, actor);
+
+  const febEmp1Payslip = store.payslip.find(
+    (ps) => ps.payrollPeriodId === febPrepared.id && ps.employeeId === "emp_1" && !ps.isVoided
+  );
+  const febEmp2Payslip = store.payslip.find(
+    (ps) => ps.payrollPeriodId === febPrepared.id && ps.employeeId === "emp_2" && !ps.isVoided
+  );
+  assert.strictEqual(febEmp1Payslip.snapshotData.employee.panNumber, "ABCDE1234F");
+  assert.strictEqual(febEmp2Payslip.snapshotData.employee.panNumber, null);
+
+  // Even when a legacy snapshot had panNumber = null, generatePayslipPdfBytes hydrates current PAN cleanly
+  const { pdfBytes: feb1Pdf } = await PayrollService.generatePayslipPdfBytes(febEmp1Payslip.id);
+  const { pdfBytes: feb2Pdf } = await PayrollService.generatePayslipPdfBytes(febEmp2Payslip.id);
+  assert.strictEqual((await PDFDocument.load(feb1Pdf)).getPageCount(), 1);
+  assert.strictEqual((await PDFDocument.load(feb2Pdf)).getPageCount(), 1);
+
+  assert.ok(
+    payslipPdfSrc.includes('"Not Provided"'),
+    "Payslip PDF must display 'Not Provided' when employee PAN Number is unavailable"
+  );
+  const reviewModalSrc = fs.readFileSync(
+    path.join(process.cwd(), "components/admin/payroll/AttendanceReviewModal.tsx"),
+    "utf-8"
+  );
+  assert.ok(
+    reviewModalSrc.includes("Edit / Manage") &&
+      reviewModalSrc.includes("updateEmployeeWeeklyOffFromPayrollAction") &&
+      reviewModalSrc.includes("managePayrollHolidayFromPayrollAction"),
+    "AttendanceReviewModal must include direct Edit / Manage controls under Weekly Off and Holiday entries"
+  );
+  console.log("PASS: 15. Multi-employee default day rules, audited Weekly Off/Holiday management, & PAN display");
 
   setPayrollDb(undefined);
   setDesignationSalaryDb(undefined);

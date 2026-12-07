@@ -153,18 +153,46 @@ export function calculateMonthlyPayroll(input: MonthlyCalculationInput): Monthly
   const taxableGrossEarnings = roundINR(Math.max(0, grossSalary - reimbursementAmount));
 
   const calendarDays = Math.max(28, Math.min(31, input.attendance.calendarDays || 30));
-  const unpaidLeaveDays = Math.max(0, input.attendance.unpaidLeaveDays);
+  const presentDays = Math.max(0, Math.round(toNumber(input.attendance.presentDays)));
+  const paidLeaveDays = Math.max(0, Math.round(toNumber(input.attendance.paidLeaveDays)));
+  const unpaidLeaveDays = Math.max(0, toNumber(input.attendance.unpaidLeaveDays));
   const reviewedUnapprovedDeductDays = Math.max(
     0,
     Math.min(input.attendance.unapprovedAbsenceDays, input.attendance.reviewedUnapprovedDeductDays)
   );
+  const unmarkedDays = Math.max(
+    0,
+    input.attendance.unmarkedDays !== undefined
+      ? Math.round(toNumber(input.attendance.unmarkedDays))
+      : Math.max(0, Math.round(toNumber(input.attendance.unapprovedAbsenceDays)) - reviewedUnapprovedDeductDays)
+  );
+  const isAttendanceReviewed = Boolean(input.attendance.attendanceReviewed);
 
-  const lwpDaysApplied = Math.min(calendarDays, unpaidLeaveDays + reviewedUnapprovedDeductDays);
+  // Present Days + Approved Paid Leave strictly determine payable attendance days.
+  // Unmarked/unrecorded days, Weekly Offs, and Holidays count as 0 present and 0 payable attendance days.
+  const totalPayableDays = Math.max(0, presentDays + paidLeaveDays);
+
   const lwpDivisor = resolveLwpDivisor(
     input.lwpDeductionBasis,
     calendarDays,
     input.attendance.weeklyOffDays,
     input.attendance.holidayDays
+  );
+
+  // Unmarked/unrecorded days must NEVER automatically count as payable in net pay until recorded or reviewed.
+  // If attendance is unreviewed with unmarked days:
+  //   - When totalPayableDays === 0, hold full fixed monthly salary (lwpDivisor days).
+  //   - When partial attendance is recorded, withhold each unreviewed unmarked day at perDayRate.
+  const unreviewedUnmarkedHoldDays =
+    !isAttendanceReviewed && unmarkedDays > 0
+      ? totalPayableDays === 0
+        ? lwpDivisor
+        : unmarkedDays
+      : 0;
+
+  const lwpDaysApplied = Math.min(
+    Math.max(calendarDays, lwpDivisor),
+    unpaidLeaveDays + reviewedUnapprovedDeductDays + unreviewedUnmarkedHoldDays
   );
 
   const perDayRate = roundINR(fixedMonthlyGross / lwpDivisor);
@@ -225,8 +253,6 @@ export function calculateMonthlyPayroll(input: MonthlyCalculationInput): Monthly
 
   const unclampedNetPay = roundINR(grossSalary - totalDeductions);
   const netPay = Math.max(0, unclampedNetPay);
-
-  const totalPayableDays = Math.max(0, calendarDays - lwpDaysApplied);
 
   const discrepancyReasons: string[] = [];
   if (input.attendance.pendingLeaveDays > 0) {

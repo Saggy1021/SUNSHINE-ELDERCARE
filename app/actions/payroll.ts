@@ -327,6 +327,39 @@ export async function correctLeaveRequestFromPayrollAction(input: {
   }
 }
 
+export async function updateEmployeeWeeklyOffFromPayrollAction(input: {
+  payrollEntryId: string;
+  useCompanyDefault: boolean;
+  weeklyOffDays?: number[];
+  reason: string;
+}) {
+  try {
+    const actor = await requirePayrollPermission(PERMISSIONS.PAYROLL_PREPARE);
+    await PayrollService.updateEmployeeWeeklyOffFromPayroll(input, actor);
+    return { success: true as const };
+  } catch (error: any) {
+    return wrapActionError(error, "Failed to update Weekly Off schedule.");
+  }
+}
+
+export async function managePayrollHolidayFromPayrollAction(input: {
+  payrollEntryId: string;
+  mode: "UPSERT" | "DELETE";
+  holidayId?: string;
+  dateKey: string;
+  name?: string;
+  isPaid?: boolean;
+  reason: string;
+}) {
+  try {
+    const actor = await requirePayrollPermission(PERMISSIONS.PAYROLL_PREPARE);
+    await PayrollService.managePayrollHolidayFromPayroll(input, actor);
+    return { success: true as const };
+  } catch (error: any) {
+    return wrapActionError(error, "Failed to update Holiday record.");
+  }
+}
+
 export async function updateLeaveCategoryAction(input: {
   leaveRequestId: string;
   leaveCategory: "CASUAL" | "SICK" | "EARNED" | "LWP";

@@ -956,8 +956,7 @@ export function PayrollPrepareTab({
                             entry.reimbursementAmount +
                             entry.otherEarningsAmount
                         );
-                        const coveredPresent =
-                          (entry.presentDays || 0) + (entry.preTrackingDays || 0);
+                        const coveredPresent = entry.presentDays || 0;
                         const unpaidTotal =
                           (entry.unpaidLeaveDays || 0) + (entry.reviewedUnapprovedDeductDays || 0);
                         const earningAdjustments = (entry.adjustments || []).filter(
@@ -1054,7 +1053,8 @@ export function PayrollPrepareTab({
                               </td>
                               <td className="px-4 py-3 text-center text-xs">
                                 <div className="font-medium text-[#091329]">
-                                  {coveredPresent}d present • {entry.paidLeaveDays}d paid
+                                  {coveredPresent}d present • {entry.paidLeaveDays}d paid •{" "}
+                                  <span className="font-bold">{entry.totalPayableDays}d</span> payable
                                 </div>
                                 <div className="text-[10px] text-slate-500">
                                   Off {entry.weeklyOffDays}d • Hol {entry.holidayDays}d •{" "}

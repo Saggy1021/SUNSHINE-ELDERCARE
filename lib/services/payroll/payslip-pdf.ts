@@ -339,10 +339,15 @@ export async function generatePayslipPdfBuffer(snapshot: PayslipSnapshot): Promi
     ["UAN Number", snapshot.employee?.uanNumber || "NA"],
   ];
 
+  const displayPan =
+    snapshot.employee?.panNumber && String(snapshot.employee.panNumber).trim().length > 0
+      ? String(snapshot.employee.panNumber).trim().toUpperCase()
+      : "Not Provided";
+
   const empRightRows: Array<[string, string]> = [
     ["Bank Name", snapshot.employee?.bankName || "NA"],
     ["Bank Account Number", snapshot.employee?.maskedAccountNumber || "NA"],
-    ["PAN Number", snapshot.employee?.panNumber || "NA"],
+    ["PAN Number", displayPan],
     ["Aadhaar Number", snapshot.employee?.maskedAadhaarNumber || "NA"],
     ["EPF Number", snapshot.employee?.epfNumber || "NA"],
     ["ESIC Number", snapshot.employee?.esicNumber || "NA"],
@@ -378,7 +383,7 @@ export async function generatePayslipPdfBuffer(snapshot: PayslipSnapshot): Promi
   // ------------------------------------------------------------------
   // 3. ATTENDANCE INFORMATION + LEAVE BALANCES
   // ------------------------------------------------------------------
-  const attPresent = (snapshot.attendance?.presentDays || 0) + (snapshot.attendance?.preTrackingDays || 0);
+  const attPresent = snapshot.attendance?.presentDays || 0;
   const attLwp =
     (snapshot.attendance?.unpaidLeaveDays || 0) +
     (snapshot.attendance?.reviewedUnapprovedDeductDays || 0);

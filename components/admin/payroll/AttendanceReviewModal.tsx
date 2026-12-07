@@ -2,21 +2,24 @@
 
 import React, { useEffect, useState } from "react";
 import {
-  Calendar,
   CheckCircle2,
   Clock,
   Edit2,
   History,
   Lock,
+  Plus,
   RefreshCw,
   ShieldAlert,
+  Trash2,
   X,
 } from "lucide-react";
 import {
   correctDailyAttendanceAction,
   correctLeaveRequestFromPayrollAction,
   getEntryAttendanceDetailAction,
+  managePayrollHolidayFromPayrollAction,
   reviewEntryAttendanceAction,
+  updateEmployeeWeeklyOffFromPayrollAction,
 } from "@/app/actions/payroll";
 import { formatINR, formatShortDate } from "./formatters";
 
@@ -27,7 +30,7 @@ interface AttendanceReviewModalProps {
   onUpdated: () => Promise<void>;
 }
 
-type ModalTab = "daily" | "leaves" | "review" | "history";
+type ModalTab = "review" | "correction" | "leaves" | "history";
 
 const WEEKDAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -94,7 +97,7 @@ function getDailyStatusBadge(day: any): { label: string; className: string } {
     case "WEEKLY_OFF":
       return { label: "Weekly Off", className: "bg-slate-100 text-slate-600 border-slate-200" };
     case "PRE_TRACKING":
-      return { label: "Pre-Tracking (Covered)", className: "bg-slate-50 text-slate-500 border-slate-200" };
+      return { label: "Pre-Tracking (Unrecorded)", className: "bg-slate-50 text-slate-500 border-slate-200" };
     case "UNMARKED":
       return { label: "Unmarked / Unrecorded", className: "bg-amber-50 text-amber-800 border-amber-200" };
     default:
@@ -108,14 +111,29 @@ export function AttendanceReviewModal({
   onClose,
   onUpdated,
 }: AttendanceReviewModalProps) {
-  const [tab, setTab] = useState<ModalTab>("daily");
+  const [tab, setTab] = useState<ModalTab>("review");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [detail, setDetail] = useState<any | null>(null);
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
-  // Daily correction editor
-  const [editDay, setEditDay] = useState<any | null>(null);
+  // Weekly Off inline management
+  const [showWeeklyOffEditor, setShowWeeklyOffEditor] = useState(false);
+  const [woUseCompanyDefault, setWoUseCompanyDefault] = useState(true);
+  const [woDaysInput, setWoDaysInput] = useState<number[]>([0]);
+  const [woReasonInput, setWoReasonInput] = useState("");
+
+  // Holiday inline management
+  const [showHolidayEditor, setShowHolidayEditor] = useState(false);
+  const [holidayIdEdit, setHolidayIdEdit] = useState<string | undefined>(undefined);
+  const [holidayDateInput, setHolidayDateInput] = useState("");
+  const [holidayNameInput, setHolidayNameInput] = useState("");
+  const [holidayPaidInput, setHolidayPaidInput] = useState(true);
+  const [holidayReasonInput, setHolidayReasonInput] = useState("");
+  const [deleteHolidayId, setDeleteHolidayId] = useState<string | null>(null);
+  const [deleteHolidayReason, setDeleteHolidayReason] = useState("");
+
+  // Focused attendance / missed check-in correction editor
   const [targetDateKey, setTargetDateKey] = useState("");
   const [targetStatus, setTargetStatus] = useState<"PRESENT" | "ABSENT" | "PAID_LEAVE" | "UNPAID_LEAVE">("PRESENT");
   const [targetLeaveCat, setTargetLeaveCat] = useState<"CASUAL" | "SICK" | "EARNED">("CASUAL");
@@ -145,6 +163,8 @@ export function AttendanceReviewModal({
         setDetail(res.detail);
         setDeductDaysInput(String(res.detail.summary.reviewedUnapprovedDeductDays ?? 0));
         setReviewNotesInput(res.detail.summary.attendanceReviewNotes || "");
+        setWoUseCompanyDefault(!res.detail.hasWeeklyOffOverride);
+        setWoDaysInput(res.detail.employeeWeeklyOffDays || res.detail.companyWeeklyOffDays || [0]);
       }
     } catch (err: any) {
       setFeedback({ type: "err", text: err?.message || "Failed to load attendance details." });
@@ -172,6 +192,7 @@ export function AttendanceReviewModal({
     unmarkedDays: entry.unapprovedAbsenceDays,
     unapprovedAbsenceDays: entry.unapprovedAbsenceDays,
     reviewedUnapprovedDeductDays: entry.reviewedUnapprovedDeductDays,
+    attendanceReviewed: Boolean(entry.attendanceReviewed),
     totalPayableDays: entry.totalPayableDays,
     perDayRate: entry.perDayRate,
     lwpDeduction: entry.lwpDeduction,
@@ -180,9 +201,22 @@ export function AttendanceReviewModal({
     netPay: entry.netPay,
   };
 
-  const openDayEditor = (day: any) => {
+  const monthKeyPrefix = detail?.monthKey || "";
+  const dailyList = detail?.dailyBreakdown || [];
+  const editableDays = dailyList.filter((d: any) => d.status !== "HOLIDAY" && d.status !== "WEEKLY_OFF");
+  const exceptionOrRecordedDays = dailyList.filter(
+    (d: any) =>
+      d.status === "PRESENT" ||
+      d.status === "ABSENT" ||
+      d.status === "PAID_LEAVE" ||
+      d.status === "UNPAID_LEAVE" ||
+      d.status === "PENDING_LEAVE" ||
+      d.isOverridden ||
+      d.hasMissingCheckout
+  );
+
+  const selectDateForCorrection = (day: any) => {
     setFeedback(null);
-    setEditDay(day);
     setTargetDateKey(day.dateKey);
     if (day.status === "PAID_LEAVE") {
       setTargetStatus("PAID_LEAVE");
@@ -199,6 +233,106 @@ export function AttendanceReviewModal({
     setCheckInTime(formatTimeIST(day.checkInTimeISO) || "09:00");
     setCheckOutTime(formatTimeIST(day.checkOutTimeISO) || "18:00");
     setCorrectionReason("");
+    setTab("correction");
+  };
+
+  const handleSaveWeeklyOff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const res = await updateEmployeeWeeklyOffFromPayrollAction({
+        payrollEntryId: entry.id,
+        useCompanyDefault: woUseCompanyDefault,
+        weeklyOffDays: woUseCompanyDefault ? undefined : woDaysInput,
+        reason: woReasonInput,
+      });
+      if (!res.success) {
+        setFeedback({ type: "err", text: res.error });
+      } else {
+        setShowWeeklyOffEditor(false);
+        setWoReasonInput("");
+        setFeedback({
+          type: "ok",
+          text: "Weekly Off schedule updated in audit log and employee payroll recalculated.",
+        });
+        await loadDetail();
+        await onUpdated();
+      }
+    } catch (err: any) {
+      setFeedback({ type: "err", text: err?.message || "Failed to update Weekly Off schedule." });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveHoliday = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const res = await managePayrollHolidayFromPayrollAction({
+        payrollEntryId: entry.id,
+        mode: "UPSERT",
+        holidayId: holidayIdEdit,
+        dateKey: holidayDateInput,
+        name: holidayNameInput,
+        isPaid: holidayPaidInput,
+        reason: holidayReasonInput,
+      });
+      if (!res.success) {
+        setFeedback({ type: "err", text: res.error });
+      } else {
+        setHolidayIdEdit(undefined);
+        setHolidayDateInput("");
+        setHolidayNameInput("");
+        setHolidayReasonInput("");
+        setFeedback({
+          type: "ok",
+          text: "Holiday entry saved in audit trail and monthly payroll recalculated.",
+        });
+        await loadDetail();
+        await onUpdated();
+      }
+    } catch (err: any) {
+      setFeedback({ type: "err", text: err?.message || "Failed to save holiday." });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteHoliday = async (holiday: any) => {
+    if (deleteHolidayReason.trim().length < 3) {
+      setFeedback({ type: "err", text: "Please enter a reason (min 3 characters) to remove a holiday." });
+      return;
+    }
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const res = await managePayrollHolidayFromPayrollAction({
+        payrollEntryId: entry.id,
+        mode: "DELETE",
+        holidayId: holiday.id,
+        dateKey: holiday.dateKey,
+        reason: deleteHolidayReason,
+      });
+      if (!res.success) {
+        setFeedback({ type: "err", text: res.error });
+      } else {
+        setDeleteHolidayId(null);
+        setDeleteHolidayReason("");
+        setFeedback({
+          type: "ok",
+          text: `Holiday on ${holiday.dateKey} removed and monthly payroll recalculated.`,
+        });
+        await loadDetail();
+        await onUpdated();
+      }
+    } catch (err: any) {
+      setFeedback({ type: "err", text: err?.message || "Failed to remove holiday." });
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleSaveDailyCorrection = async (e: React.FormEvent) => {
@@ -219,7 +353,6 @@ export function AttendanceReviewModal({
       if (!res.success) {
         setFeedback({ type: "err", text: res.error });
       } else {
-        setEditDay(null);
         setCorrectionReason("");
         setFeedback({
           type: "ok",
@@ -284,7 +417,7 @@ export function AttendanceReviewModal({
       } else {
         setFeedback({
           type: "ok",
-          text: "Unmarked absence deduction review saved and payroll totals updated.",
+          text: "Attendance review saved and net payable recalculated.",
         });
         await loadDetail();
         await onUpdated();
@@ -296,8 +429,7 @@ export function AttendanceReviewModal({
     }
   };
 
-  const dailyList = detail?.dailyBreakdown || [];
-  const editableDays = dailyList.filter((d: any) => d.status !== "HOLIDAY" && d.status !== "WEEKLY_OFF");
+  const unrecordedCount = (summary.unmarkedDays || 0) + (summary.preTrackingDays || 0);
 
   return (
     <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
@@ -319,7 +451,7 @@ export function AttendanceReviewModal({
               )}
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              {entry.designation} • Period: <strong>{detail?.periodLabel || "Selected Month"}</strong> • Every modification is permanently logged with administrator identity &amp; reason.
+              {entry.designation} • Period: <strong>{detail?.periodLabel || "Selected Month"}</strong> • All manual edits require a reason and are permanently logged in the audit trail.
             </p>
           </div>
           <button type="button" onClick={onClose} className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-500">
@@ -353,7 +485,7 @@ export function AttendanceReviewModal({
             </div>
           )}
 
-          {/* Monthly Attendance Summary */}
+          {/* Monthly Attendance Summary + Direct Weekly Off & Holiday Edit Controls */}
           <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
@@ -361,40 +493,384 @@ export function AttendanceReviewModal({
               </span>
               <div className="text-xs text-slate-600 flex flex-wrap gap-3">
                 <span>Per-Day Rate: <strong>{formatINR(summary.perDayRate)}</strong></span>
-                <span>LWP Deduction: <strong className="text-rose-700">{formatINR(summary.lwpDeduction)}</strong></span>
+                <span>LWP / Hold Deduction: <strong className="text-rose-700">{formatINR(summary.lwpDeduction)}</strong></span>
                 <span>Net Payable: <strong className="text-[#091329]">{formatINR(summary.netPay)}</strong></span>
               </div>
             </div>
+
             <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2 text-center">
-              {[
-                ["Calendar Days", summary.calendarDays, "text-[#091329]"],
-                ["Weekly Offs", summary.weeklyOffDays, "text-slate-700"],
-                ["Holidays", summary.holidayDays, "text-indigo-700"],
-                ["Present Days", summary.presentDays + (summary.preTrackingDays > 0 ? ` (+${summary.preTrackingDays} pre)` : ""), "text-emerald-700"],
-                ["Paid Leave", summary.paidLeaveDays, "text-blue-700"],
-                ["Unpaid Leave", summary.unpaidLeaveDays, "text-rose-700"],
-                ["Approved Leave", summary.approvedLeaveDays, "text-slate-800"],
-                ["Unmarked Days", `${summary.unmarkedDays}${summary.adminAbsentDays > 0 ? ` (+${summary.adminAbsentDays} abs)` : ""}`, "text-amber-700"],
-                ["Payable Days", summary.totalPayableDays, "text-[#091329] font-bold"],
-              ].map(([label, val, cls]: any) => (
-                <div key={label} className="bg-white border border-slate-200 rounded-lg p-2">
-                  <div className="text-[10px] text-slate-500 leading-tight">{label}</div>
-                  <div className={`text-sm font-semibold mt-0.5 ${cls}`}>{val}</div>
+              <div className="bg-white border border-slate-200 rounded-lg p-2">
+                <div className="text-[10px] text-slate-500 leading-tight">Calendar Days</div>
+                <div className="text-sm font-semibold mt-0.5 text-[#091329]">{summary.calendarDays}</div>
+              </div>
+
+              {/* Weekly Off Card with Direct Edit / Manage */}
+              <div className="bg-white border border-slate-200 rounded-lg p-2 flex flex-col justify-between">
+                <div>
+                  <div className="text-[10px] text-slate-500 leading-tight">Weekly Offs</div>
+                  <div className="text-sm font-semibold mt-0.5 text-slate-700">{summary.weeklyOffDays}</div>
                 </div>
-              ))}
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowWeeklyOffEditor((v) => !v);
+                      setShowHolidayEditor(false);
+                    }}
+                    className="mt-1 inline-flex items-center justify-center gap-0.5 text-[10px] font-semibold text-[#091329] hover:underline"
+                  >
+                    <Edit2 className="h-2.5 w-2.5" /> Edit / Manage
+                  </button>
+                )}
+              </div>
+
+              {/* Holidays Card with Direct Edit / Manage */}
+              <div className="bg-white border border-slate-200 rounded-lg p-2 flex flex-col justify-between">
+                <div>
+                  <div className="text-[10px] text-slate-500 leading-tight">Holidays</div>
+                  <div className="text-sm font-semibold mt-0.5 text-indigo-700">{summary.holidayDays}</div>
+                </div>
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowHolidayEditor((v) => !v);
+                      setShowWeeklyOffEditor(false);
+                      if (!holidayDateInput && monthKeyPrefix) {
+                        setHolidayDateInput(`${monthKeyPrefix}-01`);
+                      }
+                    }}
+                    className="mt-1 inline-flex items-center justify-center gap-0.5 text-[10px] font-semibold text-indigo-700 hover:underline"
+                  >
+                    <Edit2 className="h-2.5 w-2.5" /> Edit / Manage
+                  </button>
+                )}
+              </div>
+
+              <div className="bg-white border border-slate-200 rounded-lg p-2">
+                <div className="text-[10px] text-slate-500 leading-tight">Present Days</div>
+                <div className="text-sm font-semibold mt-0.5 text-emerald-700">{summary.presentDays}</div>
+              </div>
+
+              <div className="bg-white border border-slate-200 rounded-lg p-2">
+                <div className="text-[10px] text-slate-500 leading-tight">Paid Leave</div>
+                <div className="text-sm font-semibold mt-0.5 text-blue-700">{summary.paidLeaveDays}</div>
+              </div>
+
+              <div className="bg-white border border-slate-200 rounded-lg p-2">
+                <div className="text-[10px] text-slate-500 leading-tight">Unpaid Leave</div>
+                <div className="text-sm font-semibold mt-0.5 text-rose-700">{summary.unpaidLeaveDays}</div>
+              </div>
+
+              <div className="bg-white border border-slate-200 rounded-lg p-2">
+                <div className="text-[10px] text-slate-500 leading-tight">Approved Leave</div>
+                <div className="text-sm font-semibold mt-0.5 text-slate-800">{summary.approvedLeaveDays}</div>
+              </div>
+
+              <div className="bg-white border border-slate-200 rounded-lg p-2">
+                <div className="text-[10px] text-slate-500 leading-tight">Unmarked Days</div>
+                <div className="text-sm font-semibold mt-0.5 text-amber-700">
+                  {unrecordedCount}
+                  {summary.adminAbsentDays > 0 ? ` (+${summary.adminAbsentDays} abs)` : ""}
+                </div>
+              </div>
+
+              <div className="bg-white border border-[#091329]/20 rounded-lg p-2">
+                <div className="text-[10px] text-slate-500 leading-tight">Payable Days</div>
+                <div className="text-sm font-bold mt-0.5 text-[#091329]">{summary.totalPayableDays}</div>
+              </div>
             </div>
+
+            <div className="text-[11px] text-slate-500 flex flex-wrap items-center justify-between gap-2 pt-0.5">
+              <span>
+                Weekly Offs ({summary.weeklyOffDays}d), Holidays ({summary.holidayDays}d), and Unmarked/Unrecorded days ({unrecordedCount}d) count as <strong>0</strong> present and <strong>0</strong> payable attendance days until recorded or reviewed.
+              </span>
+            </div>
+
+            {/* Inline Weekly Off Edit / Manage Panel */}
+            {showWeeklyOffEditor && canEdit && (
+              <form
+                onSubmit={handleSaveWeeklyOff}
+                className="bg-white border border-slate-300 rounded-xl p-4 space-y-3 shadow-sm"
+              >
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-bold text-[#091329]">
+                    Edit / Manage Weekly Off Schedule — {entry.employeeName}
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={() => setShowWeeklyOffEditor(false)}
+                    className="text-xs text-slate-500 hover:text-slate-800"
+                  >
+                    Close
+                  </button>
+                </div>
+
+                <label className="inline-flex items-center gap-2 text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={woUseCompanyDefault}
+                    onChange={(e) => setWoUseCompanyDefault(e.target.checked)}
+                    className="rounded border-slate-300"
+                  />
+                  Use Company Policy Default (
+                  {(detail?.companyWeeklyOffDays || [0]).map((d: number) => WEEKDAY_NAMES[d]).join(", ") || "None"})
+                </label>
+
+                {!woUseCompanyDefault && (
+                  <div className="flex flex-wrap gap-2">
+                    {WEEKDAY_NAMES.map((dayLabel, idx) => {
+                      const active = woDaysInput.includes(idx);
+                      return (
+                        <button
+                          key={dayLabel}
+                          type="button"
+                          onClick={() =>
+                            setWoDaysInput((prev) =>
+                              prev.includes(idx) ? prev.filter((x) => x !== idx) : [...prev, idx].sort((a, b) => a - b)
+                            )
+                          }
+                          className={`px-3 py-1 rounded-lg border text-xs font-medium ${
+                            active
+                              ? "bg-[#091329] text-white border-[#091329]"
+                              : "bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100"
+                          }`}
+                        >
+                          {dayLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                    Reason for Weekly Off Change (Audit Trail) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    minLength={3}
+                    value={woReasonInput}
+                    onChange={(e) => setWoReasonInput(e.target.value)}
+                    placeholder="e.g. Shift roster changed to Tuesday off / Approved rotational week off"
+                    className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-xs"
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowWeeklyOffEditor(false)}
+                    className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={saving || woReasonInput.trim().length < 3}
+                    className="px-4 py-1.5 text-xs font-semibold bg-[#091329] text-white rounded-lg hover:bg-[#162850] disabled:opacity-50"
+                  >
+                    {saving ? "Saving..." : "Save Weekly Offs & Recalculate"}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* Inline Holiday Edit / Manage Panel */}
+            {showHolidayEditor && canEdit && (
+              <div className="bg-white border border-indigo-200 rounded-xl p-4 space-y-4 shadow-sm">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-bold text-[#091329]">
+                    Edit / Manage Holidays — {detail?.periodLabel || "Selected Month"}
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={() => setShowHolidayEditor(false)}
+                    className="text-xs text-slate-500 hover:text-slate-800"
+                  >
+                    Close
+                  </button>
+                </div>
+
+                {(detail?.holidaysInPeriod || []).length > 0 && (
+                  <div className="border border-slate-200 rounded-lg overflow-hidden">
+                    <table className="w-full text-xs text-left">
+                      <thead className="bg-slate-50 text-slate-600 uppercase">
+                        <tr>
+                          <th className="px-3 py-2">Date</th>
+                          <th className="px-3 py-2">Holiday Name</th>
+                          <th className="px-3 py-2">Paid</th>
+                          <th className="px-3 py-2 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {detail.holidaysInPeriod.map((h: any) => (
+                          <React.Fragment key={h.id}>
+                            <tr>
+                              <td className="px-3 py-2 font-mono">{h.dateKey}</td>
+                              <td className="px-3 py-2 font-medium">{h.name}</td>
+                              <td className="px-3 py-2">{h.isPaid ? "Yes (Company Holiday)" : "No"}</td>
+                              <td className="px-3 py-2 text-right space-x-2">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setHolidayIdEdit(h.id);
+                                    setHolidayDateInput(h.dateKey);
+                                    setHolidayNameInput(h.name);
+                                    setHolidayPaidInput(Boolean(h.isPaid));
+                                    setHolidayReasonInput("");
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2 py-1 border border-slate-300 rounded hover:bg-slate-100"
+                                >
+                                  <Edit2 className="h-3 w-3" /> Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setDeleteHolidayId(h.id);
+                                    setDeleteHolidayReason("");
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2 py-1 border border-rose-200 text-rose-700 rounded hover:bg-rose-50"
+                                >
+                                  <Trash2 className="h-3 w-3" /> Remove
+                                </button>
+                              </td>
+                            </tr>
+                            {deleteHolidayId === h.id && (
+                              <tr className="bg-rose-50/70">
+                                <td colSpan={4} className="px-3 py-2">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <input
+                                      type="text"
+                                      value={deleteHolidayReason}
+                                      onChange={(e) => setDeleteHolidayReason(e.target.value)}
+                                      placeholder="Mandatory reason to remove holiday..."
+                                      className="flex-1 min-w-[200px] border border-rose-300 rounded px-2.5 py-1 text-xs bg-white"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteHoliday(h)}
+                                      disabled={saving || deleteHolidayReason.trim().length < 3}
+                                      className="px-3 py-1 bg-rose-700 text-white rounded text-xs font-semibold disabled:opacity-50"
+                                    >
+                                      Confirm Remove
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setDeleteHolidayId(null)}
+                                      className="px-2.5 py-1 border border-slate-300 bg-white rounded text-xs"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                <form onSubmit={handleSaveHoliday} className="space-y-2.5 pt-1 border-t border-slate-100">
+                  <div className="text-[11px] font-semibold text-slate-700 flex items-center gap-1">
+                    <Plus className="h-3.5 w-3.5" />
+                    {holidayIdEdit ? `Update Holiday (${holidayDateInput})` : "Add / Update Holiday in Selected Month"}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                    <div>
+                      <label className="block text-[11px] text-slate-600 mb-1">Holiday Date *</label>
+                      <input
+                        type="date"
+                        required
+                        min={monthKeyPrefix ? `${monthKeyPrefix}-01` : undefined}
+                        max={
+                          monthKeyPrefix
+                            ? `${monthKeyPrefix}-${String(summary.calendarDays || 31).padStart(2, "0")}`
+                            : undefined
+                        }
+                        value={holidayDateInput}
+                        onChange={(e) => setHolidayDateInput(e.target.value)}
+                        className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-600 mb-1">Holiday Name *</label>
+                      <input
+                        type="text"
+                        required
+                        minLength={2}
+                        value={holidayNameInput}
+                        onChange={(e) => setHolidayNameInput(e.target.value)}
+                        placeholder="e.g. Christmas Day"
+                        className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5"
+                      />
+                    </div>
+                    <div className="flex items-end pb-1.5">
+                      <label className="inline-flex items-center gap-2 text-xs text-slate-700">
+                        <input
+                          type="checkbox"
+                          checked={holidayPaidInput}
+                          onChange={(e) => setHolidayPaidInput(e.target.checked)}
+                          className="rounded border-slate-300"
+                        />
+                        Company Declared Holiday (0 present / 0 payable attendance)
+                      </label>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-600 mb-1">
+                      Reason for Holiday Change (Audit Trail) *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      minLength={3}
+                      value={holidayReasonInput}
+                      onChange={(e) => setHolidayReasonInput(e.target.value)}
+                      placeholder="e.g. Declared Gazetted Holiday per HR circular"
+                      className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    {holidayIdEdit && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHolidayIdEdit(undefined);
+                          setHolidayNameInput("");
+                          setHolidayReasonInput("");
+                        }}
+                        className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                      >
+                        Reset
+                      </button>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={saving || holidayReasonInput.trim().length < 3}
+                      className="px-4 py-1.5 text-xs font-semibold bg-[#091329] text-white rounded-lg hover:bg-[#162850] disabled:opacity-50"
+                    >
+                      {saving ? "Saving..." : holidayIdEdit ? "Update Holiday" : "Save Holiday & Recalculate"}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
           </div>
 
           {/* Sub-navigation tabs */}
           <div className="border-b border-slate-200 flex flex-wrap gap-1">
             {[
-              { key: "daily", label: "Date-wise Attendance", icon: <Calendar className="h-3.5 w-3.5" /> },
+              { key: "review", label: "Attendance & Unmarked Review", icon: <Clock className="h-3.5 w-3.5" /> },
+              { key: "correction", label: "Missed Check-In / Correction", icon: <Edit2 className="h-3.5 w-3.5" /> },
               {
                 key: "leaves",
                 label: `Leave Entries (${detail?.leaveRequests?.length || 0})`,
                 icon: <CheckCircle2 className="h-3.5 w-3.5" />,
               },
-              { key: "review", label: "Unmarked Absence Review", icon: <Clock className="h-3.5 w-3.5" /> },
               {
                 key: "history",
                 label: `Correction History (${detail?.correctionLogs?.length || 0})`,
@@ -423,212 +899,285 @@ export function AttendanceReviewModal({
             </div>
           ) : (
             <>
-              {/* TAB 1: DATE-WISE ATTENDANCE */}
-              {tab === "daily" && (
+              {/* TAB 1: ATTENDANCE & UNMARKED REVIEW */}
+              {tab === "review" && (
+                <div className="space-y-4">
+                  <form onSubmit={handleSaveReview} className="space-y-4 bg-slate-50 border border-slate-200 rounded-xl p-4">
+                    <div className="text-xs text-slate-600 space-y-1">
+                      <p>
+                        By default, unmarked/unrecorded days, weekly offs, and holidays count as <strong>0 present days</strong> and <strong>0 payable attendance days</strong> until recorded or reviewed.
+                      </p>
+                      <p>
+                        If an employee forgot to punch in or needs a leave adjustment, use{" "}
+                        <button
+                          type="button"
+                          onClick={() => setTab("correction")}
+                          className="font-semibold text-[#091329] underline"
+                        >
+                          Missed Check-In / Correction
+                        </button>{" "}
+                        or{" "}
+                        <button
+                          type="button"
+                          onClick={() => setTab("leaves")}
+                          className="font-semibold text-[#091329] underline"
+                        >
+                          Leave Entries
+                        </button>
+                        , or confirm reviewed LWP deduction days below.
+                      </p>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Confirmed Unapproved / Absent Days to Deduct as LWP ({summary.adminAbsentDays} to{" "}
+                        {summary.unapprovedAbsenceDays})
+                      </label>
+                      <input
+                        type="number"
+                        min={summary.adminAbsentDays}
+                        max={summary.unapprovedAbsenceDays}
+                        disabled={!canEdit || saving}
+                        value={deductDaysInput}
+                        onChange={(e) => setDeductDaysInput(e.target.value)}
+                        className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">Review Notes / Justification</label>
+                      <textarea
+                        rows={2}
+                        disabled={!canEdit || saving}
+                        value={reviewNotesInput}
+                        onChange={(e) => setReviewNotesInput(e.target.value)}
+                        className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm bg-white"
+                        placeholder="Explanation recorded for audit log..."
+                      />
+                    </div>
+                    {canEdit && (
+                      <div className="flex justify-end">
+                        <button
+                          type="submit"
+                          disabled={saving}
+                          className="px-4 py-2 text-xs font-semibold bg-[#091329] text-white rounded-lg hover:bg-[#162850] disabled:opacity-50"
+                        >
+                          {saving ? "Saving..." : "Confirm Attendance Review & Recalculate"}
+                        </button>
+                      </div>
+                    )}
+                  </form>
+                </div>
+              )}
+
+              {/* TAB 2: MISSED CHECK-IN / ATTENDANCE CORRECTION (NO 31-ROW FULL CALENDAR) */}
+              {tab === "correction" && (
                 <div className="space-y-4">
                   {canEdit && (
-                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+                    <form
+                      onSubmit={handleSaveDailyCorrection}
+                      className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3"
+                    >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <h4 className="text-xs font-bold text-[#091329]">
-                          {editDay
-                            ? `Correcting Attendance for ${editDay.dateKey} (${WEEKDAY_NAMES[editDay.weekday]})`
-                            : "Select a Date to Mark / Correct Attendance"}
+                          Correct Attendance / Missed Check-In or Check-Out
                         </h4>
-                        {!editDay && editableDays.length > 0 && (
+                        <span className="text-[11px] text-slate-500">
+                          Only edit dates needing correction — no full-month date marking required.
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                            Date to Correct *
+                          </label>
                           <select
+                            required
                             value={targetDateKey}
                             onChange={(e) => {
                               const found = editableDays.find((d: any) => d.dateKey === e.target.value);
-                              if (found) openDayEditor(found);
+                              if (found) {
+                                selectDateForCorrection(found);
+                              } else {
+                                setTargetDateKey(e.target.value);
+                              }
                             }}
-                            className="border border-slate-300 rounded-lg px-2.5 py-1 text-xs bg-white"
+                            className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white"
                           >
-                            <option value="">-- Quick Pick Date --</option>
+                            <option value="">-- Select Date in {detail?.periodLabel || "Period"} --</option>
                             {editableDays.map((d: any) => (
                               <option key={d.dateKey} value={d.dateKey}>
                                 {d.dateKey} ({WEEKDAY_NAMES[d.weekday]}) — {getDailyStatusBadge(d).label}
                               </option>
                             ))}
                           </select>
-                        )}
-                      </div>
+                        </div>
 
-                      {editDay && (
-                        <form onSubmit={handleSaveDailyCorrection} className="space-y-3 pt-1">
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                            New Attendance Status *
+                          </label>
+                          <select
+                            value={targetStatus}
+                            onChange={(e) => setTargetStatus(e.target.value as any)}
+                            className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white"
+                          >
+                            <option value="PRESENT">Mark as Present</option>
+                            <option value="ABSENT">Mark as Absent (LWP)</option>
+                            <option value="PAID_LEAVE">Mark as Paid Leave</option>
+                            <option value="UNPAID_LEAVE">Mark as Unpaid Leave (LWP)</option>
+                          </select>
+                        </div>
+
+                        {targetStatus === "PAID_LEAVE" && (
+                          <div>
+                            <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                              Paid Leave Category *
+                            </label>
+                            <select
+                              value={targetLeaveCat}
+                              onChange={(e) => setTargetLeaveCat(e.target.value as any)}
+                              className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white"
+                            >
+                              <option value="CASUAL">Casual Leave (CL)</option>
+                              <option value="SICK">Sick Leave (SL)</option>
+                              <option value="EARNED">Earned Leave (EL)</option>
+                            </select>
+                          </div>
+                        )}
+
+                        {targetStatus === "PRESENT" && (
+                          <div className="grid grid-cols-2 gap-2">
                             <div>
-                              <label className="block text-[11px] font-medium text-slate-700 mb-1">Date</label>
+                              <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                                Check-In (IST)
+                              </label>
                               <input
-                                type="text"
-                                readOnly
-                                value={targetDateKey}
-                                className="w-full border border-slate-200 bg-slate-100 rounded-lg px-2.5 py-1.5 text-xs font-mono"
+                                type="time"
+                                value={checkInTime}
+                                onChange={(e) => setCheckInTime(e.target.value)}
+                                required
+                                className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white"
                               />
                             </div>
                             <div>
                               <label className="block text-[11px] font-medium text-slate-700 mb-1">
-                                New Attendance Status *
+                                Check-Out (IST)
                               </label>
-                              <select
-                                value={targetStatus}
-                                onChange={(e) => setTargetStatus(e.target.value as any)}
-                                className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white"
-                              >
-                                <option value="PRESENT">Mark as Present</option>
-                                <option value="ABSENT">Mark as Absent (LWP)</option>
-                                <option value="PAID_LEAVE">Mark as Paid Leave</option>
-                                <option value="UNPAID_LEAVE">Mark as Unpaid Leave (LWP)</option>
-                              </select>
+                              <input
+                                type="time"
+                                value={checkOutTime}
+                                onChange={(e) => setCheckOutTime(e.target.value)}
+                                required
+                                className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white"
+                              />
                             </div>
-                            {targetStatus === "PAID_LEAVE" && (
-                              <div>
-                                <label className="block text-[11px] font-medium text-slate-700 mb-1">
-                                  Paid Leave Category *
-                                </label>
-                                <select
-                                  value={targetLeaveCat}
-                                  onChange={(e) => setTargetLeaveCat(e.target.value as any)}
-                                  className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white"
-                                >
-                                  <option value="CASUAL">Casual Leave (CL)</option>
-                                  <option value="SICK">Sick Leave (SL)</option>
-                                  <option value="EARNED">Earned Leave (EL)</option>
-                                </select>
-                              </div>
-                            )}
-                            {targetStatus === "PRESENT" && (
-                              <div className="grid grid-cols-2 gap-2">
-                                <div>
-                                  <label className="block text-[11px] font-medium text-slate-700 mb-1">
-                                    Check-In (IST)
-                                  </label>
-                                  <input
-                                    type="time"
-                                    value={checkInTime}
-                                    onChange={(e) => setCheckInTime(e.target.value)}
-                                    required
-                                    className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white"
-                                  />
-                                </div>
-                                <div>
-                                  <label className="block text-[11px] font-medium text-slate-700 mb-1">
-                                    Check-Out (IST)
-                                  </label>
-                                  <input
-                                    type="time"
-                                    value={checkOutTime}
-                                    onChange={(e) => setCheckOutTime(e.target.value)}
-                                    required
-                                    className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white"
-                                  />
-                                </div>
-                              </div>
-                            )}
                           </div>
-                          <div>
-                            <label className="block text-[11px] font-medium text-slate-700 mb-1">
-                              Reason for Correction (Recorded in Audit Trail) *
-                            </label>
-                            <input
-                              type="text"
-                              required
-                              minLength={3}
-                              value={correctionReason}
-                              onChange={(e) => setCorrectionReason(e.target.value)}
-                              placeholder="e.g. Employee forgot to check out on mobile app / Approved medical leave"
-                              className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-xs bg-white"
-                            />
-                          </div>
-                          <div className="flex justify-end gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setEditDay(null)}
-                              className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
-                            >
-                              Cancel
-                            </button>
-                            <button
-                              type="submit"
-                              disabled={saving || correctionReason.trim().length < 3}
-                              className="px-4 py-1.5 text-xs font-semibold bg-[#091329] text-white rounded-lg hover:bg-[#162850] disabled:opacity-50"
-                            >
-                              {saving ? "Saving..." : "Confirm & Save Correction"}
-                            </button>
-                          </div>
-                        </form>
-                      )}
-                    </div>
+                        )}
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                          Reason for Correction (Recorded in Audit Trail) *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          minLength={3}
+                          value={correctionReason}
+                          onChange={(e) => setCorrectionReason(e.target.value)}
+                          placeholder="e.g. Employee forgot to check in / Supervisor verified duty shift"
+                          className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-xs bg-white"
+                        />
+                      </div>
+
+                      <div className="flex justify-end">
+                        <button
+                          type="submit"
+                          disabled={saving || !targetDateKey || correctionReason.trim().length < 3}
+                          className="px-4 py-1.5 text-xs font-semibold bg-[#091329] text-white rounded-lg hover:bg-[#162850] disabled:opacity-50"
+                        >
+                          {saving ? "Saving..." : "Save Correction & Recalculate"}
+                        </button>
+                      </div>
+                    </form>
                   )}
 
+                  {/* Focused list of Recorded Shifts, Missing Check-outs & Manual Corrections only */}
                   <div className="border border-slate-200 rounded-xl overflow-hidden">
+                    <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase">
+                      Recorded Shifts, Leave Days &amp; Manual Corrections ({exceptionOrRecordedDays.length})
+                    </div>
                     <table className="w-full text-xs text-left">
-                      <thead className="bg-slate-50 text-slate-600 uppercase">
+                      <thead className="bg-slate-50/60 text-slate-600 uppercase">
                         <tr>
-                          <th className="px-3 py-2.5">Date</th>
-                          <th className="px-3 py-2.5">Status</th>
-                          <th className="px-3 py-2.5">Shift / Details</th>
-                          <th className="px-3 py-2.5 text-right">Action</th>
+                          <th className="px-3 py-2">Date</th>
+                          <th className="px-3 py-2">Status</th>
+                          <th className="px-3 py-2">Shift / Details</th>
+                          <th className="px-3 py-2 text-right">Action</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {dailyList.map((day: any) => {
-                          const badge = getDailyStatusBadge(day);
-                          const isPolicyOff = day.status === "HOLIDAY" || day.status === "WEEKLY_OFF";
-                          const inLabel = formatTimeIST(day.checkInTimeISO);
-                          const outLabel = formatTimeIST(day.checkOutTimeISO);
-                          return (
-                            <tr key={day.dateKey} className="hover:bg-slate-50">
-                              <td className="px-3 py-2 font-mono text-[#091329]">
-                                {formatShortDate(day.dateKey)}{" "}
-                                <span className="text-slate-400">({WEEKDAY_NAMES[day.weekday]})</span>
-                              </td>
-                              <td className="px-3 py-2">
-                                <span className={`inline-flex px-2 py-0.5 rounded-full border ${badge.className}`}>
-                                  {badge.label}
-                                </span>
-                                {day.isOverridden && (
-                                  <span className="ml-1.5 text-[10px] text-slate-500 font-medium">
-                                    [Admin Edited]
+                        {exceptionOrRecordedDays.length === 0 ? (
+                          <tr>
+                            <td colSpan={4} className="px-3 py-5 text-center text-slate-400">
+                              No recorded check-ins or manual corrections yet for this period. Select a date above only when correcting a missed check-in or exception.
+                            </td>
+                          </tr>
+                        ) : (
+                          exceptionOrRecordedDays.map((day: any) => {
+                            const badge = getDailyStatusBadge(day);
+                            const inLabel = formatTimeIST(day.checkInTimeISO);
+                            const outLabel = formatTimeIST(day.checkOutTimeISO);
+                            return (
+                              <tr key={day.dateKey} className="hover:bg-slate-50">
+                                <td className="px-3 py-2 font-mono text-[#091329]">
+                                  {formatShortDate(day.dateKey)}{" "}
+                                  <span className="text-slate-400">({WEEKDAY_NAMES[day.weekday]})</span>
+                                </td>
+                                <td className="px-3 py-2">
+                                  <span className={`inline-flex px-2 py-0.5 rounded-full border ${badge.className}`}>
+                                    {badge.label}
                                   </span>
-                                )}
-                              </td>
-                              <td className="px-3 py-2 text-slate-600">
-                                {day.status === "PRESENT" ? (
-                                  <span>
-                                    {inLabel ? `${inLabel} – ${outLabel || "No check-out"}` : "Present"}
-                                    {day.dutyMinutes > 0 ? ` (${Math.floor(day.dutyMinutes / 60)}h ${day.dutyMinutes % 60}m)` : ""}
-                                  </span>
-                                ) : day.overrideReason ? (
-                                  <span className="text-slate-500">{day.overrideReason}</span>
-                                ) : (
-                                  <span className="text-slate-400">-</span>
-                                )}
-                              </td>
-                              <td className="px-3 py-2 text-right">
-                                {canEdit && !isPolicyOff ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => openDayEditor(day)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 border border-slate-300 rounded hover:bg-slate-100 text-[#091329] font-medium"
-                                  >
-                                    <Edit2 className="h-3 w-3" /> Edit / Correct
-                                  </button>
-                                ) : (
-                                  <span className="text-[11px] text-slate-400">
-                                    {isPolicyOff ? "Policy Off" : "Locked"}
-                                  </span>
-                                )}
-                              </td>
-                            </tr>
-                          );
-                        })}
+                                  {day.isOverridden && (
+                                    <span className="ml-1.5 text-[10px] text-slate-500 font-medium">
+                                      [Admin Edited]
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-3 py-2 text-slate-600">
+                                  {day.status === "PRESENT" ? (
+                                    <span>
+                                      {inLabel ? `${inLabel} – ${outLabel || "No check-out"}` : "Present"}
+                                      {day.dutyMinutes > 0 ? ` (${Math.floor(day.dutyMinutes / 60)}h ${day.dutyMinutes % 60}m)` : ""}
+                                    </span>
+                                  ) : day.overrideReason ? (
+                                    <span className="text-slate-500">{day.overrideReason}</span>
+                                  ) : (
+                                    <span className="text-slate-400">-</span>
+                                  )}
+                                </td>
+                                <td className="px-3 py-2 text-right">
+                                  {canEdit && (
+                                    <button
+                                      type="button"
+                                      onClick={() => selectDateForCorrection(day)}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 border border-slate-300 rounded hover:bg-slate-100 text-[#091329] font-medium"
+                                    >
+                                      <Edit2 className="h-3 w-3" /> Edit
+                                    </button>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
                       </tbody>
                     </table>
                   </div>
                 </div>
               )}
 
-              {/* TAB 2: LEAVE ENTRIES */}
+              {/* TAB 3: LEAVE ENTRIES */}
               {tab === "leaves" && (
                 <div className="space-y-4">
                   {editLeave && canEdit && (
@@ -788,52 +1337,6 @@ export function AttendanceReviewModal({
                 </div>
               )}
 
-              {/* TAB 3: UNMARKED ABSENCE REVIEW */}
-              {tab === "review" && (
-                <form onSubmit={handleSaveReview} className="space-y-4 bg-slate-50 border border-slate-200 rounded-xl p-4">
-                  <p className="text-xs text-slate-600">
-                    Unmarked post-tracking days are never silently deducted as LWP until confirmed by an administrator. You may also mark individual dates as Present, Paid Leave, Unpaid Leave, or Absent under the <strong>Date-wise Attendance</strong> tab.
-                  </p>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Confirmed Unapproved / Absent Days to Deduct as LWP ({summary.adminAbsentDays} to{" "}
-                      {summary.unapprovedAbsenceDays})
-                    </label>
-                    <input
-                      type="number"
-                      min={summary.adminAbsentDays}
-                      max={summary.unapprovedAbsenceDays}
-                      disabled={!canEdit || saving}
-                      value={deductDaysInput}
-                      onChange={(e) => setDeductDaysInput(e.target.value)}
-                      className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm bg-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">Review Notes</label>
-                    <textarea
-                      rows={2}
-                      disabled={!canEdit || saving}
-                      value={reviewNotesInput}
-                      onChange={(e) => setReviewNotesInput(e.target.value)}
-                      className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm bg-white"
-                      placeholder="Optional explanation for audit log..."
-                    />
-                  </div>
-                  {canEdit && (
-                    <div className="flex justify-end">
-                      <button
-                        type="submit"
-                        disabled={saving}
-                        className="px-4 py-2 text-xs font-semibold bg-[#091329] text-white rounded-lg hover:bg-[#162850] disabled:opacity-50"
-                      >
-                        {saving ? "Saving..." : "Save Absence Review"}
-                      </button>
-                    </div>
-                  )}
-                </form>
-              )}
-
               {/* TAB 4: CORRECTION AUDIT HISTORY */}
               {tab === "history" && (
                 <div className="border border-slate-200 rounded-xl overflow-hidden">
@@ -841,7 +1344,7 @@ export function AttendanceReviewModal({
                     <thead className="bg-slate-50 text-slate-600 uppercase">
                       <tr>
                         <th className="px-3 py-2.5">Timestamp (IST)</th>
-                        <th className="px-3 py-2.5">Date Corrected</th>
+                        <th className="px-3 py-2.5">Item / Date Corrected</th>
                         <th className="px-3 py-2.5">Change</th>
                         <th className="px-3 py-2.5">Administrator</th>
                         <th className="px-3 py-2.5">Reason</th>
@@ -851,7 +1354,7 @@ export function AttendanceReviewModal({
                       {(detail?.correctionLogs || []).length === 0 ? (
                         <tr>
                           <td colSpan={5} className="px-3 py-6 text-center text-slate-400">
-                            No manual attendance or leave corrections recorded for this employee yet.
+                            No manual attendance, weekly off, holiday, or leave corrections recorded yet.
                           </td>
                         </tr>
                       ) : (
