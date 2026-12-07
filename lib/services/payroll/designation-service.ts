@@ -12,6 +12,8 @@ export interface DesignationSalaryInput {
   basicSalary: number;
   hra?: number;
   conveyanceAllowance?: number;
+  mobileAllowance?: number;
+  raincoatAllowance?: number;
   medicalAllowance?: number;
   specialAllowance?: number;
   otherAllowance?: number;
@@ -21,6 +23,8 @@ export interface DesignationSalaryInput {
   esiEmployeeAmount?: number;
   ptApplicable?: boolean;
   ptAmount?: number;
+  tdsApplicable?: boolean;
+  tdsAmount?: number;
   notes?: string | null;
 }
 
@@ -76,6 +80,8 @@ export class DesignationSalaryService {
               basicSalary: toNumber(cfg.basicSalary),
               hra: toNumber(cfg.hra),
               conveyanceAllowance: toNumber(cfg.conveyanceAllowance),
+              mobileAllowance: toNumber(cfg.mobileAllowance),
+              raincoatAllowance: toNumber(cfg.raincoatAllowance),
               medicalAllowance: toNumber(cfg.medicalAllowance),
               specialAllowance: toNumber(cfg.specialAllowance),
               otherAllowance: toNumber(cfg.otherAllowance),
@@ -86,6 +92,8 @@ export class DesignationSalaryService {
               esiEmployeeAmount: toNumber(cfg.esiEmployeeAmount),
               ptApplicable: Boolean(cfg.ptApplicable),
               ptAmount: toNumber(cfg.ptAmount),
+              tdsApplicable: Boolean(cfg.tdsApplicable),
+              tdsAmount: toNumber(cfg.tdsAmount),
               notes: cfg.notes || null,
               updatedAt: cfg.updatedAt,
               updatedByEmail: cfg.updatedByEmail || null,
@@ -113,6 +121,8 @@ export class DesignationSalaryService {
       basicSalary: Math.max(0, roundINR(toNumber(input.basicSalary))),
       hra: Math.max(0, roundINR(toNumber(input.hra))),
       conveyanceAllowance: Math.max(0, roundINR(toNumber(input.conveyanceAllowance))),
+      mobileAllowance: Math.max(0, roundINR(toNumber(input.mobileAllowance))),
+      raincoatAllowance: Math.max(0, roundINR(toNumber(input.raincoatAllowance))),
       medicalAllowance: Math.max(0, roundINR(toNumber(input.medicalAllowance))),
       specialAllowance: Math.max(0, roundINR(toNumber(input.specialAllowance))),
       otherAllowance: Math.max(0, roundINR(toNumber(input.otherAllowance))),
@@ -136,6 +146,8 @@ export class DesignationSalaryService {
         : 0,
       ptApplicable: Boolean(input.ptApplicable),
       ptAmount: input.ptApplicable ? Math.max(0, roundINR(toNumber(input.ptAmount))) : 0,
+      tdsApplicable: Boolean(input.tdsApplicable),
+      tdsAmount: input.tdsApplicable ? Math.max(0, roundINR(toNumber(input.tdsAmount))) : 0,
       notes: input.notes?.trim() || null,
       updatedById: actor.userId,
       updatedByEmail: actor.email || null,

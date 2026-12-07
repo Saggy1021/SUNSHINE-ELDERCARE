@@ -29,7 +29,7 @@ const EARNING_CATEGORY_LABELS: Record<string, string> = {
   INCENTIVE: "Incentive",
   ARREARS: "Arrears",
   REIMBURSEMENT: "Reimbursement",
-  OTHER_EARNING: "Other Earning",
+  OTHER_EARNING: "Other Earnings",
   POST_APPROVAL_CORRECTION: "Post-Approval Correction",
 };
 
@@ -102,12 +102,12 @@ export function buildPayslipSnapshot(params: {
     }
   };
 
-  pushEarning("Basic Salary", entry.basicSalary, true);
+  pushEarning("Basic Pay + DA", entry.basicSalary, true);
   pushEarning("HRA", entry.hra);
   pushEarning("Conveyance Allowance", entry.conveyanceAllowance);
+  pushEarning("Medical Allowance", entry.medicalAllowance);
   pushEarning("Mobile Allowance", entry.mobileAllowance);
   pushEarning("Raincoat Allowance", entry.raincoatAllowance);
-  pushEarning("Medical Allowance", entry.medicalAllowance);
   pushEarning("Special Allowance", entry.specialAllowance);
   pushEarning("Other Fixed Allowance", entry.otherAllowance);
 
@@ -136,7 +136,7 @@ export function buildPayslipSnapshot(params: {
     pushEarning("Incentive", entry.incentiveAmount);
     pushEarning("Arrears", entry.arrearsAmount);
     pushEarning("Reimbursement", entry.reimbursementAmount);
-    pushEarning("Other Earning", entry.otherEarningsAmount);
+    pushEarning("Other Earnings", entry.otherEarningsAmount);
   }
 
   const deductions: Array<{ label: string; amount: number }> = [];

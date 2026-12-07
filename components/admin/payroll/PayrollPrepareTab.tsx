@@ -74,7 +74,7 @@ const VARIABLE_EARNING_CATEGORIES = [
   { value: "INCENTIVE", label: "Incentive" },
   { value: "ARREARS", label: "Arrears" },
   { value: "REIMBURSEMENT", label: "Reimbursement (Non-Taxable)" },
-  { value: "OTHER_EARNING", label: "Other Earning" },
+  { value: "OTHER_EARNING", label: "Other Earnings" },
 ] as const;
 
 const CATEGORY_LABEL_MAP: Record<string, string> = {
@@ -84,7 +84,7 @@ const CATEGORY_LABEL_MAP: Record<string, string> = {
   INCENTIVE: "Incentive",
   ARREARS: "Arrears",
   REIMBURSEMENT: "Reimbursement",
-  OTHER_EARNING: "Other Earning",
+  OTHER_EARNING: "Other Earnings",
   ADVANCE_RECOVERY: "Advance Recovery",
   LOAN_EMI: "Loan EMI",
   PENALTY: "Penalty",
@@ -907,6 +907,33 @@ export function PayrollPrepareTab({
 
           {/* Employee Table Organized by Designation with Expandable Breakdown */}
           <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-x-auto">
+            {(activePeriod?.entries?.length || 0) > 0 && (
+              <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-slate-600">
+                  Expand any employee row to enter <strong>Overtime, Extra Duty, Bonus, Incentive, Arrears, Reimbursement, Other Earnings</strong> &amp; deductions before approval.
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const all: Record<string, boolean> = {};
+                      for (const e of activePeriod.entries) all[e.id] = true;
+                      setExpandedEntryIds(all);
+                    }}
+                    className="px-2.5 py-1 border border-slate-300 bg-white rounded text-xs font-medium text-[#091329] hover:bg-slate-100"
+                  >
+                    Expand All
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setExpandedEntryIds({})}
+                    className="px-2.5 py-1 border border-slate-300 bg-white rounded text-xs font-medium text-slate-600 hover:bg-slate-100"
+                  >
+                    Collapse All
+                  </button>
+                </div>
+              </div>
+            )}
             <table className="w-full text-sm text-left">
               <thead className="bg-slate-50 text-slate-600 text-xs uppercase">
                 <tr>
@@ -1164,12 +1191,12 @@ export function PayrollPrepareTab({
                                         </div>
                                         <div className="space-y-1 text-xs">
                                           {[
-                                            ["Basic Salary", entry.basicSalary],
+                                            ["Basic Pay + DA", entry.basicSalary],
                                             ["HRA", entry.hra],
                                             ["Conveyance Allowance", entry.conveyanceAllowance],
+                                            ["Medical Allowance", entry.medicalAllowance],
                                             ["Mobile Allowance", entry.mobileAllowance || 0],
                                             ["Raincoat Allowance", entry.raincoatAllowance || 0],
-                                            ["Medical Allowance", entry.medicalAllowance],
                                             ["Special Allowance", entry.specialAllowance],
                                             ["Other Fixed Allowance", entry.otherAllowance],
                                           ].map(([label, amt]: any) => (
@@ -1204,20 +1231,14 @@ export function PayrollPrepareTab({
                                           </div>
                                         </div>
 
-                                        <div className="border-t border-slate-100 pt-2">
-                                          <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-                                            Statutory &amp; Other Deductions
+                                        <div className="border-t border-slate-100 pt-2 space-y-2">
+                                          <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                                            Statutory Deductions (Debit Side)
                                           </div>
                                           <div className="space-y-1 text-xs">
-                                            {entry.lwpDeduction > 0 && (
-                                              <div className="flex justify-between">
-                                                <span className="text-slate-600">Leave Without Pay ({unpaidTotal}d)</span>
-                                                <span className="text-rose-700 font-medium">{formatINR(entry.lwpDeduction)}</span>
-                                              </div>
-                                            )}
                                             <div className="flex justify-between">
                                               <span className="text-slate-600">
-                                                PF {entry.statutoryConfig?.pfApplicable ? "(Applicable)" : "(Disabled)"}
+                                                Provident Fund (PF) {entry.statutoryConfig?.pfApplicable ? "(Applicable)" : "(Disabled)"}
                                               </span>
                                               <span className={entry.pfDeduction > 0 ? "text-rose-700 font-medium" : "text-slate-400"}>
                                                 {formatINR(entry.pfDeduction)}
@@ -1225,7 +1246,7 @@ export function PayrollPrepareTab({
                                             </div>
                                             <div className="flex justify-between">
                                               <span className="text-slate-600">
-                                                ESI {entry.statutoryConfig?.esiApplicable ? "(Applicable)" : "(Disabled)"}
+                                                Employee State Insurance (ESI) {entry.statutoryConfig?.esiApplicable ? "(Applicable)" : "(Disabled)"}
                                               </span>
                                               <span className={entry.esiDeduction > 0 ? "text-rose-700 font-medium" : "text-slate-400"}>
                                                 {formatINR(entry.esiDeduction)}
@@ -1233,7 +1254,7 @@ export function PayrollPrepareTab({
                                             </div>
                                             <div className="flex justify-between">
                                               <span className="text-slate-600">
-                                                Professional Tax {entry.statutoryConfig?.ptApplicable ? "(Applicable)" : "(Disabled)"}
+                                                Professional Tax (PT) {entry.statutoryConfig?.ptApplicable ? "(Applicable)" : "(Disabled)"}
                                               </span>
                                               <span className={entry.ptDeduction > 0 ? "text-rose-700 font-medium" : "text-slate-400"}>
                                                 {formatINR(entry.ptDeduction)}
@@ -1247,6 +1268,27 @@ export function PayrollPrepareTab({
                                                 {formatINR(entry.tdsDeduction)}
                                               </span>
                                             </div>
+                                            <div className="flex justify-between font-semibold text-rose-700 pt-0.5">
+                                              <span>Total Statutory Deductions</span>
+                                              <span>
+                                                {formatINR(
+                                                  entry.totalStatutoryDeductions ??
+                                                    roundMoney(entry.pfDeduction + entry.esiDeduction + entry.ptDeduction + entry.tdsDeduction)
+                                                )}
+                                              </span>
+                                            </div>
+                                          </div>
+
+                                          <div className="border-t border-slate-100 pt-2 space-y-1 text-xs">
+                                            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                              Other Deductions
+                                            </div>
+                                            {entry.lwpDeduction > 0 && (
+                                              <div className="flex justify-between">
+                                                <span className="text-slate-600">Leave Without Pay ({unpaidTotal}d)</span>
+                                                <span className="text-rose-700 font-medium">{formatINR(entry.lwpDeduction)}</span>
+                                              </div>
+                                            )}
                                             {deductionAdjustments.map((adj: any) => (
                                               <div key={adj.id} className="flex items-center justify-between">
                                                 <span className="text-slate-600">
@@ -1268,6 +1310,21 @@ export function PayrollPrepareTab({
                                                 </span>
                                               </div>
                                             ))}
+                                            <div className="flex justify-between font-semibold text-rose-700">
+                                              <span>Total Other Deductions</span>
+                                              <span>
+                                                {formatINR(
+                                                  entry.totalOtherDeductions ??
+                                                    roundMoney(
+                                                      entry.lwpDeduction +
+                                                        entry.advanceDeduction +
+                                                        entry.loanDeduction +
+                                                        entry.penaltyDeduction +
+                                                        entry.otherDeduction
+                                                    )
+                                                )}
+                                              </span>
+                                            </div>
                                             <div className="border-t border-slate-200 pt-1.5 mt-1 flex justify-between font-bold text-rose-800">
                                               <span>Total Deductions</span>
                                               <span>{formatINR(entry.totalDeductions)}</span>
@@ -1532,7 +1589,31 @@ export function PayrollPrepareTab({
                                           = Total Earnings: <strong>{formatINR(liveGrossEarnings)}</strong>
                                         </span>
                                         <span>
-                                          − Deductions: <strong className="text-rose-700">{formatINR(entry.totalDeductions)}</strong>
+                                          − Statutory:{" "}
+                                          <strong className="text-rose-700">
+                                            {formatINR(
+                                              entry.totalStatutoryDeductions ??
+                                                roundMoney(entry.pfDeduction + entry.esiDeduction + entry.ptDeduction + entry.tdsDeduction)
+                                            )}
+                                          </strong>
+                                        </span>
+                                        <span>
+                                          − Other Deductions:{" "}
+                                          <strong className="text-rose-700">
+                                            {formatINR(
+                                              entry.totalOtherDeductions ??
+                                                roundMoney(
+                                                  entry.lwpDeduction +
+                                                    entry.advanceDeduction +
+                                                    entry.loanDeduction +
+                                                    entry.penaltyDeduction +
+                                                    entry.otherDeduction
+                                                )
+                                            )}
+                                          </strong>
+                                        </span>
+                                        <span>
+                                          = Total Deductions: <strong className="text-rose-700">{formatINR(entry.totalDeductions)}</strong>
                                         </span>
                                       </div>
                                       <div className="text-sm font-bold text-[#091329]">
@@ -1700,7 +1781,7 @@ export function PayrollPrepareTab({
                         <option value="ARREARS">Arrears</option>
                         <option value="REIMBURSEMENT">Reimbursement</option>
                         <option value="POST_APPROVAL_CORRECTION">Post-Approval Correction</option>
-                        <option value="OTHER_EARNING">Other Earning</option>
+                        <option value="OTHER_EARNING">Other Earnings</option>
                       </>
                     ) : (
                       <>

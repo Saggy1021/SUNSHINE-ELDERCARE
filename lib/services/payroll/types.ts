@@ -113,6 +113,8 @@ export interface MonthlyCalculationResult {
     loanDeduction: number;
     penaltyDeduction: number;
     otherDeduction: number;
+    totalStatutoryDeductions: number;
+    totalOtherDeductions: number;
     totalDeductions: number;
   };
   netPay: number;

@@ -611,6 +611,15 @@ export class PayrollService {
       const esiDeduction = toNumber(entry.esiDeduction);
       const ptDeduction = toNumber(entry.ptDeduction);
       const tdsDeduction = toNumber(entry.tdsDeduction);
+      const lwpDeduction = toNumber(entry.lwpDeduction);
+      const advanceDeduction = toNumber(entry.advanceDeduction);
+      const loanDeduction = toNumber(entry.loanDeduction);
+      const penaltyDeduction = toNumber(entry.penaltyDeduction);
+      const otherDeduction = toNumber(entry.otherDeduction);
+      const totalStatutoryDeductions = roundINR(pfDeduction + esiDeduction + ptDeduction + tdsDeduction);
+      const totalOtherDeductions = roundINR(
+        lwpDeduction + advanceDeduction + loanDeduction + penaltyDeduction + otherDeduction
+      );
       const reimbursementAmount = toNumber(entry.reimbursementAmount);
       const grossSalary = toNumber(entry.grossSalary);
       const missingStatutoryConfig: string[] = [];
@@ -653,15 +662,17 @@ export class PayrollService {
         arrearsAmount: toNumber(entry.arrearsAmount),
         reimbursementAmount,
         otherEarningsAmount: toNumber(entry.otherEarningsAmount),
-        lwpDeduction: toNumber(entry.lwpDeduction),
+        lwpDeduction,
         pfDeduction,
         esiDeduction,
         ptDeduction,
         tdsDeduction,
-        advanceDeduction: toNumber(entry.advanceDeduction),
-        loanDeduction: toNumber(entry.loanDeduction),
-        penaltyDeduction: toNumber(entry.penaltyDeduction),
-        otherDeduction: toNumber(entry.otherDeduction),
+        advanceDeduction,
+        loanDeduction,
+        penaltyDeduction,
+        otherDeduction,
+        totalStatutoryDeductions,
+        totalOtherDeductions,
         grossSalary,
         taxableGrossEarnings: roundINR(Math.max(0, grossSalary - reimbursementAmount)),
         totalDeductions: toNumber(entry.totalDeductions),

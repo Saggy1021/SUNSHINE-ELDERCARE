@@ -511,9 +511,36 @@ async function runPayrollTests() {
 
   // 2. Designation Salary Reference & Preservation of Individual Salaries
   await DesignationSalaryService.saveDesignationSalary(
-    { designation: "ZC", basicSalary: 20000, hra: 2000 },
+    {
+      designation: "ZC",
+      basicSalary: 20000,
+      hra: 2000,
+      conveyanceAllowance: 1000,
+      medicalAllowance: 500,
+      mobileAllowance: 400,
+      raincoatAllowance: 200,
+      specialAllowance: 300,
+      otherAllowance: 100,
+      pfApplicable: true,
+      pfEmployeeAmount: 1800,
+      esiApplicable: true,
+      esiEmployeeAmount: 150,
+      ptApplicable: true,
+      ptAmount: 200,
+      tdsApplicable: true,
+      tdsAmount: 500,
+    },
     actor
   );
+  const dsgList = await DesignationSalaryService.listDesignationSalaries();
+  const zcDsg = dsgList.find((d: any) => d.designation === "ZC")?.config;
+  assert.ok(zcDsg, "ZC designation config must exist");
+  assert.strictEqual(zcDsg.grossMonthlySalary, 24500);
+  assert.strictEqual(zcDsg.mobileAllowance, 400);
+  assert.strictEqual(zcDsg.raincoatAllowance, 200);
+  assert.strictEqual(zcDsg.tdsApplicable, true);
+  assert.strictEqual(zcDsg.tdsAmount, 500);
+
   await DesignationSalaryService.saveDesignationSalary(
     { designation: "Manager", basicSalary: 32000, hra: 8000 },
     actor
@@ -1031,6 +1058,8 @@ async function runPayrollTests() {
   assert.strictEqual(decEmp1.esiDeduction, 200);
   assert.strictEqual(decEmp1.ptDeduction, 200);
   assert.strictEqual(decEmp1.tdsDeduction, 500);
+  assert.strictEqual(decEmp1.totalStatutoryDeductions, 2700);
+  assert.strictEqual(decEmp1.totalOtherDeductions, 0);
   assert.strictEqual(decEmp1.totalDeductions, 2700);
   assert.strictEqual(decEmp1.netPay, 23800);
 
@@ -1124,13 +1153,14 @@ async function runPayrollTests() {
   );
   const snap = decEmp1Payslip.snapshotData;
   const earningLabels = snap.earnings.map((e: any) => e.label);
-  assert.ok(earningLabels.includes("Basic Salary"));
+  assert.ok(earningLabels.includes("Basic Pay + DA"));
   assert.ok(earningLabels.includes("Mobile Allowance"));
   assert.ok(!earningLabels.includes("Raincoat Allowance"), "Zero-value Raincoat Allowance must not render");
   assert.ok(!earningLabels.some((l: string) => l.includes("Zero Placeholder")), "Zero-value variable earning must not render");
   assert.ok(earningLabels.includes("Overtime - Sunday Night Shift (Revised)"));
   assert.ok(earningLabels.includes("Overtime - Holiday Overtime"));
   assert.ok(earningLabels.includes("Reimbursement - Travel Fuel"));
+  assert.ok(earningLabels.includes("Other Earnings - Uniform Allowance"));
   const dedLabels = snap.deductions.map((d: any) => d.label);
   assert.deepStrictEqual(dedLabels, ["PF", "ESI", "Professional Tax", "TDS"]);
   assert.strictEqual(snap.totals.netPay, 32400);

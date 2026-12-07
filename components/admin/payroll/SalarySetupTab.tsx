@@ -198,6 +198,8 @@ export function SalarySetupTab({
     setEsiEmployeeAmount(String(ref.esiEmployeeAmount || 0));
     setPtApplicable(Boolean(ref.ptApplicable));
     setPtAmount(String(ref.ptAmount || 0));
+    setTdsApplicable(Boolean(ref.tdsApplicable));
+    setTdsAmount(String(ref.tdsAmount || 0));
   };
 
   const handleCorrectEmployeeJoiningDate = async () => {
@@ -249,6 +251,12 @@ export function SalarySetupTab({
     (Number(medicalAllowance) || 0) +
     (Number(specialAllowance) || 0) +
     (Number(otherAllowance) || 0);
+
+  const liveStatutoryTotal =
+    (pfApplicable ? Math.max(0, Number(pfEmployeeAmount) || 0) : 0) +
+    (esiApplicable ? Math.max(0, Number(esiEmployeeAmount) || 0) : 0) +
+    (ptApplicable ? Math.max(0, Number(ptAmount) || 0) : 0) +
+    (tdsApplicable ? Math.max(0, Number(tdsAmount) || 0) : 0);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -725,12 +733,12 @@ export function SalarySetupTab({
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   {[
-                    ["Basic Salary *", basicSalary, setBasicSalary],
+                    ["Basic Pay + DA *", basicSalary, setBasicSalary],
                     ["HRA", hra, setHra],
                     ["Conveyance Allowance", conveyanceAllowance, setConveyanceAllowance],
+                    ["Medical Allowance", medicalAllowance, setMedicalAllowance],
                     ["Mobile Allowance", mobileAllowance, setMobileAllowance],
                     ["Raincoat Allowance", raincoatAllowance, setRaincoatAllowance],
-                    ["Medical Allowance", medicalAllowance, setMedicalAllowance],
                     ["Special Allowance", specialAllowance, setSpecialAllowance],
                     ["Other Fixed Allowance", otherAllowance, setOtherAllowance],
                   ].map(([label, val, setter]: any) => (
@@ -749,13 +757,18 @@ export function SalarySetupTab({
                 </div>
               </div>
 
-              {/* Statutory Eligibility */}
+              {/* Statutory Deductions (Debit Side) */}
               <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/70 space-y-3">
-                <div className="flex items-center gap-2">
-                  <ShieldCheck className="h-4 w-4 text-[#091329]" />
-                  <h4 className="text-xs font-semibold uppercase tracking-wider text-[#091329]">
-                    Statutory &amp; Tax Applicability (Only Deducted When Checked)
-                  </h4>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="h-4 w-4 text-[#091329]" />
+                    <h4 className="text-xs font-semibold uppercase tracking-wider text-[#091329]">
+                      Statutory Deductions (Debit Side — Only Deducted When Checked)
+                    </h4>
+                  </div>
+                  <span className="text-xs font-semibold text-rose-700">
+                    Total Statutory Deductions: {formatINR(liveStatutoryTotal)}
+                  </span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
                   <div className="bg-white p-3 rounded-lg border border-slate-200 space-y-2">
@@ -765,7 +778,7 @@ export function SalarySetupTab({
                         checked={pfApplicable}
                         onChange={(e) => setPfApplicable(e.target.checked)}
                       />
-                      PF Applicable
+                      Provident Fund (PF)
                     </label>
                     {pfApplicable && (
                       <div className="grid grid-cols-2 gap-2">
@@ -802,7 +815,7 @@ export function SalarySetupTab({
                         checked={esiApplicable}
                         onChange={(e) => setEsiApplicable(e.target.checked)}
                       />
-                      ESI Applicable
+                      Employee State Insurance (ESI)
                     </label>
                     {esiApplicable && (
                       <div className="grid grid-cols-2 gap-2">
@@ -863,7 +876,7 @@ export function SalarySetupTab({
                         checked={tdsApplicable}
                         onChange={(e) => setTdsApplicable(e.target.checked)}
                       />
-                      TDS Applicable
+                      Tax Deducted at Source (TDS)
                     </label>
                     {tdsApplicable && (
                       <div>
@@ -879,6 +892,11 @@ export function SalarySetupTab({
                       </div>
                     )}
                   </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 text-xs">
+                  <span>Total Earnings: <strong>{formatINR(liveGrossPreview)}</strong></span>
+                  <span>Total Statutory Deductions: <strong className="text-rose-700">{formatINR(liveStatutoryTotal)}</strong></span>
+                  <span>Net Payable Preview: <strong className="text-[#091329]">{formatINR(Math.max(0, liveGrossPreview - liveStatutoryTotal))}</strong></span>
                 </div>
               </div>
 

@@ -215,17 +215,13 @@ export function calculateMonthlyPayroll(input: MonthlyCalculationInput): Monthly
     );
   }
 
-  const totalDeductions = roundINR(
-    lwpDeduction +
-      pfDeduction +
-      esiDeduction +
-      ptDeduction +
-      tdsDeduction +
-      advanceDeduction +
-      loanDeduction +
-      penaltyDeduction +
-      otherDeduction
+  const totalStatutoryDeductions = roundINR(
+    pfDeduction + esiDeduction + ptDeduction + tdsDeduction
   );
+  const totalOtherDeductions = roundINR(
+    lwpDeduction + advanceDeduction + loanDeduction + penaltyDeduction + otherDeduction
+  );
+  const totalDeductions = roundINR(totalStatutoryDeductions + totalOtherDeductions);
 
   const unclampedNetPay = roundINR(grossSalary - totalDeductions);
   const netPay = Math.max(0, unclampedNetPay);
@@ -271,6 +267,8 @@ export function calculateMonthlyPayroll(input: MonthlyCalculationInput): Monthly
       loanDeduction,
       penaltyDeduction,
       otherDeduction,
+      totalStatutoryDeductions,
+      totalOtherDeductions,
       totalDeductions,
     },
     netPay,

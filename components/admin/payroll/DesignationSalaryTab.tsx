@@ -22,6 +22,8 @@ export function DesignationSalaryTab({
   const [basicSalary, setBasicSalary] = useState("15000");
   const [hra, setHra] = useState("0");
   const [conveyanceAllowance, setConveyanceAllowance] = useState("0");
+  const [mobileAllowance, setMobileAllowance] = useState("0");
+  const [raincoatAllowance, setRaincoatAllowance] = useState("0");
   const [medicalAllowance, setMedicalAllowance] = useState("0");
   const [specialAllowance, setSpecialAllowance] = useState("0");
   const [otherAllowance, setOtherAllowance] = useState("0");
@@ -31,6 +33,8 @@ export function DesignationSalaryTab({
   const [esiEmployeeAmount, setEsiEmployeeAmount] = useState("0");
   const [ptApplicable, setPtApplicable] = useState(false);
   const [ptAmount, setPtAmount] = useState("0");
+  const [tdsApplicable, setTdsApplicable] = useState(false);
+  const [tdsAmount, setTdsAmount] = useState("0");
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -46,6 +50,8 @@ export function DesignationSalaryTab({
       setBasicSalary(String(c?.basicSalary ?? "15000"));
       setHra(String(c?.hra ?? "0"));
       setConveyanceAllowance(String(c?.conveyanceAllowance ?? "0"));
+      setMobileAllowance(String(c?.mobileAllowance ?? "0"));
+      setRaincoatAllowance(String(c?.raincoatAllowance ?? "0"));
       setMedicalAllowance(String(c?.medicalAllowance ?? "0"));
       setSpecialAllowance(String(c?.specialAllowance ?? "0"));
       setOtherAllowance(String(c?.otherAllowance ?? "0"));
@@ -55,6 +61,8 @@ export function DesignationSalaryTab({
       setEsiEmployeeAmount(String(c?.esiEmployeeAmount ?? "0"));
       setPtApplicable(Boolean(c?.ptApplicable));
       setPtAmount(String(c?.ptAmount ?? "0"));
+      setTdsApplicable(Boolean(c?.tdsApplicable));
+      setTdsAmount(String(c?.tdsAmount ?? "0"));
       setNotes(c?.notes || "");
     } else {
       const firstUnconfigured = designationSalaries.find((d) => !d.config)?.designation || "";
@@ -63,6 +71,8 @@ export function DesignationSalaryTab({
       setBasicSalary("15000");
       setHra("0");
       setConveyanceAllowance("0");
+      setMobileAllowance("0");
+      setRaincoatAllowance("0");
       setMedicalAllowance("0");
       setSpecialAllowance("0");
       setOtherAllowance("0");
@@ -72,6 +82,8 @@ export function DesignationSalaryTab({
       setEsiEmployeeAmount("0");
       setPtApplicable(false);
       setPtAmount("0");
+      setTdsApplicable(false);
+      setTdsAmount("0");
       setNotes("");
     }
     setModalOpen(true);
@@ -81,9 +93,17 @@ export function DesignationSalaryTab({
     (Number(basicSalary) || 0) +
     (Number(hra) || 0) +
     (Number(conveyanceAllowance) || 0) +
+    (Number(mobileAllowance) || 0) +
+    (Number(raincoatAllowance) || 0) +
     (Number(medicalAllowance) || 0) +
     (Number(specialAllowance) || 0) +
     (Number(otherAllowance) || 0);
+
+  const liveStatutoryDeductions =
+    (pfApplicable ? Math.max(0, Number(pfEmployeeAmount) || 0) : 0) +
+    (esiApplicable ? Math.max(0, Number(esiEmployeeAmount) || 0) : 0) +
+    (ptApplicable ? Math.max(0, Number(ptAmount) || 0) : 0) +
+    (tdsApplicable ? Math.max(0, Number(tdsAmount) || 0) : 0);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -95,6 +115,8 @@ export function DesignationSalaryTab({
         basicSalary: Number(basicSalary) || 0,
         hra: Number(hra) || 0,
         conveyanceAllowance: Number(conveyanceAllowance) || 0,
+        mobileAllowance: Number(mobileAllowance) || 0,
+        raincoatAllowance: Number(raincoatAllowance) || 0,
         medicalAllowance: Number(medicalAllowance) || 0,
         specialAllowance: Number(specialAllowance) || 0,
         otherAllowance: Number(otherAllowance) || 0,
@@ -104,6 +126,8 @@ export function DesignationSalaryTab({
         esiEmployeeAmount: Number(esiEmployeeAmount) || 0,
         ptApplicable,
         ptAmount: Number(ptAmount) || 0,
+        tdsApplicable,
+        tdsAmount: Number(tdsAmount) || 0,
         notes,
       });
       if (!res.success) {
@@ -155,10 +179,10 @@ export function DesignationSalaryTab({
             <tr>
               <th className="px-4 py-3">Designation</th>
               <th className="px-4 py-3 text-center">Employees (Active)</th>
-              <th className="px-4 py-3 text-right">Standard Basic</th>
+              <th className="px-4 py-3 text-right">Basic Pay + DA</th>
               <th className="px-4 py-3 text-right">Allowances</th>
               <th className="px-4 py-3 text-right">Standard Monthly Gross</th>
-              <th className="px-4 py-3">Statutory Defaults</th>
+              <th className="px-4 py-3">Statutory Deductions</th>
               <th className="px-4 py-3">Last Updated</th>
               <th className="px-4 py-3 text-right">Action</th>
             </tr>
@@ -176,6 +200,8 @@ export function DesignationSalaryTab({
                 const allowances = c
                   ? c.hra +
                     c.conveyanceAllowance +
+                    (c.mobileAllowance || 0) +
+                    (c.raincoatAllowance || 0) +
                     c.medicalAllowance +
                     c.specialAllowance +
                     c.otherAllowance
@@ -222,7 +248,12 @@ export function DesignationSalaryTab({
                               PT ({formatINR(c.ptAmount)})
                             </span>
                           )}
-                          {!c.pfApplicable && !c.esiApplicable && !c.ptApplicable && (
+                          {c.tdsApplicable && (
+                            <span className="px-1.5 py-0.5 text-[10px] rounded bg-slate-100 text-slate-700 border border-slate-200">
+                              TDS ({formatINR(c.tdsAmount)})
+                            </span>
+                          )}
+                          {!c.pfApplicable && !c.esiApplicable && !c.ptApplicable && !c.tdsApplicable && (
                             <span className="text-xs text-slate-400">None</span>
                           )}
                         </div>
@@ -322,14 +353,16 @@ export function DesignationSalaryTab({
                     Monthly Gross: {formatINR(liveGross)}
                   </span>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   {[
-                    ["Basic Salary *", basicSalary, setBasicSalary],
+                    ["Basic Pay + DA *", basicSalary, setBasicSalary],
                     ["HRA", hra, setHra],
-                    ["Conveyance", conveyanceAllowance, setConveyanceAllowance],
-                    ["Medical", medicalAllowance, setMedicalAllowance],
+                    ["Conveyance Allowance", conveyanceAllowance, setConveyanceAllowance],
+                    ["Medical Allowance", medicalAllowance, setMedicalAllowance],
+                    ["Mobile Allowance", mobileAllowance, setMobileAllowance],
+                    ["Raincoat Allowance", raincoatAllowance, setRaincoatAllowance],
                     ["Special Allowance", specialAllowance, setSpecialAllowance],
-                    ["Other Allowance", otherAllowance, setOtherAllowance],
+                    ["Other Fixed Allowance", otherAllowance, setOtherAllowance],
                   ].map(([label, val, setter]: any) => (
                     <div key={label}>
                       <label className="block text-xs font-medium text-slate-700 mb-1">{label}</label>
@@ -346,15 +379,20 @@ export function DesignationSalaryTab({
                 </div>
               </div>
 
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-[#091329]">
-                  <ShieldCheck className="h-4 w-4" /> Optional Statutory Reference Defaults
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[#091329]">
+                    <ShieldCheck className="h-4 w-4" /> Statutory Deductions (Debit Side — Only Deducted When Checked)
+                  </div>
+                  <span className="text-xs font-semibold text-rose-700">
+                    Total Statutory Deductions: {formatINR(liveStatutoryDeductions)}
+                  </span>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                   <div className="bg-white p-2.5 rounded-lg border border-slate-200 space-y-1.5">
                     <label className="inline-flex items-center gap-1.5 font-medium">
                       <input type="checkbox" checked={pfApplicable} onChange={(e) => setPfApplicable(e.target.checked)} />
-                      PF Applicable
+                      Provident Fund (PF)
                     </label>
                     {pfApplicable && (
                       <input
@@ -371,7 +409,7 @@ export function DesignationSalaryTab({
                   <div className="bg-white p-2.5 rounded-lg border border-slate-200 space-y-1.5">
                     <label className="inline-flex items-center gap-1.5 font-medium">
                       <input type="checkbox" checked={esiApplicable} onChange={(e) => setEsiApplicable(e.target.checked)} />
-                      ESI Applicable
+                      Employee State Insurance (ESI)
                     </label>
                     {esiApplicable && (
                       <input
@@ -388,7 +426,7 @@ export function DesignationSalaryTab({
                   <div className="bg-white p-2.5 rounded-lg border border-slate-200 space-y-1.5">
                     <label className="inline-flex items-center gap-1.5 font-medium">
                       <input type="checkbox" checked={ptApplicable} onChange={(e) => setPtApplicable(e.target.checked)} />
-                      PT Applicable
+                      Professional Tax (PT)
                     </label>
                     {ptApplicable && (
                       <input
@@ -402,6 +440,28 @@ export function DesignationSalaryTab({
                       />
                     )}
                   </div>
+                  <div className="bg-white p-2.5 rounded-lg border border-slate-200 space-y-1.5">
+                    <label className="inline-flex items-center gap-1.5 font-medium">
+                      <input type="checkbox" checked={tdsApplicable} onChange={(e) => setTdsApplicable(e.target.checked)} />
+                      Tax Deducted at Source (TDS)
+                    </label>
+                    {tdsApplicable && (
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        placeholder="TDS INR"
+                        value={tdsAmount}
+                        onChange={(e) => setTdsAmount(e.target.value)}
+                        className="w-full border border-slate-300 rounded px-2 py-1 text-xs"
+                      />
+                    )}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-200 text-xs">
+                  <span>Total Earnings: <strong>{formatINR(liveGross)}</strong></span>
+                  <span>Total Deductions: <strong className="text-rose-700">{formatINR(liveStatutoryDeductions)}</strong></span>
+                  <span>Net Payable Preview: <strong className="text-[#091329]">{formatINR(Math.max(0, liveGross - liveStatutoryDeductions))}</strong></span>
                 </div>
               </div>
 

@@ -225,7 +225,13 @@ export async function generatePayslipPdfBuffer(snapshot: PayslipSnapshot): Promi
   const attSummaryBandH = 20;
   const leaveBalanceBandH = 32;
 
-  const earnings = (snapshot.earnings || []).filter((e) => e.label === "Basic Salary" || e.label === "Basic Pay and DA" || roundINR(e.amount) > 0);
+  const earnings = (snapshot.earnings || []).filter(
+    (e) =>
+      e.label === "Basic Pay + DA" ||
+      e.label === "Basic Salary" ||
+      e.label === "Basic Pay and DA" ||
+      roundINR(e.amount) > 0
+  );
   const deductions = (snapshot.deductions || []).filter((d) => roundINR(d.amount) > 0);
   const earnDedHeaderH = 19;
   const minBodyRows = 6;
