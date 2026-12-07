@@ -96,6 +96,8 @@ function createInMemoryPayrollMockDb() {
     salaryRevision: [] as any[],
     dutySession: [] as any[],
     employeeLeaveRequest: [] as any[],
+    employeeAttendanceOverride: [] as any[],
+    attendanceCorrectionLog: [] as any[],
     payrollPeriod: [] as any[],
     payrollEntry: [] as any[],
     payrollAdjustment: [] as any[],
@@ -231,15 +233,108 @@ function createInMemoryPayrollMockDb() {
     },
     dutySession: {
       findMany: async ({ where }: any) =>
-        store.dutySession.filter((d) => !where?.employeeId?.in || where.employeeId.in.includes(d.employeeId)),
+        store.dutySession.filter((d) => {
+          if (where?.employeeId && typeof where.employeeId === "string" && d.employeeId !== where.employeeId) return false;
+          if (where?.employeeId?.in && !where.employeeId.in.includes(d.employeeId)) return false;
+          return true;
+        }),
+      create: async ({ data }: any) => {
+        const created = { id: nextId("ds"), createdAt: new Date(), updatedAt: new Date(), ...data };
+        store.dutySession.push(created);
+        return created;
+      },
+      update: async ({ where, data }: any) => {
+        const idx = store.dutySession.findIndex((d) => d.id === where.id);
+        store.dutySession[idx] = { ...store.dutySession[idx], ...data, updatedAt: new Date() };
+        return store.dutySession[idx];
+      },
     },
     employeeLeaveRequest: {
-      findMany: async ({ where }: any) =>
-        store.employeeLeaveRequest.filter(
+      findUnique: async ({ where }: any) =>
+        store.employeeLeaveRequest.find((l) => l.id === where.id) || null,
+      findFirst: async ({ where }: any) =>
+        store.employeeLeaveRequest.find(
           (l) =>
-            (!where?.employeeId?.in || where.employeeId.in.includes(l.employeeId)) &&
-            (!where?.status?.in || where.status.in.includes(l.status))
+            (!where?.id?.not || l.id !== where.id.not) &&
+            (!where?.employeeId || l.employeeId === where.employeeId) &&
+            (!where?.status?.in || where.status.in.includes(l.status)) &&
+            (!where?.startDate?.lte || new Date(l.startDate) <= new Date(where.startDate.lte)) &&
+            (!where?.endDate?.gte || new Date(l.endDate) >= new Date(where.endDate.gte))
+        ) || null,
+      findMany: async ({ where }: any) =>
+        store.employeeLeaveRequest.filter((l) => {
+          if (where?.employeeId && typeof where.employeeId === "string" && l.employeeId !== where.employeeId) return false;
+          if (where?.employeeId?.in && !where.employeeId.in.includes(l.employeeId)) return false;
+          if (where?.status?.in && !where.status.in.includes(l.status)) return false;
+          if (where?.startDate?.lte && new Date(l.startDate) > new Date(where.startDate.lte)) return false;
+          if (where?.endDate?.gte && new Date(l.endDate) < new Date(where.endDate.gte)) return false;
+          return true;
+        }),
+      create: async ({ data }: any) => {
+        const created = { id: nextId("lv"), createdAt: new Date(), updatedAt: new Date(), ...data };
+        store.employeeLeaveRequest.push(created);
+        return created;
+      },
+      update: async ({ where, data }: any) => {
+        const idx = store.employeeLeaveRequest.findIndex((l) => l.id === where.id);
+        store.employeeLeaveRequest[idx] = { ...store.employeeLeaveRequest[idx], ...data, updatedAt: new Date() };
+        return store.employeeLeaveRequest[idx];
+      },
+    },
+    employeeAttendanceOverride: {
+      findUnique: async ({ where }: any) => {
+        const key = where?.employeeId_dateKey;
+        return (
+          store.employeeAttendanceOverride.find(
+            (o) => o.employeeId === key?.employeeId && o.dateKey === key?.dateKey
+          ) || null
+        );
+      },
+      findMany: async ({ where }: any) =>
+        store.employeeAttendanceOverride.filter(
+          (o) =>
+            (!where?.employeeId?.in || where.employeeId.in.includes(o.employeeId)) &&
+            (!where?.dateKey?.in || where.dateKey.in.includes(o.dateKey))
         ),
+      upsert: async ({ where, update, create }: any) => {
+        const key = where?.employeeId_dateKey;
+        const idx = store.employeeAttendanceOverride.findIndex(
+          (o) => o.employeeId === key?.employeeId && o.dateKey === key?.dateKey
+        );
+        if (idx >= 0) {
+          store.employeeAttendanceOverride[idx] = {
+            ...store.employeeAttendanceOverride[idx],
+            ...update,
+            updatedAt: new Date(),
+          };
+          return store.employeeAttendanceOverride[idx];
+        }
+        const created = { id: nextId("ov"), createdAt: new Date(), updatedAt: new Date(), ...create };
+        store.employeeAttendanceOverride.push(created);
+        return created;
+      },
+      deleteMany: async ({ where }: any) => {
+        store.employeeAttendanceOverride = store.employeeAttendanceOverride.filter(
+          (o) =>
+            !(
+              (!where?.employeeId || o.employeeId === where.employeeId) &&
+              (!where?.dateKey?.in || where.dateKey.in.includes(o.dateKey)) &&
+              (!where?.status?.in || where.status.in.includes(o.status))
+            )
+        );
+        return { count: 1 };
+      },
+    },
+    attendanceCorrectionLog: {
+      findMany: async ({ where }: any) =>
+        store.attendanceCorrectionLog
+          .filter((c) => !where?.employeeId || c.employeeId === where.employeeId)
+          .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
+      create: async ({ data }: any) => {
+        const created = { id: nextId("aclog"), createdAt: new Date(), ...data };
+        store.attendanceCorrectionLog.push(created);
+        return created;
+      },
     },
     payrollPeriod: {
       findUnique: async ({ where, include }: any) => {
@@ -1184,6 +1279,168 @@ async function runPayrollTests() {
   assert.strictEqual(novCheck.periodLabel, "November 2026");
   assert.strictEqual(novCheck.status, "PAYMENT_PARTIALLY_COMPLETED");
   console.log("PASS: 13. Dec 2026 PDF/snapshot line items, Controlled Post-Approval Correction, & Jan 2027 period isolation");
+
+  // 14. Admin-Controlled Attendance & Leave Management (Section 8)
+  const janEmp3 = janPrepared.entries.find((e: any) => e.employeeCode === "SE101RAJK01");
+  // Initially Jan 2027 (todayISTOverride 2027-01-05): Jan 1, 2, 4, 5 are unmarked (Jan 3 is Sunday -> weekly off)
+  assert.ok(janEmp3.unapprovedAbsenceDays >= 4);
+  const initialJanNet = janEmp3.netPay; // 31100 (0 LWP until reviewed)
+
+  // (a) Mark 2027-01-01 as ABSENT -> immediate 1 day LWP deduction
+  await PayrollService.correctDailyAttendance(
+    {
+      payrollEntryId: janEmp3.id,
+      dateKey: "2027-01-01",
+      status: "ABSENT",
+      reason: "Confirmed absence on New Year shift",
+      todayISTOverride: "2027-01-05",
+    },
+    actor
+  );
+  let janDetail = await PayrollService.getEntryAttendanceDetail(janEmp3.id, "2027-01-05");
+  assert.strictEqual(janDetail.summary.adminAbsentDays, 1);
+  assert.ok(janDetail.summary.lwpDeduction > 0, "Admin-marked Absent must calculate LWP deduction");
+  assert.ok(janDetail.summary.netPay < initialJanNet);
+
+  // (b) Correct the Absent day (2027-01-01) back to PRESENT (with check-in/check-out) -> LWP removed!
+  await PayrollService.correctDailyAttendance(
+    {
+      payrollEntryId: janEmp3.id,
+      dateKey: "2027-01-01",
+      status: "PRESENT",
+      checkInTime: "09:00",
+      checkOutTime: "18:00",
+      reason: "Employee missed app punch-in, duty verified by supervisor",
+      todayISTOverride: "2027-01-05",
+    },
+    actor
+  );
+  janDetail = await PayrollService.getEntryAttendanceDetail(janEmp3.id, "2027-01-05");
+  assert.strictEqual(janDetail.summary.presentDays, 1);
+  assert.strictEqual(janDetail.summary.adminAbsentDays, 0);
+  assert.strictEqual(janDetail.summary.lwpDeduction, 0);
+  assert.strictEqual(janDetail.summary.netPay, initialJanNet);
+
+  // (c) Change unmarked day 2027-01-02 to PRESENT
+  await PayrollService.correctDailyAttendance(
+    {
+      payrollEntryId: janEmp3.id,
+      dateKey: "2027-01-02",
+      status: "PRESENT",
+      checkInTime: "08:45",
+      checkOutTime: "17:45",
+      reason: "Manual shift log recovery",
+      todayISTOverride: "2027-01-05",
+    },
+    actor
+  );
+  janDetail = await PayrollService.getEntryAttendanceDetail(janEmp3.id, "2027-01-05");
+  assert.strictEqual(janDetail.summary.presentDays, 2);
+
+  // (d) Mark 2027-01-04 as PAID_LEAVE (SICK) -> no LWP deduction
+  await PayrollService.correctDailyAttendance(
+    {
+      payrollEntryId: janEmp3.id,
+      dateKey: "2027-01-04",
+      status: "PAID_LEAVE",
+      leaveCategory: "SICK",
+      reason: "Medical certificate submitted",
+      todayISTOverride: "2027-01-05",
+    },
+    actor
+  );
+  janDetail = await PayrollService.getEntryAttendanceDetail(janEmp3.id, "2027-01-05");
+  assert.strictEqual(janDetail.summary.paidLeaveDays, 1);
+  assert.strictEqual(janDetail.summary.lwpDeduction, 0);
+
+  // (e) Mark 2027-01-05 as UNPAID_LEAVE (LWP) -> LWP deduction increases
+  await PayrollService.correctDailyAttendance(
+    {
+      payrollEntryId: janEmp3.id,
+      dateKey: "2027-01-05",
+      status: "UNPAID_LEAVE",
+      reason: "Unpaid leave requested",
+      todayISTOverride: "2027-01-05",
+    },
+    actor
+  );
+  janDetail = await PayrollService.getEntryAttendanceDetail(janEmp3.id, "2027-01-05");
+  assert.strictEqual(janDetail.summary.unpaidLeaveDays, 1);
+  assert.strictEqual(janDetail.summary.totalPayableDays, 30);
+  const expectedOneDayLwp = Math.round(((31100 / 31) + Number.EPSILON) * 100) / 100;
+  assert.strictEqual(janDetail.summary.lwpDeduction, expectedOneDayLwp);
+  assert.strictEqual(janDetail.summary.netPay, Math.round((31100 - expectedOneDayLwp + Number.EPSILON) * 100) / 100);
+
+  // (f) Correct that approved LWP leave entry on 2027-01-05 to CASUAL Paid Leave -> LWP deduction returns to 0!
+  const lwpLeave = janDetail.leaveRequests.find((l: any) => l.leaveCategory === "LWP" && l.status === "APPROVED");
+  assert.ok(lwpLeave, "Approved LWP leave record must exist");
+  await PayrollService.correctLeaveRequestFromPayroll(
+    {
+      payrollEntryId: janEmp3.id,
+      leaveRequestId: lwpLeave.id,
+      leaveCategory: "CASUAL",
+      status: "APPROVED",
+      reason: "Converted LWP to Casual Paid Leave after balance check",
+      todayISTOverride: "2027-01-05",
+    },
+    actor
+  );
+  janDetail = await PayrollService.getEntryAttendanceDetail(janEmp3.id, "2027-01-05");
+  assert.strictEqual(janDetail.summary.unpaidLeaveDays, 0);
+  assert.strictEqual(janDetail.summary.paidLeaveDays, 2);
+  assert.strictEqual(janDetail.summary.totalPayableDays, 31);
+  assert.strictEqual(janDetail.summary.lwpDeduction, 0);
+  assert.strictEqual(janDetail.summary.netPay, 31100);
+
+  // (g) Verify Audit Trail retains original & modified records with admin identity & reason
+  assert.ok(janDetail.correctionLogs.length >= 6, "Every manual attendance/leave correction must be audited");
+  const latestLog = janDetail.correctionLogs[0];
+  assert.strictEqual(latestLog.adminEmail, actor.email);
+  assert.strictEqual(latestLog.reason, "Converted LWP to Casual Paid Leave after balance check");
+  assert.ok(latestLog.previousStatus.includes("LWP") && latestLog.newStatus.includes("CASUAL"));
+
+  // (h) Approve Jan 2027 & generate payslip PDF -> verify corrected attendance reflected on payslip, and locked entry blocks edits
+  for (const e of janPrepared.entries) {
+    await PayrollService.reviewEntryAttendance(
+      { payrollEntryId: e.id, reviewedUnapprovedDeductDays: 0, attendanceReviewNotes: "Verified" },
+      actor
+    );
+  }
+  await PayrollService.approvePayrollPeriod(janPrepared.id, "Jan 2027 approved after attendance review", actor);
+  await PayrollService.generatePayslipsForPeriod({ periodId: janPrepared.id, employeeIds: [janEmp3.employeeId] }, actor);
+  const janEmp3Payslip = store.payslip.find(
+    (ps) => ps.payrollPeriodId === janPrepared.id && ps.employeeId === janEmp3.employeeId && !ps.isVoided
+  );
+  assert.strictEqual(janEmp3Payslip.snapshotData.attendance.presentDays, 2);
+  assert.strictEqual(janEmp3Payslip.snapshotData.attendance.paidLeaveDays, 2);
+  assert.strictEqual(janEmp3Payslip.snapshotData.attendance.unpaidLeaveDays, 0);
+  assert.strictEqual(janEmp3Payslip.snapshotData.attendance.totalPayableDays, 31);
+  const { pdfBytes: janPdfBytes } = await PayrollService.generatePayslipPdfBytes(janEmp3Payslip.id);
+  const janPdf = await PDFDocument.load(janPdfBytes);
+  assert.strictEqual(janPdf.getPageCount(), 1);
+
+  await assert.rejects(
+    () =>
+      PayrollService.correctDailyAttendance(
+        {
+          payrollEntryId: janEmp3.id,
+          dateKey: "2027-01-01",
+          status: "ABSENT",
+          reason: "Unauthorized post-lock attempt",
+        },
+        actor
+      ),
+    /approved and locked/
+  );
+
+  // (i) Verify Server Actions enforce PERMISSIONS.PAYROLL_PREPARE authorization guard
+  assert.ok(
+    payrollActionsSrc.includes("correctDailyAttendanceAction") &&
+      payrollActionsSrc.includes("correctLeaveRequestFromPayrollAction") &&
+      payrollActionsSrc.includes("requirePayrollPermission(PERMISSIONS.PAYROLL_PREPARE)"),
+    "Attendance & leave correction actions must enforce PAYROLL_PREPARE permission"
+  );
+  console.log("PASS: 14. Admin-controlled attendance/leave corrections, payroll/payslip sync, audit trail, & RBAC guard");
 
   setPayrollDb(undefined);
   setDesignationSalaryDb(undefined);

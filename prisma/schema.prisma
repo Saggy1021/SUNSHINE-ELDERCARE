@@ -703,6 +703,7 @@ model Employee {
   dutySessions DutySession[]
   leaveRequests EmployeeLeaveRequest[]
   attendanceCorrections AttendanceCorrectionLog[]
+  attendanceOverrides   EmployeeAttendanceOverride[]
   emergencyIncidents EmergencyIncident[] @relation("EmergencyResponder")
 
   // Payroll & Compensation Relations
@@ -1402,6 +1403,7 @@ model AttendanceCorrectionLog {
   dutySession   DutySession? @relation(fields: [dutySessionId], references: [id], onDelete: SetNull)
   employeeId    String
   employee      Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  dateKey       String?      // Optional YYYY-MM-DD (IST) for daily attendance/leave audit queries
   adminUserId   String
   adminEmail    String
   reason        String       @db.Text
@@ -1410,7 +1412,28 @@ model AttendanceCorrectionLog {
   createdAt     DateTime     @default(now())
 
   @@index([employeeId])
+  @@index([employeeId, dateKey])
   @@index([dutySessionId])
+}
+
+model EmployeeAttendanceOverride {
+  id             String    @id @default(cuid())
+  employeeId     String
+  employee       Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  dateKey        String    // YYYY-MM-DD in Asia/Kolkata
+  status         String    // PRESENT | ABSENT | PAID_LEAVE | UNPAID_LEAVE
+  leaveCategory  String?   // CASUAL | SICK | EARNED | LWP
+  checkInTime    DateTime?
+  checkOutTime   DateTime?
+  dutyMinutes    Int?
+  reason         String    @db.Text
+  updatedById    String
+  updatedByEmail String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([employeeId, dateKey])
+  @@index([employeeId, dateKey])
 }
 
 // --- Phase 23: Monthly Excess Care Hours Statement & Management Reporting ---

@@ -281,6 +281,52 @@ export async function reviewEntryAttendanceAction(input: {
   }
 }
 
+export async function getEntryAttendanceDetailAction(payrollEntryId: string) {
+  try {
+    await requirePayrollPermission(PERMISSIONS.PAYROLL_VIEW);
+    const detail = await PayrollService.getEntryAttendanceDetail(payrollEntryId);
+    return { success: true as const, detail };
+  } catch (error: any) {
+    return wrapActionError(error, "Failed to load attendance & leave detail.");
+  }
+}
+
+export async function correctDailyAttendanceAction(input: {
+  payrollEntryId: string;
+  dateKey: string;
+  status: "PRESENT" | "ABSENT" | "PAID_LEAVE" | "UNPAID_LEAVE";
+  leaveCategory?: "CASUAL" | "SICK" | "EARNED" | "LWP";
+  checkInTime?: string;
+  checkOutTime?: string;
+  reason: string;
+}) {
+  try {
+    const actor = await requirePayrollPermission(PERMISSIONS.PAYROLL_PREPARE);
+    await PayrollService.correctDailyAttendance(input, actor);
+    return { success: true as const };
+  } catch (error: any) {
+    return wrapActionError(error, "Failed to save attendance correction.");
+  }
+}
+
+export async function correctLeaveRequestFromPayrollAction(input: {
+  payrollEntryId: string;
+  leaveRequestId: string;
+  leaveCategory: "CASUAL" | "SICK" | "EARNED" | "LWP";
+  status: "APPROVED" | "REJECTED" | "CANCELLED";
+  startDate?: string;
+  endDate?: string;
+  reason: string;
+}) {
+  try {
+    const actor = await requirePayrollPermission(PERMISSIONS.PAYROLL_PREPARE);
+    await PayrollService.correctLeaveRequestFromPayroll(input, actor);
+    return { success: true as const };
+  } catch (error: any) {
+    return wrapActionError(error, "Failed to update leave record.");
+  }
+}
+
 export async function updateLeaveCategoryAction(input: {
   leaveRequestId: string;
   leaveCategory: "CASUAL" | "SICK" | "EARNED" | "LWP";

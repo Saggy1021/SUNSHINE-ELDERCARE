@@ -19,6 +19,7 @@ import {
   aggregateMonthlyAttendanceForEmployees,
   getEmployeeLeaveSummariesForPayrollPeriod,
   getMonthBoundsIST,
+  toISTDateKey,
 } from "./attendance-integration";
 import { generatePayslipPdfBuffer } from "./payslip-pdf";
 import { buildPayslipSnapshot } from "./snapshot";
@@ -1134,6 +1135,864 @@ export class PayrollService {
         action: "ATTENDANCE_DISCREPANCY_REVIEWED",
         summary: `Reviewed attendance for ${entry.employee.employeeId}: confirmed ${confirmedDeductDays} unpaid absence day(s).`,
         metadata: { confirmedDeductDays, notes: input.attendanceReviewNotes || null },
+      });
+    });
+
+    return { success: true };
+  }
+
+  private static parseISTDayBounds(dateKey: string): { dayStart: Date; dayEnd: Date } {
+    const match = dateKey.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) {
+      throw new Error("Invalid date format. Expected YYYY-MM-DD.");
+    }
+    return {
+      dayStart: new Date(`${dateKey}T00:00:00.000+05:30`),
+      dayEnd: new Date(`${dateKey}T23:59:59.999+05:30`),
+    };
+  }
+
+  private static shiftDateKeyIST(dateKey: string, deltaDays: number): string {
+    const probe = new Date(`${dateKey}T12:00:00.000+05:30`);
+    probe.setUTCDate(probe.getUTCDate() + deltaDays);
+    return toISTDateKey(probe);
+  }
+
+  private static async detachDateFromLeaveRequests(
+    tx: any,
+    params: {
+      employeeId: string;
+      dateKey: string;
+      dayStart: Date;
+      dayEnd: Date;
+      reason: string;
+      actor: { userId: string; email?: string | null };
+    }
+  ) {
+    const overlapping = await tx.employeeLeaveRequest.findMany({
+      where: {
+        employeeId: params.employeeId,
+        status: { in: ["APPROVED", "PENDING"] },
+        startDate: { lte: params.dayEnd },
+        endDate: { gte: params.dayStart },
+      },
+      orderBy: { startDate: "asc" },
+    });
+
+    const affected: any[] = [];
+    for (const lv of overlapping) {
+      const startKey = toISTDateKey(new Date(lv.startDate));
+      const endKey = toISTDateKey(new Date(lv.endDate));
+      affected.push({
+        id: lv.id,
+        startDate: startKey,
+        endDate: endKey,
+        leaveCategory: lv.leaveCategory,
+        status: lv.status,
+      });
+
+      if (startKey === params.dateKey && endKey === params.dateKey) {
+        await tx.employeeLeaveRequest.update({
+          where: { id: lv.id },
+          data: {
+            status: "CANCELLED",
+            adminRemarks: `Overridden on ${params.dateKey}: ${params.reason}`,
+            reviewedById: params.actor.userId,
+            reviewedAt: new Date(),
+          },
+        });
+      } else if (startKey === params.dateKey && endKey > params.dateKey) {
+        const nextKey = this.shiftDateKeyIST(params.dateKey, 1);
+        const { dayStart: nextStart } = this.parseISTDayBounds(nextKey);
+        await tx.employeeLeaveRequest.update({
+          where: { id: lv.id },
+          data: {
+            startDate: nextStart,
+            totalDays: Math.max(1, (lv.totalDays || 1) - 1),
+            adminRemarks: `Adjusted (${params.dateKey} detached): ${params.reason}`,
+          },
+        });
+      } else if (endKey === params.dateKey && startKey < params.dateKey) {
+        const prevKey = this.shiftDateKeyIST(params.dateKey, -1);
+        const { dayEnd: prevEnd } = this.parseISTDayBounds(prevKey);
+        await tx.employeeLeaveRequest.update({
+          where: { id: lv.id },
+          data: {
+            endDate: prevEnd,
+            totalDays: Math.max(1, (lv.totalDays || 1) - 1),
+            adminRemarks: `Adjusted (${params.dateKey} detached): ${params.reason}`,
+          },
+        });
+      } else if (startKey < params.dateKey && endKey > params.dateKey) {
+        const prevKey = this.shiftDateKeyIST(params.dateKey, -1);
+        const nextKey = this.shiftDateKeyIST(params.dateKey, 1);
+        const { dayEnd: prevEnd } = this.parseISTDayBounds(prevKey);
+        const { dayStart: nextStart } = this.parseISTDayBounds(nextKey);
+        const firstDays =
+          Math.max(1, Math.round((prevEnd.getTime() - new Date(lv.startDate).getTime()) / 86400000));
+        const secondDays =
+          Math.max(1, Math.round((new Date(lv.endDate).getTime() - nextStart.getTime()) / 86400000));
+
+        await tx.employeeLeaveRequest.update({
+          where: { id: lv.id },
+          data: {
+            endDate: prevEnd,
+            totalDays: firstDays,
+            adminRemarks: `Split around ${params.dateKey}: ${params.reason}`,
+          },
+        });
+        await tx.employeeLeaveRequest.create({
+          data: {
+            employeeId: lv.employeeId,
+            startDate: nextStart,
+            endDate: lv.endDate,
+            totalDays: secondDays,
+            leaveCategory: lv.leaveCategory,
+            reason: lv.reason,
+            status: lv.status,
+            adminRemarks: `Split around ${params.dateKey}: ${params.reason}`,
+            reviewedById: lv.reviewedById,
+            reviewedAt: lv.reviewedAt,
+          },
+        });
+      }
+    }
+    return affected;
+  }
+
+  private static async resyncPayrollEntryFromLiveAttendance(
+    tx: any,
+    entry: any,
+    policy: any,
+    options?: { todayISTOverride?: string; reviewedUnapprovedOverride?: number }
+  ) {
+    const companyWeeklyOffs = parseWeeklyOffDays(policy.weeklyOffDays, [0]);
+    const lwpBasis = (policy.lwpDeductionBasis || "CALENDAR_DAYS") as LwpDeductionBasis;
+    const weeklyOffOverrides = new Map<string, number[]>();
+    if (entry.employee?.salaryStructure?.weeklyOffOverride) {
+      weeklyOffOverrides.set(
+        entry.employeeId,
+        parseWeeklyOffDays(entry.employee.salaryStructure.weeklyOffOverride, companyWeeklyOffs)
+      );
+    }
+
+    const reviewedMap = new Map<string, number>();
+    reviewedMap.set(
+      entry.employeeId,
+      options?.reviewedUnapprovedOverride !== undefined
+        ? options.reviewedUnapprovedOverride
+        : entry.reviewedUnapprovedDeductDays || 0
+    );
+
+    const attendanceMap = await aggregateMonthlyAttendanceForEmployees({
+      year: entry.payrollPeriod.year,
+      month: entry.payrollPeriod.month,
+      employeeIds: [entry.employeeId],
+      companyWeeklyOffDays: companyWeeklyOffs,
+      employeeWeeklyOffOverrides: weeklyOffOverrides,
+      existingReviewedUnapprovedMap: reviewedMap,
+      attendanceTrackingStartDateKey: policy.attendanceTrackingStartDateKey,
+      todayISTOverride: options?.todayISTOverride,
+      prismaClient: tx,
+    });
+    const att = attendanceMap.get(entry.employeeId)!;
+
+    const syncedCalc = calculateMonthlyPayroll({
+      components: {
+        basicSalary: toNumber(entry.basicSalary),
+        hra: toNumber(entry.hra),
+        conveyanceAllowance: toNumber(entry.conveyanceAllowance),
+        mobileAllowance: toNumber(entry.mobileAllowance),
+        raincoatAllowance: toNumber(entry.raincoatAllowance),
+        medicalAllowance: toNumber(entry.medicalAllowance),
+        specialAllowance: toNumber(entry.specialAllowance),
+        otherAllowance: toNumber(entry.otherAllowance),
+      },
+      statutory: {
+        pfApplicable: Boolean(entry.employee?.salaryStructure?.pfApplicable),
+        pfEmployeeAmount: entry.employee?.salaryStructure
+          ? toNumber(entry.employee.salaryStructure.pfEmployeeAmount)
+          : toNumber(entry.pfDeduction),
+        pfEmployerAmount: toNumber(entry.employee?.salaryStructure?.pfEmployerAmount),
+        esiApplicable: Boolean(entry.employee?.salaryStructure?.esiApplicable),
+        esiEmployeeAmount: entry.employee?.salaryStructure
+          ? toNumber(entry.employee.salaryStructure.esiEmployeeAmount)
+          : toNumber(entry.esiDeduction),
+        esiEmployerAmount: toNumber(entry.employee?.salaryStructure?.esiEmployerAmount),
+        ptApplicable: Boolean(entry.employee?.salaryStructure?.ptApplicable),
+        ptAmount: entry.employee?.salaryStructure
+          ? toNumber(entry.employee.salaryStructure.ptAmount)
+          : toNumber(entry.ptDeduction),
+        tdsApplicable: Boolean(entry.employee?.salaryStructure?.tdsApplicable),
+        tdsAmount: entry.employee?.salaryStructure
+          ? toNumber(entry.employee.salaryStructure.tdsAmount)
+          : toNumber(entry.tdsDeduction),
+      },
+      attendance: att,
+      adjustments: (entry.adjustments || []).map((a: any) => ({
+        type: a.type,
+        category: a.category,
+        title: a.title,
+        amount: toNumber(a.amount),
+        reason: a.reason,
+      })),
+      lwpDeductionBasis: lwpBasis,
+    });
+
+    const updated = await tx.payrollEntry.update({
+      where: { id: entry.id },
+      data: {
+        calendarDays: att.calendarDays,
+        presentDays: att.presentDays,
+        preTrackingDays: att.preTrackingDays || 0,
+        weeklyOffDays: att.weeklyOffDays,
+        holidayDays: att.holidayDays,
+        paidLeaveDays: att.paidLeaveDays,
+        unpaidLeaveDays: att.unpaidLeaveDays,
+        pendingLeaveDays: att.pendingLeaveDays,
+        unapprovedAbsenceDays: att.unapprovedAbsenceDays,
+        reviewedUnapprovedDeductDays: att.reviewedUnapprovedDeductDays,
+        totalPayableDays: syncedCalc.totalPayableDays,
+        totalDutyMinutes: att.totalDutyMinutes,
+        attendanceReviewed:
+          att.unmarkedDays === 0 && att.pendingLeaveDays === 0 ? true : entry.attendanceReviewed,
+        perDayRate: syncedCalc.deductions.perDayRate,
+        lwpDeduction: syncedCalc.deductions.lwpDeduction,
+        pfDeduction: syncedCalc.deductions.pfDeduction,
+        esiDeduction: syncedCalc.deductions.esiDeduction,
+        ptDeduction: syncedCalc.deductions.ptDeduction,
+        tdsDeduction: syncedCalc.deductions.tdsDeduction,
+        grossSalary: syncedCalc.grossSalary,
+        totalDeductions: syncedCalc.deductions.totalDeductions,
+        netPay: syncedCalc.netPay,
+        balanceAmount: Math.max(0, roundINR(syncedCalc.netPay - toNumber(entry.paidAmount))),
+      },
+    });
+
+    await recomputePeriodTotals(tx, entry.payrollPeriodId);
+    return { updated, att, syncedCalc };
+  }
+
+  static async getEntryAttendanceDetail(payrollEntryId: string, todayISTOverride?: string) {
+    const entry = await activeDb.payrollEntry.findUnique({
+      where: { id: payrollEntryId },
+      include: {
+        payrollPeriod: true,
+        employee: { include: { salaryStructure: true } },
+      },
+    });
+    if (!entry) throw new Error("Payroll entry not found.");
+
+    const policy = await this.getOrCreatePolicy();
+    const companyWeeklyOffs = parseWeeklyOffDays(policy.weeklyOffDays, [0]);
+    const weeklyOffOverrides = new Map<string, number[]>();
+    if (entry.employee?.salaryStructure?.weeklyOffOverride) {
+      weeklyOffOverrides.set(
+        entry.employeeId,
+        parseWeeklyOffDays(entry.employee.salaryStructure.weeklyOffOverride, companyWeeklyOffs)
+      );
+    }
+
+    const reviewedMap = new Map<string, number>();
+    reviewedMap.set(entry.employeeId, entry.reviewedUnapprovedDeductDays || 0);
+
+    const attendanceMap = await aggregateMonthlyAttendanceForEmployees({
+      year: entry.payrollPeriod.year,
+      month: entry.payrollPeriod.month,
+      employeeIds: [entry.employeeId],
+      companyWeeklyOffDays: companyWeeklyOffs,
+      employeeWeeklyOffOverrides: weeklyOffOverrides,
+      existingReviewedUnapprovedMap: reviewedMap,
+      attendanceTrackingStartDateKey: policy.attendanceTrackingStartDateKey,
+      todayISTOverride,
+      prismaClient: activeDb,
+    });
+    const att = attendanceMap.get(entry.employeeId)!;
+
+    const rawLogs =
+      typeof activeDb?.attendanceCorrectionLog?.findMany === "function"
+        ? await activeDb.attendanceCorrectionLog.findMany({
+            where: { employeeId: entry.employeeId },
+            orderBy: { createdAt: "desc" },
+            take: 60,
+          })
+        : [];
+
+    const correctionLogs = rawLogs.map((log: any) => {
+      let prevParsed: any = {};
+      let nextParsed: any = {};
+      try {
+        prevParsed = JSON.parse(log.previousState || "{}");
+      } catch {
+        prevParsed = { raw: log.previousState };
+      }
+      try {
+        nextParsed = JSON.parse(log.newState || "{}");
+      } catch {
+        nextParsed = { raw: log.newState };
+      }
+      return {
+        id: log.id,
+        dateKey: log.dateKey || nextParsed.dateKey || prevParsed.dateKey || null,
+        adminEmail: log.adminEmail,
+        reason: log.reason,
+        previousStatus: prevParsed.status || prevParsed.leaveCategory || "RECORD",
+        newStatus: nextParsed.status || nextParsed.leaveCategory || "UPDATED",
+        previousState: prevParsed,
+        newState: nextParsed,
+        createdAt: log.createdAt,
+      };
+    });
+
+    return {
+      entryId: entry.id,
+      periodId: entry.payrollPeriodId,
+      monthKey: entry.payrollPeriod.monthKey,
+      periodLabel: entry.payrollPeriod.periodLabel,
+      year: entry.payrollPeriod.year,
+      month: entry.payrollPeriod.month,
+      isLocked: Boolean(entry.isLocked),
+      isVoided: Boolean(entry.isVoided),
+      employee: {
+        id: entry.employee.id,
+        employeeCode: entry.employee.employeeId,
+        name: `${entry.employee.firstName} ${entry.employee.lastName}`.trim(),
+        designation: entry.employee.designation,
+      },
+      summary: {
+        calendarDays: att.calendarDays,
+        weeklyOffDays: att.weeklyOffDays,
+        holidayDays: att.holidayDays,
+        presentDays: att.presentDays,
+        preTrackingDays: att.preTrackingDays,
+        paidLeaveDays: att.paidLeaveDays,
+        unpaidLeaveDays: att.unpaidLeaveDays,
+        approvedLeaveDays: att.paidLeaveDays + att.unpaidLeaveDays,
+        pendingLeaveDays: att.pendingLeaveDays,
+        adminAbsentDays: att.adminAbsentDays,
+        unmarkedDays: att.unmarkedDays,
+        unapprovedAbsenceDays: att.unapprovedAbsenceDays,
+        reviewedUnapprovedDeductDays: toNumber(entry.reviewedUnapprovedDeductDays),
+        totalPayableDays: toNumber(entry.totalPayableDays),
+        perDayRate: toNumber(entry.perDayRate),
+        lwpDeduction: toNumber(entry.lwpDeduction),
+        grossSalary: toNumber(entry.grossSalary),
+        totalDeductions: toNumber(entry.totalDeductions),
+        netPay: toNumber(entry.netPay),
+        attendanceReviewNotes: entry.attendanceReviewNotes || "",
+      },
+      dailyBreakdown: att.dailyBreakdown,
+      leaveRequests: att.leaveRequestsInPeriod,
+      correctionLogs,
+    };
+  }
+
+  static async correctDailyAttendance(
+    input: {
+      payrollEntryId: string;
+      dateKey: string;
+      status: "PRESENT" | "ABSENT" | "PAID_LEAVE" | "UNPAID_LEAVE";
+      leaveCategory?: "CASUAL" | "SICK" | "EARNED" | "LWP";
+      checkInTime?: string;
+      checkOutTime?: string;
+      reason: string;
+      todayISTOverride?: string;
+    },
+    actor: { userId: string; email?: string | null }
+  ) {
+    const cleanReason = (input.reason || "").trim();
+    if (cleanReason.length < 3) {
+      throw new Error("A correction reason (at least 3 characters) is required for audit logging.");
+    }
+    const cleanDateKey = (input.dateKey || "").trim();
+    const { dayStart, dayEnd } = this.parseISTDayBounds(cleanDateKey);
+
+    const entry = await activeDb.payrollEntry.findUnique({
+      where: { id: input.payrollEntryId },
+      include: {
+        payrollPeriod: true,
+        employee: { include: { salaryStructure: true } },
+        adjustments: true,
+      },
+    });
+    if (!entry) throw new Error("Payroll entry not found.");
+    if (entry.isVoided) throw new Error("Voided payroll entries cannot be edited.");
+    if (entry.isLocked) {
+      throw new Error(
+        `Payroll for ${entry.payrollPeriod.periodLabel} is approved and locked. Void and regenerate the entry before modifying attendance.`
+      );
+    }
+
+    if (!cleanDateKey.startsWith(`${entry.payrollPeriod.monthKey}-`)) {
+      throw new Error(
+        `Date ${cleanDateKey} does not belong to payroll period ${entry.payrollPeriod.periodLabel} (${entry.payrollPeriod.monthKey}).`
+      );
+    }
+
+    const policy = await this.getOrCreatePolicy();
+    const companyWeeklyOffs = parseWeeklyOffDays(policy.weeklyOffDays, [0]);
+    const weeklyOffOverrides = new Map<string, number[]>();
+    if (entry.employee?.salaryStructure?.weeklyOffOverride) {
+      weeklyOffOverrides.set(
+        entry.employeeId,
+        parseWeeklyOffDays(entry.employee.salaryStructure.weeklyOffOverride, companyWeeklyOffs)
+      );
+    }
+
+    const beforeMap = await aggregateMonthlyAttendanceForEmployees({
+      year: entry.payrollPeriod.year,
+      month: entry.payrollPeriod.month,
+      employeeIds: [entry.employeeId],
+      companyWeeklyOffDays: companyWeeklyOffs,
+      employeeWeeklyOffOverrides: weeklyOffOverrides,
+      attendanceTrackingStartDateKey: policy.attendanceTrackingStartDateKey,
+      todayISTOverride: input.todayISTOverride,
+      prismaClient: activeDb,
+    });
+    const beforeDay = beforeMap.get(entry.employeeId)?.dailyBreakdown.find((d) => d.dateKey === cleanDateKey);
+    const previousStatus = beforeDay?.status || "UNMARKED";
+
+    if (beforeDay?.status === "HOLIDAY" || beforeDay?.status === "WEEKLY_OFF") {
+      throw new Error(
+        `${cleanDateKey} is a ${beforeDay.status === "HOLIDAY" ? "paid company holiday" : "scheduled weekly off"} under payroll policy and does not require absence deduction.`
+      );
+    }
+
+    const employeeName = `${entry.employee.firstName} ${entry.employee.lastName}`.trim();
+
+    await activeDb.$transaction(async (tx: any) => {
+      const existingSessions = await tx.dutySession.findMany({
+        where: {
+          employeeId: entry.employeeId,
+          startTime: { lte: dayEnd },
+          OR: [{ endTime: { gte: dayStart } }, { endTime: null, startTime: { gte: dayStart } }],
+        },
+        orderBy: { startTime: "asc" },
+      });
+      const existingDaySessions = existingSessions.filter(
+        (s: any) => toISTDateKey(new Date(s.startTime)) === cleanDateKey
+      );
+      const existingOverride =
+        typeof tx.employeeAttendanceOverride?.findUnique === "function"
+          ? await tx.employeeAttendanceOverride.findUnique({
+              where: {
+                employeeId_dateKey: { employeeId: entry.employeeId, dateKey: cleanDateKey },
+              },
+            })
+          : null;
+
+      let targetSessionId: string | null = existingDaySessions[0]?.id || null;
+      let targetLeaveCategory: string | null = null;
+      let startDt: Date | null = null;
+      let endDt: Date | null = null;
+      let durationMins = 0;
+      let detachedLeaves: any[] = [];
+
+      if (input.status === "PRESENT") {
+        const inStr = (input.checkInTime || "09:00").trim();
+        const outStr = (input.checkOutTime || "18:00").trim();
+        if (!/^\d{2}:\d{2}$/.test(inStr) || !/^\d{2}:\d{2}$/.test(outStr)) {
+          throw new Error("Check-in and check-out times must be in HH:mm format.");
+        }
+        startDt = new Date(`${cleanDateKey}T${inStr}:00.000+05:30`);
+        endDt = new Date(`${cleanDateKey}T${outStr}:00.000+05:30`);
+        if (isNaN(startDt.getTime()) || isNaN(endDt.getTime()) || endDt <= startDt) {
+          throw new Error("Check-out time must be later than check-in time.");
+        }
+        durationMins = Math.max(1, Math.round((endDt.getTime() - startDt.getTime()) / 60000));
+
+        if (existingDaySessions[0]) {
+          await tx.dutySession.update({
+            where: { id: existingDaySessions[0].id },
+            data: {
+              startTime: startDt,
+              endTime: endDt,
+              durationMinutes: durationMins,
+              status: "COMPLETED",
+              notes: `Admin correction (${actor.email || actor.userId}): ${cleanReason}`,
+            },
+          });
+        } else {
+          const createdSession = await tx.dutySession.create({
+            data: {
+              employeeId: entry.employeeId,
+              startTime: startDt,
+              endTime: endDt,
+              durationMinutes: durationMins,
+              status: "COMPLETED",
+              notes: `Manually marked Present by admin (${actor.email || actor.userId}): ${cleanReason}`,
+            },
+          });
+          targetSessionId = createdSession.id;
+        }
+
+        detachedLeaves = await this.detachDateFromLeaveRequests(tx, {
+          employeeId: entry.employeeId,
+          dateKey: cleanDateKey,
+          dayStart,
+          dayEnd,
+          reason: cleanReason,
+          actor,
+        });
+      } else if (input.status === "ABSENT") {
+        for (const s of existingDaySessions) {
+          if (s.status !== "CANCELLED") {
+            await tx.dutySession.update({
+              where: { id: s.id },
+              data: {
+                status: "CANCELLED",
+                notes: `Cancelled via admin Absent correction: ${cleanReason}`,
+              },
+            });
+          }
+        }
+        detachedLeaves = await this.detachDateFromLeaveRequests(tx, {
+          employeeId: entry.employeeId,
+          dateKey: cleanDateKey,
+          dayStart,
+          dayEnd,
+          reason: cleanReason,
+          actor,
+        });
+      } else {
+        targetLeaveCategory =
+          input.status === "UNPAID_LEAVE"
+            ? "LWP"
+            : input.leaveCategory && input.leaveCategory !== "LWP"
+            ? input.leaveCategory
+            : "CASUAL";
+
+        for (const s of existingDaySessions) {
+          if (s.status !== "CANCELLED") {
+            await tx.dutySession.update({
+              where: { id: s.id },
+              data: {
+                status: "CANCELLED",
+                notes: `Cancelled via admin ${input.status} correction: ${cleanReason}`,
+              },
+            });
+          }
+        }
+        detachedLeaves = await this.detachDateFromLeaveRequests(tx, {
+          employeeId: entry.employeeId,
+          dateKey: cleanDateKey,
+          dayStart,
+          dayEnd,
+          reason: cleanReason,
+          actor,
+        });
+
+        await tx.employeeLeaveRequest.create({
+          data: {
+            employeeId: entry.employeeId,
+            startDate: dayStart,
+            endDate: dayEnd,
+            totalDays: 1,
+            leaveCategory: targetLeaveCategory,
+            reason: cleanReason,
+            status: "APPROVED",
+            adminRemarks: `Marked ${targetLeaveCategory} by admin (${actor.email || actor.userId})`,
+            reviewedById: actor.userId,
+            reviewedAt: new Date(),
+          },
+        });
+      }
+
+      if (typeof tx.employeeAttendanceOverride?.upsert === "function") {
+        await tx.employeeAttendanceOverride.upsert({
+          where: {
+            employeeId_dateKey: { employeeId: entry.employeeId, dateKey: cleanDateKey },
+          },
+          update: {
+            status: input.status,
+            leaveCategory: targetLeaveCategory,
+            checkInTime: startDt,
+            checkOutTime: endDt,
+            dutyMinutes: input.status === "PRESENT" ? durationMins : 0,
+            reason: cleanReason,
+            updatedById: actor.userId,
+            updatedByEmail: actor.email || null,
+          },
+          create: {
+            employeeId: entry.employeeId,
+            dateKey: cleanDateKey,
+            status: input.status,
+            leaveCategory: targetLeaveCategory,
+            checkInTime: startDt,
+            checkOutTime: endDt,
+            dutyMinutes: input.status === "PRESENT" ? durationMins : 0,
+            reason: cleanReason,
+            updatedById: actor.userId,
+            updatedByEmail: actor.email || null,
+          },
+        });
+      }
+
+      const previousSnapshot = {
+        dateKey: cleanDateKey,
+        employeeCode: entry.employee.employeeId,
+        employeeName,
+        status: previousStatus,
+        leaveCategory: beforeDay?.leaveCategory || null,
+        dutySessions: existingDaySessions.map((s: any) => ({
+          id: s.id,
+          status: s.status,
+          startTime: s.startTime,
+          endTime: s.endTime,
+          durationMinutes: s.durationMinutes,
+        })),
+        detachedLeaves,
+        previousOverride: existingOverride
+          ? { status: existingOverride.status, leaveCategory: existingOverride.leaveCategory, reason: existingOverride.reason }
+          : null,
+      };
+      const newSnapshot = {
+        dateKey: cleanDateKey,
+        employeeCode: entry.employee.employeeId,
+        employeeName,
+        status: input.status,
+        leaveCategory: targetLeaveCategory,
+        checkInTime: startDt ? startDt.toISOString() : null,
+        checkOutTime: endDt ? endDt.toISOString() : null,
+        dutyMinutes: input.status === "PRESENT" ? durationMins : 0,
+        reason: cleanReason,
+      };
+
+      if (typeof tx.attendanceCorrectionLog?.create === "function") {
+        await tx.attendanceCorrectionLog.create({
+          data: {
+            dutySessionId: targetSessionId,
+            employeeId: entry.employeeId,
+            dateKey: cleanDateKey,
+            adminUserId: actor.userId,
+            adminEmail: actor.email || "admin",
+            reason: cleanReason,
+            previousState: JSON.stringify(previousSnapshot),
+            newState: JSON.stringify(newSnapshot),
+          },
+        });
+      }
+
+      const previousAdminAbsentAdjust =
+        previousStatus === "ABSENT" && input.status !== "ABSENT"
+          ? Math.max(0, (entry.reviewedUnapprovedDeductDays || 0) - 1)
+          : entry.reviewedUnapprovedDeductDays || 0;
+
+      await this.resyncPayrollEntryFromLiveAttendance(tx, entry, policy, {
+        todayISTOverride: input.todayISTOverride,
+        reviewedUnapprovedOverride: previousAdminAbsentAdjust,
+      });
+
+      await writePayrollAudit(tx, {
+        payrollPeriodId: entry.payrollPeriodId,
+        payrollEntryId: entry.id,
+        employeeId: entry.employeeId,
+        actorUserId: actor.userId,
+        actorEmail: actor.email,
+        action: "ATTENDANCE_DAILY_CORRECTED",
+        summary: `Corrected ${entry.employee.employeeId} (${employeeName}) attendance on ${cleanDateKey}: ${previousStatus} → ${input.status}${targetLeaveCategory ? ` (${targetLeaveCategory})` : ""}. Reason: ${cleanReason}`,
+        metadata: {
+          dateKey: cleanDateKey,
+          previousStatus,
+          newStatus: input.status,
+          leaveCategory: targetLeaveCategory,
+          reason: cleanReason,
+        },
+      });
+    });
+
+    return { success: true };
+  }
+
+  static async correctLeaveRequestFromPayroll(
+    input: {
+      payrollEntryId: string;
+      leaveRequestId: string;
+      leaveCategory: "CASUAL" | "SICK" | "EARNED" | "LWP";
+      status: "APPROVED" | "REJECTED" | "CANCELLED";
+      startDate?: string;
+      endDate?: string;
+      reason: string;
+      todayISTOverride?: string;
+    },
+    actor: { userId: string; email?: string | null }
+  ) {
+    const cleanReason = (input.reason || "").trim();
+    if (cleanReason.length < 3) {
+      throw new Error("A correction reason (at least 3 characters) is required for leave audit logging.");
+    }
+
+    const entry = await activeDb.payrollEntry.findUnique({
+      where: { id: input.payrollEntryId },
+      include: {
+        payrollPeriod: true,
+        employee: { include: { salaryStructure: true } },
+        adjustments: true,
+      },
+    });
+    if (!entry) throw new Error("Payroll entry not found.");
+    if (entry.isVoided) throw new Error("Voided payroll entries cannot be edited.");
+    if (entry.isLocked) {
+      throw new Error(
+        `Payroll for ${entry.payrollPeriod.periodLabel} is approved and locked. Void and regenerate the entry before correcting leave.`
+      );
+    }
+
+    const leave = await activeDb.employeeLeaveRequest.findUnique({
+      where: { id: input.leaveRequestId },
+    });
+    if (!leave || leave.employeeId !== entry.employeeId) {
+      throw new Error("Leave request not found for this employee.");
+    }
+
+    const oldStartKey = toISTDateKey(new Date(leave.startDate));
+    const oldEndKey = toISTDateKey(new Date(leave.endDate));
+    const newStartKey = input.startDate?.trim() || oldStartKey;
+    const newEndKey = input.endDate?.trim() || oldEndKey;
+    const { dayStart: newStart } = this.parseISTDayBounds(newStartKey);
+    const { dayEnd: newEnd } = this.parseISTDayBounds(newEndKey);
+    if (newEnd < newStart) {
+      throw new Error("Leave end date cannot be earlier than start date.");
+    }
+
+    const policy = await this.getOrCreatePolicy();
+    const employeeName = `${entry.employee.firstName} ${entry.employee.lastName}`.trim();
+
+    await activeDb.$transaction(async (tx: any) => {
+      if (input.status === "APPROVED") {
+        const overlap = await tx.employeeLeaveRequest.findFirst({
+          where: {
+            id: { not: leave.id },
+            employeeId: entry.employeeId,
+            status: { in: ["APPROVED", "PENDING"] },
+            startDate: { lte: newEnd },
+            endDate: { gte: newStart },
+          },
+        });
+        if (overlap) {
+          throw new Error("Updated leave dates overlap with another approved or pending leave request.");
+        }
+      }
+
+      const newTotalDays = Math.max(1, Math.round((newEnd.getTime() - newStart.getTime()) / 86400000));
+      await tx.employeeLeaveRequest.update({
+        where: { id: leave.id },
+        data: {
+          startDate: newStart,
+          endDate: newEnd,
+          totalDays: newTotalDays,
+          leaveCategory: input.leaveCategory,
+          status: input.status,
+          adminRemarks: `Admin correction (${actor.email || actor.userId}): ${cleanReason}`,
+          reviewedById: actor.userId,
+          reviewedAt: new Date(),
+        },
+      });
+
+      if (typeof tx.employeeAttendanceOverride?.deleteMany === "function") {
+        const oldKeys: string[] = [];
+        let cursor = oldStartKey;
+        while (cursor <= oldEndKey && oldKeys.length < 40) {
+          oldKeys.push(cursor);
+          cursor = this.shiftDateKeyIST(cursor, 1);
+        }
+        if (oldKeys.length > 0) {
+          await tx.employeeAttendanceOverride.deleteMany({
+            where: {
+              employeeId: entry.employeeId,
+              dateKey: { in: oldKeys },
+              status: { in: ["PAID_LEAVE", "UNPAID_LEAVE"] },
+            },
+          });
+        }
+      }
+
+      if (input.status === "APPROVED" && typeof tx.employeeAttendanceOverride?.upsert === "function") {
+        let cursor = newStartKey;
+        let guard = 0;
+        const ovStatus = input.leaveCategory === "LWP" ? "UNPAID_LEAVE" : "PAID_LEAVE";
+        while (cursor <= newEndKey && guard < 40) {
+          await tx.employeeAttendanceOverride.upsert({
+            where: {
+              employeeId_dateKey: { employeeId: entry.employeeId, dateKey: cursor },
+            },
+            update: {
+              status: ovStatus,
+              leaveCategory: input.leaveCategory,
+              checkInTime: null,
+              checkOutTime: null,
+              dutyMinutes: 0,
+              reason: cleanReason,
+              updatedById: actor.userId,
+              updatedByEmail: actor.email || null,
+            },
+            create: {
+              employeeId: entry.employeeId,
+              dateKey: cursor,
+              status: ovStatus,
+              leaveCategory: input.leaveCategory,
+              checkInTime: null,
+              checkOutTime: null,
+              dutyMinutes: 0,
+              reason: cleanReason,
+              updatedById: actor.userId,
+              updatedByEmail: actor.email || null,
+            },
+          });
+          cursor = this.shiftDateKeyIST(cursor, 1);
+          guard++;
+        }
+      }
+
+      if (typeof tx.attendanceCorrectionLog?.create === "function") {
+        await tx.attendanceCorrectionLog.create({
+          data: {
+            employeeId: entry.employeeId,
+            dateKey: newStartKey,
+            adminUserId: actor.userId,
+            adminEmail: actor.email || "admin",
+            reason: cleanReason,
+            previousState: JSON.stringify({
+              dateKey: oldStartKey,
+              endDate: oldEndKey,
+              employeeCode: entry.employee.employeeId,
+              employeeName,
+              status: `${leave.status} (${leave.leaveCategory})`,
+              leaveCategory: leave.leaveCategory,
+            }),
+            newState: JSON.stringify({
+              dateKey: newStartKey,
+              endDate: newEndKey,
+              employeeCode: entry.employee.employeeId,
+              employeeName,
+              status: `${input.status} (${input.leaveCategory})`,
+              leaveCategory: input.leaveCategory,
+              reason: cleanReason,
+            }),
+          },
+        });
+      }
+
+      await this.resyncPayrollEntryFromLiveAttendance(tx, entry, policy, {
+        todayISTOverride: input.todayISTOverride,
+      });
+
+      await writePayrollAudit(tx, {
+        payrollPeriodId: entry.payrollPeriodId,
+        payrollEntryId: entry.id,
+        employeeId: entry.employeeId,
+        actorUserId: actor.userId,
+        actorEmail: actor.email,
+        action: "LEAVE_RECORD_CORRECTED",
+        summary: `Updated leave ${leave.id} for ${entry.employee.employeeId}: ${leave.status}/${leave.leaveCategory} → ${input.status}/${input.leaveCategory} (${newStartKey}..${newEndKey}). Reason: ${cleanReason}`,
+        metadata: {
+          leaveRequestId: leave.id,
+          oldStatus: leave.status,
+          oldCategory: leave.leaveCategory,
+          newStatus: input.status,
+          newCategory: input.leaveCategory,
+          reason: cleanReason,
+        },
       });
     });
 

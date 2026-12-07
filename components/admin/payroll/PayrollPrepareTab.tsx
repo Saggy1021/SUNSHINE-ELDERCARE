@@ -28,10 +28,10 @@ import {
   prepareOrRefreshPayrollPeriodAction,
   regenerateSingleEmployeeEntryAction,
   removePayrollAdjustmentAction,
-  reviewEntryAttendanceAction,
   submitPayrollForApprovalAction,
   updatePayrollAdjustmentAction,
 } from "@/app/actions/payroll";
+import { AttendanceReviewModal } from "./AttendanceReviewModal";
 import { formatINR, formatShortDate, getPeriodStatusBadge } from "./formatters";
 
 interface PayrollPrepareTabProps {
@@ -165,10 +165,8 @@ export function PayrollPrepareTab({
     reason: string;
   } | null>(null);
 
-  // Attendance review modal
+  // Attendance & Leave Management modal target
   const [reviewTarget, setReviewTarget] = useState<any | null>(null);
-  const [deductDaysInput, setDeductDaysInput] = useState("0");
-  const [reviewNotes, setReviewNotes] = useState("");
 
   // Adjustment / Controlled Post-Approval Correction modal
   const [adjTarget, setAdjTarget] = useState<any | null>(null);
@@ -419,30 +417,6 @@ export function PayrollPrepareTab({
       }
     } catch (err: any) {
       setFeedback({ type: "err", text: err?.message || "Failed to approve payroll entry." });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleSaveAttendanceReview = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!reviewTarget) return;
-    setBusy(true);
-    setFeedback(null);
-    try {
-      const res = await reviewEntryAttendanceAction({
-        payrollEntryId: reviewTarget.id,
-        reviewedUnapprovedDeductDays: Number(deductDaysInput) || 0,
-        attendanceReviewNotes: reviewNotes,
-      });
-      if (!res.success) {
-        setFeedback({ type: "err", text: res.error });
-      } else {
-        setReviewTarget(null);
-        await onRefresh(activePeriod?.id);
-      }
-    } catch (err: any) {
-      setFeedback({ type: "err", text: err?.message || "Failed to save attendance review." });
     } finally {
       setBusy(false);
     }
@@ -889,11 +863,7 @@ export function PayrollPrepareTab({
                   <button
                     key={entry.id}
                     type="button"
-                    onClick={() => {
-                      setReviewTarget(entry);
-                      setDeductDaysInput(String(entry.reviewedUnapprovedDeductDays || 0));
-                      setReviewNotes(entry.attendanceReviewNotes || "");
-                    }}
+                    onClick={() => setReviewTarget(entry)}
                     className="px-3 py-1.5 bg-white border border-amber-300 rounded-lg text-xs font-medium text-amber-900 hover:bg-amber-100"
                   >
                     {entry.employeeCode} ({entry.employeeName}) —{" "}
@@ -1117,19 +1087,13 @@ export function PayrollPrepareTab({
                                     {isExpanded ? "Hide Breakdown" : "Breakdown & Earnings"}
                                   </button>
 
-                                  {!entry.isLocked && canPrepare && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setReviewTarget(entry);
-                                        setDeductDaysInput(String(entry.reviewedUnapprovedDeductDays || 0));
-                                        setReviewNotes(entry.attendanceReviewNotes || "");
-                                      }}
-                                      className="inline-flex items-center gap-1 px-2 py-1 text-xs border border-slate-200 rounded hover:bg-slate-100"
-                                    >
-                                      <CalendarClock className="h-3 w-3" /> Attendance
-                                    </button>
-                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => setReviewTarget(entry)}
+                                    className="inline-flex items-center gap-1 px-2 py-1 text-xs border border-slate-200 rounded hover:bg-slate-100"
+                                  >
+                                    <CalendarClock className="h-3 w-3" /> Attendance
+                                  </button>
 
                                   {canApprove && entry.isLocked && entry.paidAmount === 0 && (
                                     <button
@@ -1641,69 +1605,16 @@ export function PayrollPrepareTab({
         </>
       )}
 
-      {/* Attendance Review Modal */}
+      {/* Admin-Controlled Attendance & Leave Management Modal */}
       {reviewTarget && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl max-w-lg w-full p-6 space-y-4 shadow-xl border border-slate-200">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-[#091329]">
-                Attendance &amp; Leave Review — {reviewTarget.employeeName}
-              </h3>
-              <button type="button" onClick={() => setReviewTarget(null)} className="p-1 hover:bg-slate-100 rounded">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="grid grid-cols-3 gap-2 text-xs bg-slate-50 p-3 rounded-lg border border-slate-200">
-              <div>Present: <strong>{reviewTarget.presentDays}d</strong></div>
-              <div>Pre-Tracking: <strong>{reviewTarget.preTrackingDays || 0}d</strong></div>
-              <div>Weekly Offs: <strong>{reviewTarget.weeklyOffDays}d</strong></div>
-              <div>Holidays: <strong>{reviewTarget.holidayDays}d</strong></div>
-              <div>Paid Leave: <strong>{reviewTarget.paidLeaveDays}d</strong></div>
-              <div>Approved LWP: <strong>{reviewTarget.unpaidLeaveDays}d</strong></div>
-              <div className="col-span-3">
-                Pending Leave: <strong className="text-amber-700">{reviewTarget.pendingLeaveDays}d</strong> •
-                Post-Tracking Unmarked Absences: <strong className="text-rose-700">{reviewTarget.unapprovedAbsenceDays}d</strong>
-              </div>
-            </div>
-            <form onSubmit={handleSaveAttendanceReview} className="space-y-3">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Confirm Post-Tracking Unapproved Absence Days to Deduct as LWP (0 to {reviewTarget.unapprovedAbsenceDays})
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={reviewTarget.unapprovedAbsenceDays}
-                  value={deductDaysInput}
-                  onChange={(e) => setDeductDaysInput(e.target.value)}
-                  className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Review Notes</label>
-                <textarea
-                  rows={2}
-                  value={reviewNotes}
-                  onChange={(e) => setReviewNotes(e.target.value)}
-                  className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm"
-                  placeholder="Optional explanation for audit log..."
-                />
-              </div>
-              <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setReviewTarget(null)} className="px-3 py-1.5 text-xs border rounded-lg">
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="px-4 py-1.5 text-xs font-semibold bg-[#091329] text-white rounded-lg"
-                >
-                  Save Review
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <AttendanceReviewModal
+          entry={
+            activePeriod?.entries?.find((e: any) => e.id === reviewTarget.id) || reviewTarget
+          }
+          canPrepare={canPrepare}
+          onClose={() => setReviewTarget(null)}
+          onUpdated={() => onRefresh(activePeriod?.id)}
+        />
       )}
 
       {/* Adjustments / Controlled Post-Approval Correction Modal */}
