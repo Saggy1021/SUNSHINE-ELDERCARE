@@ -31,6 +31,7 @@ import {
   submitPayrollForApprovalAction,
   updatePayrollAdjustmentAction,
   updatePayrollEntryPaidDaysAction,
+  voidAndRegeneratePaidDaysAction,
 } from "@/app/actions/payroll";
 import { AttendanceReviewModal } from "./AttendanceReviewModal";
 import { formatINR, formatShortDate, getPeriodStatusBadge } from "./formatters";
@@ -518,24 +519,44 @@ export function PayrollPrepareTab({
     setBusy(true);
     setFeedback(null);
     try {
-      const res = await updatePayrollEntryPaidDaysAction({
-        payrollEntryId: paidDaysTarget.id,
-        paidDays: resetToDefault ? maxDays : parsed,
-        reason: paidDaysModalReason.trim(),
-        resetToDefault,
-      });
-      if (!res.success) {
-        setFeedback({ type: "err", text: res.error });
-      } else {
-        setFeedback({
-          type: "ok",
-          text: resetToDefault
-            ? `Reset Paid Days for ${paidDaysTarget.employeeName} (${paidDaysTarget.employeeCode}) to ${maxDays} days and recalculated.`
-            : `Saved Paid Days (${res.paidDays}) for ${paidDaysTarget.employeeName} (${paidDaysTarget.employeeCode}) and recalculated payroll.`,
+      if (paidDaysTarget.isLocked) {
+        const res = await voidAndRegeneratePaidDaysAction({
+          payrollEntryId: paidDaysTarget.id,
+          paidDays: resetToDefault ? maxDays : parsed,
+          reason: paidDaysModalReason.trim(),
+          resetToDefault,
         });
-        setPaidDaysTarget(null);
-        setPaidDaysModalReason("");
-        await onRefresh(activePeriod?.id);
+        if (!res.success) {
+          setFeedback({ type: "err", text: res.error });
+        } else {
+          setFeedback({
+            type: "ok",
+            text: `Controlled void & regenerate completed for ${paidDaysTarget.employeeName} (${paidDaysTarget.employeeCode}) — Rev ${res.revision} created with Paid Days = ${res.paidDays}. Audit history & prior payments preserved; click "Approve Entry" when ready to lock and generate the updated payslip.`,
+          });
+          setPaidDaysTarget(null);
+          setPaidDaysModalReason("");
+          await onRefresh(activePeriod?.id);
+        }
+      } else {
+        const res = await updatePayrollEntryPaidDaysAction({
+          payrollEntryId: paidDaysTarget.id,
+          paidDays: resetToDefault ? maxDays : parsed,
+          reason: paidDaysModalReason.trim(),
+          resetToDefault,
+        });
+        if (!res.success) {
+          setFeedback({ type: "err", text: res.error });
+        } else {
+          setFeedback({
+            type: "ok",
+            text: resetToDefault
+              ? `Reset Paid Days for ${paidDaysTarget.employeeName} (${paidDaysTarget.employeeCode}) to ${maxDays} days and recalculated.`
+              : `Saved Paid Days (${res.paidDays}) for ${paidDaysTarget.employeeName} (${paidDaysTarget.employeeCode}) and recalculated payroll.`,
+          });
+          setPaidDaysTarget(null);
+          setPaidDaysModalReason("");
+          await onRefresh(activePeriod?.id);
+        }
       }
     } catch (err: any) {
       setFeedback({ type: "err", text: err?.message || "Failed to update Paid Days." });
@@ -1171,11 +1192,16 @@ export function PayrollPrepareTab({
                                     <CalendarClock className="h-3 w-3" /> Attendance
                                   </button>
 
-                                  {canPrepare && !entry.isLocked && (
+                                  {((!entry.isLocked && canPrepare) || (entry.isLocked && canApprove)) && (
                                     <button
                                       type="button"
                                       onClick={() => openPaidDaysModal(entry)}
                                       className="inline-flex items-center gap-1 px-2 py-1 text-xs border border-[#091329]/25 text-[#091329] rounded hover:bg-slate-100"
+                                      title={
+                                        entry.isLocked
+                                          ? "Void & Regenerate with updated Paid Days (preserves audit history)"
+                                          : "Edit Paid Days"
+                                      }
                                     >
                                       <Edit2 className="h-3 w-3" /> Paid Days
                                     </button>
@@ -1273,13 +1299,13 @@ export function PayrollPrepareTab({
                                               <span>
                                                 Paid Days: <strong className="text-[#091329]">{entry.paidDays ?? entry.calendarDays}</strong>
                                               </span>
-                                              {canPrepare && !entry.isLocked && (
+                                              {((!entry.isLocked && canPrepare) || (entry.isLocked && canApprove)) && (
                                                 <button
                                                   type="button"
                                                   onClick={() => openPaidDaysModal(entry)}
                                                   className="text-[11px] font-semibold text-[#091329] underline hover:no-underline"
                                                 >
-                                                  Edit
+                                                  {entry.isLocked ? "Void & Edit" : "Edit"}
                                                 </button>
                                               )}
                                             </div>
@@ -1708,9 +1734,13 @@ export function PayrollPrepareTab({
       {reviewTarget && (
         <AttendanceReviewModal
           entry={
-            activePeriod?.entries?.find((e: any) => e.id === reviewTarget.id) || reviewTarget
+            activePeriod?.entries?.find(
+              (e: any) =>
+                e.id === reviewTarget.id || (e.employeeId === reviewTarget.employeeId && !e.isVoided)
+            ) || reviewTarget
           }
           canPrepare={canPrepare}
+          canApprove={canApprove}
           onClose={() => setReviewTarget(null)}
           onUpdated={() => onRefresh(activePeriod?.id)}
         />
@@ -1865,7 +1895,9 @@ export function PayrollPrepareTab({
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h3 className="text-base font-bold text-[#091329]">
-                  Edit Paid Days — {paidDaysTarget.employeeName}
+                  {paidDaysTarget.isLocked
+                    ? `Edit Paid Days (Void & Regenerate) — ${paidDaysTarget.employeeName}`
+                    : `Edit Paid Days — ${paidDaysTarget.employeeName}`}
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
                   {paidDaysTarget.employeeCode} • {activePeriod?.periodLabel} (Month Days:{" "}
@@ -1880,6 +1912,14 @@ export function PayrollPrepareTab({
                 <X className="h-4 w-4" />
               </button>
             </div>
+            {paidDaysTarget.isLocked && (
+              <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
+                <ShieldAlert className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                <span>
+                  This entry (Rev {paidDaysTarget.revision || 1}) is approved &amp; locked. Saving will perform a controlled void of the locked revision (preserving all payslip &amp; payment audit history) and regenerate a new editable revision with your Paid Days so you can re-approve and generate the updated PDF payslip.
+                </span>
+              </div>
+            )}
             <form onSubmit={(e) => handleSavePaidDaysModal(e, false)} className="space-y-3">
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
@@ -1939,7 +1979,11 @@ export function PayrollPrepareTab({
                     disabled={busy || paidDaysModalReason.trim().length < 3}
                     className="px-4 py-2 text-xs font-semibold bg-[#091329] text-white rounded-lg hover:bg-[#162850] disabled:opacity-50"
                   >
-                    {busy ? "Saving..." : "Save Paid Days"}
+                    {busy
+                      ? "Processing..."
+                      : paidDaysTarget.isLocked
+                      ? "Void, Regenerate & Save Paid Days"
+                      : "Save Paid Days"}
                   </button>
                 </div>
               </div>

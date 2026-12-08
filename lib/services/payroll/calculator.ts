@@ -167,7 +167,6 @@ export function calculateMonthlyPayroll(input: MonthlyCalculationInput): Monthly
 
   const calendarDays = Math.max(28, Math.min(31, toNumber(input.attendance.calendarDays) || 30));
   const paidDays = resolveEffectivePaidDays(input.attendance.paidDays, calendarDays);
-  const paidDaysShortfall = roundINR(Math.max(0, calendarDays - paidDays));
   const presentDays = Math.max(0, Math.round(toNumber(input.attendance.presentDays)));
   const paidLeaveDays = Math.max(0, Math.round(toNumber(input.attendance.paidLeaveDays)));
   const unpaidLeaveDays = Math.max(0, toNumber(input.attendance.unpaidLeaveDays));
@@ -185,7 +184,8 @@ export function calculateMonthlyPayroll(input: MonthlyCalculationInput): Monthly
 
   // Present Days + Approved Paid Leave strictly determine attendance-derived payable days.
   // Unmarked/unrecorded days, Weekly Offs, and Holidays count as 0 present and 0 attendance-payable days.
-  // Explicit editable Paid Days governs salary-paying days separately without altering attendance/leave counts.
+  // Paid Days is an editable payroll/attendance information field and must NEVER proportionally
+  // reduce fixed monthly salary or trigger automatic per-day deductions on its own.
   const totalPayableDays = Math.max(0, presentDays + paidLeaveDays);
 
   const lwpDivisor = resolveLwpDivisor(
@@ -206,10 +206,9 @@ export function calculateMonthlyPayroll(input: MonthlyCalculationInput): Monthly
         : unmarkedDays
       : 0;
 
-  const attendanceLwpDays = unpaidLeaveDays + reviewedUnapprovedDeductDays + unreviewedUnmarkedHoldDays;
   const lwpDaysApplied = Math.min(
     Math.max(calendarDays, lwpDivisor),
-    Math.max(paidDaysShortfall, attendanceLwpDays)
+    unpaidLeaveDays + reviewedUnapprovedDeductDays + unreviewedUnmarkedHoldDays
   );
 
   const perDayRate = roundINR(fixedMonthlyGross / lwpDivisor);

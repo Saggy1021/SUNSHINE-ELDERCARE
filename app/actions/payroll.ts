@@ -315,6 +315,44 @@ export async function updatePayrollEntryPaidDaysAction(input: {
   }
 }
 
+export async function voidAndRegeneratePaidDaysAction(input: {
+  payrollEntryId: string;
+  paidDays?: number;
+  reason: string;
+  resetToDefault?: boolean;
+}) {
+  try {
+    const actor = await requirePayrollPermission(PERMISSIONS.PAYROLL_APPROVE);
+    if (
+      !input.resetToDefault &&
+      input.paidDays !== undefined &&
+      (!Number.isFinite(Number(input.paidDays)) || input.paidDays === null)
+    ) {
+      return { success: false as const, error: "Paid Days must be a valid numeric value." };
+    }
+    const result = await PayrollService.voidAndRegenerateWithPaidDays(
+      {
+        payrollEntryId: input.payrollEntryId,
+        paidDays: input.paidDays !== undefined ? Number(input.paidDays) : undefined,
+        reason: input.reason,
+        resetToDefault: Boolean(input.resetToDefault),
+      },
+      actor
+    );
+    return {
+      success: true as const,
+      newEntryId: result.newEntryId,
+      revision: result.revision,
+      paidDays: result.paidDays,
+      paidDaysManualOverride: result.paidDaysManualOverride,
+      netPay: result.netPay,
+      voidedPrevious: result.voidedPrevious,
+    };
+  } catch (error: any) {
+    return wrapActionError(error, "Failed to void and regenerate entry with Paid Days.");
+  }
+}
+
 export async function getEntryAttendanceDetailAction(payrollEntryId: string) {
   try {
     await requirePayrollPermission(PERMISSIONS.PAYROLL_VIEW);

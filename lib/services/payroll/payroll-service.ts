@@ -1372,6 +1372,360 @@ export class PayrollService {
     };
   }
 
+  /**
+   * Controlled Void-and-Regenerate workflow for approved/locked entries (e.g. November 2026)
+   * so administrators can edit Paid Days (and preserve variable adjustments & audit history)
+   * without mutating locked revisions or erasing genuine payslip/payment records.
+   */
+  static async voidAndRegenerateWithPaidDays(
+    input: {
+      payrollEntryId: string;
+      paidDays?: number;
+      reason: string;
+      resetToDefault?: boolean;
+      todayISTOverride?: string;
+    },
+    actor: { userId: string; email?: string | null }
+  ) {
+    const cleanReason = (input.reason || "").trim();
+    if (cleanReason.length < 3) {
+      throw new Error("A reason (at least 3 characters) is required to void and regenerate.");
+    }
+
+    const entry = await activeDb.payrollEntry.findUnique({
+      where: { id: input.payrollEntryId },
+      include: {
+        payrollPeriod: {
+          include: {
+            entries: {
+              select: { id: true, employeeId: true, revision: true, isVoided: true },
+            },
+          },
+        },
+        employee: { include: { salaryStructure: true } },
+        adjustments: { orderBy: { createdAt: "asc" } },
+        payslip: true,
+        payments: true,
+      },
+    });
+    if (!entry) throw new Error("Payroll entry not found.");
+    if (entry.isVoided) throw new Error("Payroll entry is already voided.");
+
+    const isLockedOrFinancial =
+      Boolean(entry.isLocked) ||
+      Boolean(entry.payslip) ||
+      (entry.payments && entry.payments.length > 0);
+
+    if (!isLockedOrFinancial && input.paidDays !== undefined) {
+      const res = await this.updateEntryPaidDays(
+        {
+          payrollEntryId: entry.id,
+          paidDays: input.paidDays,
+          reason: cleanReason,
+          resetToDefault: Boolean(input.resetToDefault),
+        },
+        actor
+      );
+      return {
+        ...res,
+        newEntryId: entry.id,
+        revision: entry.revision || 1,
+        voidedPrevious: false,
+      };
+    }
+
+    const period = entry.payrollPeriod;
+    const maxMonthDays =
+      Math.round(toNumber(entry.calendarDays)) ||
+      getMonthBoundsIST(period.year, period.month).totalCalendarDays;
+
+    let nextPaidDays: number;
+    let nextManualOverride: boolean;
+    if (input.resetToDefault || input.paidDays === undefined || input.paidDays === null) {
+      nextPaidDays = maxMonthDays;
+      nextManualOverride = false;
+    } else {
+      if (typeof input.paidDays !== "number" || !Number.isFinite(input.paidDays)) {
+        throw new Error("Paid Days must be a valid numeric value.");
+      }
+      if (input.paidDays < 0) {
+        throw new Error("Paid Days cannot be negative.");
+      }
+      if (input.paidDays > maxMonthDays) {
+        throw new Error(
+          `Paid Days (${input.paidDays}) cannot exceed ${maxMonthDays} calendar days for ${period.periodLabel}.`
+        );
+      }
+      nextPaidDays = roundINR(input.paidDays);
+      nextManualOverride = true;
+    }
+
+    const employee = entry.employee;
+    if (!employee || employee.status !== "ACTIVE" || !employee.salaryStructure?.isActive) {
+      throw new Error("Employee must be ACTIVE with an active monthly salary structure.");
+    }
+
+    const policy = await this.getOrCreatePolicy();
+    const companyWeeklyOffs = parseWeeklyOffDays(policy.weeklyOffDays, [0]);
+    const lwpBasis = (policy.lwpDeductionBasis || "CALENDAR_DAYS") as LwpDeductionBasis;
+    const weeklyOffOverrides = new Map<string, number[]>();
+    if (Array.isArray(employee.salaryStructure.weeklyOffOverride)) {
+      weeklyOffOverrides.set(
+        employee.id,
+        parseWeeklyOffDays(employee.salaryStructure.weeklyOffOverride, companyWeeklyOffs, true)
+      );
+    }
+
+    const attendanceMap = await aggregateMonthlyAttendanceForEmployees({
+      year: period.year,
+      month: period.month,
+      employeeIds: [employee.id],
+      companyWeeklyOffDays: companyWeeklyOffs,
+      employeeWeeklyOffOverrides: weeklyOffOverrides,
+      attendanceTrackingEnabled: Boolean(policy.attendanceTrackingEnabled),
+      leaveTrackingEnabled: Boolean(policy.leaveTrackingEnabled),
+      attendanceTrackingStartDateKey: policy.attendanceTrackingStartDateKey,
+      todayISTOverride: input.todayISTOverride,
+      prismaClient: activeDb,
+    });
+    const att = attendanceMap.get(employee.id)!;
+    const s = employee.salaryStructure;
+    const initialAttendanceReviewed = att.unmarkedDays === 0 && att.pendingLeaveDays === 0;
+
+    const preservedAdjustments = (entry.adjustments || [])
+      .filter((a: any) => a.category !== "POST_APPROVAL_CORRECTION")
+      .map((a: any) => ({
+        type: a.type as AdjustmentType,
+        category: a.category as AdjustmentCategory,
+        title: a.title,
+        amount: toNumber(a.amount),
+        reason: a.reason,
+        isPostApproval: false,
+        idempotencyKey: a.idempotencyKey || null,
+        createdById: a.createdById || actor.userId,
+        createdByEmail: a.createdByEmail || actor.email || null,
+      }));
+
+    const calc = calculateMonthlyPayroll({
+      components: {
+        basicSalary: toNumber(s.basicSalary),
+        hra: toNumber(s.hra),
+        conveyanceAllowance: toNumber(s.conveyanceAllowance),
+        mobileAllowance: toNumber(s.mobileAllowance),
+        raincoatAllowance: toNumber(s.raincoatAllowance),
+        medicalAllowance: toNumber(s.medicalAllowance),
+        specialAllowance: toNumber(s.specialAllowance),
+        otherAllowance: toNumber(s.otherAllowance),
+      },
+      statutory: {
+        pfApplicable: Boolean(s.pfApplicable),
+        pfEmployeeAmount: toNumber(s.pfEmployeeAmount),
+        pfEmployerAmount: toNumber(s.pfEmployerAmount),
+        esiApplicable: Boolean(s.esiApplicable),
+        esiEmployeeAmount: toNumber(s.esiEmployeeAmount),
+        esiEmployerAmount: toNumber(s.esiEmployerAmount),
+        ptApplicable: Boolean(s.ptApplicable),
+        ptAmount: toNumber(s.ptAmount),
+        tdsApplicable: Boolean(s.tdsApplicable),
+        tdsAmount: toNumber(s.tdsAmount),
+      },
+      attendance: {
+        ...att,
+        paidDays: nextPaidDays,
+        attendanceReviewed: initialAttendanceReviewed,
+      },
+      adjustments: preservedAdjustments,
+      lwpDeductionBasis: lwpBasis,
+    });
+
+    const empEntries = (period.entries || []).filter((e: any) => e.employeeId === employee.id);
+    const nextRevision =
+      empEntries.reduce((max: number, e: any) => Math.max(max, e.revision || 1), entry.revision || 1) + 1;
+    const prevPaidDays = resolveEffectivePaidDays(entry.paidDays, maxMonthDays);
+    const employeeName = `${employee.firstName} ${employee.lastName}`.trim();
+    const now = new Date();
+
+    const created = await activeDb.$transaction(async (tx: any) => {
+      await tx.payrollEntry.update({
+        where: { id: entry.id },
+        data: {
+          isVoided: true,
+          entryStatus: "VOIDED",
+          voidedAt: now,
+          voidedById: actor.userId,
+          voidReason: cleanReason,
+        },
+      });
+
+      if (entry.payslip && !entry.payslip.isVoided) {
+        await tx.payslip.update({
+          where: { id: entry.payslip.id },
+          data: {
+            isVoided: true,
+            voidedAt: now,
+            voidReason: cleanReason,
+            referenceNumber: `${entry.payslip.referenceNumber}-VOID-${entry.payslip.version || entry.revision || 1}`,
+          },
+        });
+      }
+
+      const row = await tx.payrollEntry.create({
+        data: {
+          payrollPeriodId: period.id,
+          employeeId: employee.id,
+          revision: nextRevision,
+          salaryStructureId: s.id,
+          calendarDays: att.calendarDays,
+          paidDays: nextPaidDays,
+          paidDaysManualOverride: nextManualOverride,
+          presentDays: att.presentDays,
+          preTrackingDays: att.preTrackingDays || 0,
+          weeklyOffDays: att.weeklyOffDays,
+          holidayDays: att.holidayDays,
+          paidLeaveDays: att.paidLeaveDays,
+          unpaidLeaveDays: att.unpaidLeaveDays,
+          pendingLeaveDays: att.pendingLeaveDays,
+          unapprovedAbsenceDays: att.unapprovedAbsenceDays,
+          reviewedUnapprovedDeductDays: att.reviewedUnapprovedDeductDays,
+          totalPayableDays: calc.totalPayableDays,
+          totalDutyMinutes: att.totalDutyMinutes,
+          attendanceReviewed: initialAttendanceReviewed,
+          perDayRate: calc.deductions.perDayRate,
+          basicSalary: toNumber(s.basicSalary),
+          hra: toNumber(s.hra),
+          conveyanceAllowance: toNumber(s.conveyanceAllowance),
+          mobileAllowance: toNumber(s.mobileAllowance),
+          raincoatAllowance: toNumber(s.raincoatAllowance),
+          medicalAllowance: toNumber(s.medicalAllowance),
+          specialAllowance: toNumber(s.specialAllowance),
+          otherAllowance: toNumber(s.otherAllowance),
+          overtimeAmount: calc.variableEarnings.overtimeAmount,
+          extraDutyAmount: calc.variableEarnings.extraDutyAmount,
+          bonusAmount: calc.variableEarnings.bonusAmount,
+          incentiveAmount: calc.variableEarnings.incentiveAmount,
+          arrearsAmount: calc.variableEarnings.arrearsAmount,
+          reimbursementAmount: calc.variableEarnings.reimbursementAmount,
+          otherEarningsAmount: calc.variableEarnings.otherEarningsAmount,
+          lwpDeduction: calc.deductions.lwpDeduction,
+          pfDeduction: calc.deductions.pfDeduction,
+          esiDeduction: calc.deductions.esiDeduction,
+          ptDeduction: calc.deductions.ptDeduction,
+          tdsDeduction: calc.deductions.tdsDeduction,
+          advanceDeduction: calc.deductions.advanceDeduction,
+          loanDeduction: calc.deductions.loanDeduction,
+          penaltyDeduction: calc.deductions.penaltyDeduction,
+          otherDeduction: calc.deductions.otherDeduction,
+          grossSalary: calc.grossSalary,
+          totalDeductions: calc.deductions.totalDeductions,
+          netPay: calc.netPay,
+          paymentStatus: "UNPAID",
+          paidAmount: 0,
+          balanceAmount: calc.netPay,
+        },
+      });
+
+      for (const adj of preservedAdjustments) {
+        await tx.payrollAdjustment.create({
+          data: {
+            payrollEntryId: row.id,
+            type: adj.type,
+            category: adj.category,
+            title: adj.title,
+            amount: adj.amount,
+            reason: adj.reason,
+            isPostApproval: false,
+            idempotencyKey: adj.idempotencyKey,
+            createdById: adj.createdById,
+            createdByEmail: adj.createdByEmail,
+          },
+        });
+      }
+
+      await recomputePeriodTotals(tx, period.id);
+
+      await writePayrollAudit(tx, {
+        payrollPeriodId: period.id,
+        payrollEntryId: entry.id,
+        employeeId: employee.id,
+        actorUserId: actor.userId,
+        actorEmail: actor.email,
+        action: "PAYROLL_ENTRY_VOIDED",
+        summary: `Voided ${period.periodLabel} payroll entry (rev ${entry.revision || 1}) for ${employee.employeeId} (${employeeName}) for Paid Days revision. Reason: ${cleanReason}`,
+        metadata: {
+          employeeCode: employee.employeeId,
+          revision: entry.revision || 1,
+          hadPayslip: Boolean(entry.payslip),
+          paymentCount: entry.payments?.length || 0,
+          reason: cleanReason,
+        },
+      });
+
+      await writePayrollAudit(tx, {
+        payrollPeriodId: period.id,
+        payrollEntryId: row.id,
+        employeeId: employee.id,
+        actorUserId: actor.userId,
+        actorEmail: actor.email,
+        action: "PAID_DAYS_UPDATED",
+        summary: `Regenerated ${period.periodLabel} rev ${nextRevision} for ${employee.employeeId} (${employeeName}) with Paid Days ${prevPaidDays} -> ${nextPaidDays} (month calendar days: ${maxMonthDays}). Reason: ${cleanReason}`,
+        metadata: {
+          employeeCode: employee.employeeId,
+          employeeName,
+          monthKey: period.monthKey,
+          revision: nextRevision,
+          calendarDays: maxMonthDays,
+          previousPaidDays: prevPaidDays,
+          newPaidDays: nextPaidDays,
+          preservedAdjustmentsCount: preservedAdjustments.length,
+          newNetPay: calc.netPay,
+          reason: cleanReason,
+          updatedAtISO: now.toISOString(),
+        },
+      });
+
+      if (typeof tx.attendanceCorrectionLog?.create === "function") {
+        await tx.attendanceCorrectionLog.create({
+          data: {
+            employeeId: employee.id,
+            dateKey: `${period.monthKey} (Paid Days)`,
+            adminUserId: actor.userId,
+            adminEmail: actor.email || "admin",
+            reason: cleanReason,
+            previousState: JSON.stringify({
+              dateKey: `${period.monthKey} (Paid Days)`,
+              employeeCode: employee.employeeId,
+              employeeName,
+              status: `Paid Days: ${prevPaidDays}`,
+              paidDays: prevPaidDays,
+              calendarDays: maxMonthDays,
+            }),
+            newState: JSON.stringify({
+              dateKey: `${period.monthKey} (Paid Days)`,
+              employeeCode: employee.employeeId,
+              employeeName,
+              status: `Paid Days: ${nextPaidDays}`,
+              paidDays: nextPaidDays,
+              calendarDays: maxMonthDays,
+              revision: nextRevision,
+            }),
+          },
+        });
+      }
+
+      return row;
+    });
+
+    return {
+      success: true,
+      newEntryId: created.id,
+      revision: nextRevision,
+      paidDays: nextPaidDays,
+      paidDaysManualOverride: nextManualOverride,
+      netPay: calc.netPay,
+      voidedPrevious: true,
+    };
+  }
+
   private static parseISTDayBounds(dateKey: string): { dayStart: Date; dayEnd: Date } {
     const match = dateKey.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
     if (!match) {
@@ -3592,6 +3946,19 @@ export class PayrollService {
               leaveSummary: leaveSummaryByEmp.get(entry.employeeId) || null,
             });
 
+          const existingPayslipVersions =
+            typeof tx.payslip.findMany === "function"
+              ? await tx.payslip.findMany({
+                  where: { payrollPeriodId: period.id, employeeId: entry.employeeId },
+                  select: { version: true },
+                })
+              : [];
+          const maxExistingVersion = existingPayslipVersions.reduce(
+            (max: number, p: any) => Math.max(max, p.version || 0),
+            0
+          );
+          const nextPayslipVersion = Math.max(entry.revision || 1, maxExistingVersion + 1);
+
           await tx.payslip.create({
             data: {
               payrollEntryId: entry.id,
@@ -3599,7 +3966,7 @@ export class PayrollService {
               employeeId: entry.employeeId,
               referenceNumber: refNumber,
               monthKey: period.monthKey,
-              version: entry.revision || 1,
+              version: nextPayslipVersion,
               snapshotData: snapshot,
               generatedById: actor.userId,
               emailStatus: entry.employee.email ? "NOT_SENT" : "NO_EMAIL",

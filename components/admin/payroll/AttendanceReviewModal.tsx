@@ -21,12 +21,14 @@ import {
   reviewEntryAttendanceAction,
   updateEmployeeWeeklyOffFromPayrollAction,
   updatePayrollEntryPaidDaysAction,
+  voidAndRegeneratePaidDaysAction,
 } from "@/app/actions/payroll";
 import { formatINR, formatShortDate } from "./formatters";
 
 interface AttendanceReviewModalProps {
   entry: any;
   canPrepare: boolean;
+  canApprove?: boolean;
   onClose: () => void;
   onUpdated: () => Promise<void>;
 }
@@ -111,6 +113,7 @@ function getDailyStatusBadge(day: any): { label: string; className: string } {
 export function AttendanceReviewModal({
   entry,
   canPrepare,
+  canApprove = false,
   onClose,
   onUpdated,
 }: AttendanceReviewModalProps) {
@@ -192,7 +195,10 @@ export function AttendanceReviewModal({
     void loadDetail();
   }, [entry.id]);
 
-  const canEdit = canPrepare && !entry.isLocked && !entry.isVoided;
+  const isLocked = detail ? Boolean(detail.isLocked) : Boolean(entry.isLocked);
+  const isVoided = detail ? Boolean(detail.isVoided) : Boolean(entry.isVoided);
+  const canEdit = canPrepare && !isLocked && !isVoided;
+  const canEditPaidDays = !isVoided && (isLocked ? Boolean(canApprove) : canPrepare);
   const summary = detail?.summary || {
     calendarDays: entry.calendarDays,
     paidDays: entry.paidDays ?? entry.calendarDays,
@@ -292,25 +298,45 @@ export function AttendanceReviewModal({
     setSaving(true);
     setFeedback(null);
     try {
-      const res = await updatePayrollEntryPaidDaysAction({
-        payrollEntryId: entry.id,
-        paidDays: resetToDefault ? maxDays : parsed,
-        reason: paidDaysReasonInput.trim(),
-        resetToDefault,
-      });
-      if (!res.success) {
-        setFeedback({ type: "err", text: res.error });
-      } else {
-        setShowPaidDaysEditor(false);
-        setPaidDaysReasonInput("");
-        setFeedback({
-          type: "ok",
-          text: resetToDefault
-            ? `Paid Days reset to month default (${maxDays}) and payroll recalculated.`
-            : `Paid Days updated to ${res.paidDays} (saved in audit log) and payroll recalculated.`,
+      if (isLocked) {
+        const res = await voidAndRegeneratePaidDaysAction({
+          payrollEntryId: entry.id,
+          paidDays: resetToDefault ? maxDays : parsed,
+          reason: paidDaysReasonInput.trim(),
+          resetToDefault,
         });
-        await loadDetail();
-        await onUpdated();
+        if (!res.success) {
+          setFeedback({ type: "err", text: res.error });
+        } else {
+          setShowPaidDaysEditor(false);
+          setPaidDaysReasonInput("");
+          setFeedback({
+            type: "ok",
+            text: `Controlled void & regenerate complete (Rev ${res.revision}, Paid Days: ${res.paidDays}). Audit history preserved.`,
+          });
+          await onUpdated();
+        }
+      } else {
+        const res = await updatePayrollEntryPaidDaysAction({
+          payrollEntryId: entry.id,
+          paidDays: resetToDefault ? maxDays : parsed,
+          reason: paidDaysReasonInput.trim(),
+          resetToDefault,
+        });
+        if (!res.success) {
+          setFeedback({ type: "err", text: res.error });
+        } else {
+          setShowPaidDaysEditor(false);
+          setPaidDaysReasonInput("");
+          setFeedback({
+            type: "ok",
+            text: resetToDefault
+              ? `Paid Days reset to month default (${maxDays}) and payroll recalculated.`
+              : `Paid Days updated to ${res.paidDays} (saved in audit log) and payroll recalculated.`,
+          });
+          await loadDetail();
+          await onUpdated();
+        }
       }
     } catch (err: any) {
       setFeedback({ type: "err", text: err?.message || "Failed to update Paid Days." });
@@ -527,7 +553,7 @@ export function AttendanceReviewModal({
               <span className="font-mono text-xs px-2 py-0.5 bg-slate-100 text-slate-700 rounded border border-slate-200">
                 {entry.employeeCode}
               </span>
-              {entry.isLocked && (
+              {isLocked && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-semibold rounded-full bg-teal-50 text-teal-800 border border-teal-200">
                   <Lock className="h-3 w-3" /> Locked
                 </span>
@@ -544,12 +570,28 @@ export function AttendanceReviewModal({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
-          {entry.isLocked && (
-            <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 flex items-center gap-2">
-              <ShieldAlert className="h-4 w-4 text-amber-600 shrink-0" />
-              <span>
-                This payroll entry is approved and locked. Attendance &amp; leave records are shown read-only; void and regenerate the entry under <strong>Prepare &amp; Approve</strong> to make attendance changes.
-              </span>
+          {isLocked && (
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ShieldAlert className="h-4 w-4 text-amber-600 shrink-0" />
+                <span>
+                  This payroll entry is approved and locked. {canApprove ? "You can edit Paid Days via controlled void & regenerate below (preserving audit history)." : "Void and regenerate the entry under Prepare & Approve to modify Paid Days or attendance."}
+                </span>
+              </div>
+              {canApprove && !isVoided && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowPaidDaysEditor(true);
+                    setShowWeeklyOffEditor(false);
+                    setShowHolidayEditor(false);
+                    setPaidDaysInput(String(summary.paidDays ?? summary.calendarDays ?? 30));
+                  }}
+                  className="px-2.5 py-1 text-[11px] font-semibold bg-[#091329] text-white rounded hover:bg-[#162850]"
+                >
+                  Edit Paid Days (Void &amp; Regenerate)
+                </button>
+              )}
             </div>
           )}
 
@@ -593,7 +635,7 @@ export function AttendanceReviewModal({
                     </div>
                   )}
                 </div>
-                {canEdit && (
+                {canEditPaidDays && (
                   <button
                     type="button"
                     onClick={() => {
@@ -604,7 +646,7 @@ export function AttendanceReviewModal({
                     }}
                     className="mt-1 inline-flex items-center justify-center gap-0.5 text-[10px] font-semibold text-[#091329] hover:underline"
                   >
-                    <Edit2 className="h-2.5 w-2.5" /> Edit
+                    <Edit2 className="h-2.5 w-2.5" /> {isLocked ? "Void & Edit" : "Edit"}
                   </button>
                 )}
               </div>
@@ -690,19 +732,21 @@ export function AttendanceReviewModal({
 
             <div className="text-[11px] text-slate-500 flex flex-wrap items-center justify-between gap-2 pt-0.5">
               <span>
-                Paid Days ({summary.paidDays} of {summary.calendarDays} month days) governs salary-paying days separately from Present Days ({summary.presentDays}d), Weekly Offs ({summary.weeklyOffDays}d), Holidays ({summary.holidayDays}d), and Leave balances.
+                Paid Days ({summary.paidDays} of {summary.calendarDays} month days) is an editable attendance/payroll field kept separate from Present Days ({summary.presentDays}d), Weekly Offs ({summary.weeklyOffDays}d), Holidays ({summary.holidayDays}d), and Leave balances. Editing Paid Days preserves fixed monthly salary unless separate authorised LWP deductions apply.
               </span>
             </div>
 
             {/* Inline Paid Days Edit Panel */}
-            {showPaidDaysEditor && canEdit && (
+            {showPaidDaysEditor && canEditPaidDays && (
               <form
                 onSubmit={(e) => handleSavePaidDays(e, false)}
                 className="bg-white border border-[#091329]/30 rounded-xl p-4 space-y-3 shadow-sm"
               >
                 <div className="flex items-center justify-between">
                   <h4 className="text-xs font-bold text-[#091329]">
-                    Edit Paid Days — {entry.employeeName} ({detail?.periodLabel || "Selected Month"})
+                    {isLocked
+                      ? `Edit Paid Days (Controlled Void & Regenerate) — ${entry.employeeName}`
+                      : `Edit Paid Days — ${entry.employeeName} (${detail?.periodLabel || "Selected Month"})`}
                   </h4>
                   <button
                     type="button"
@@ -773,7 +817,11 @@ export function AttendanceReviewModal({
                       disabled={saving || paidDaysReasonInput.trim().length < 3}
                       className="px-4 py-1.5 text-xs font-semibold bg-[#091329] text-white rounded-lg hover:bg-[#162850] disabled:opacity-50"
                     >
-                      {saving ? "Saving..." : "Save Paid Days & Recalculate"}
+                      {saving
+                        ? "Processing..."
+                        : isLocked
+                        ? "Void, Regenerate & Save Paid Days"
+                        : "Save Paid Days & Recalculate"}
                     </button>
                   </div>
                 </div>

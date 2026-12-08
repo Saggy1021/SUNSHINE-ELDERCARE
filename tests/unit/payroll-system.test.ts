@@ -1856,7 +1856,7 @@ async function runPayrollTests() {
     /reason/i
   );
 
-  // Edit dec27Emp2 Paid Days from 31 -> 28 and verify exact payroll calculation + audit logs
+  // Edit dec27Emp2 Paid Days from 31 -> 28 and verify fixed monthly salary & gross remain UNCHANGED (zero proportional LWP deduction!)
   const emp2FixedGross = roundINR(
     dec27Emp2.basicSalary +
       dec27Emp2.hra +
@@ -1873,10 +1873,7 @@ async function runPayrollTests() {
       (dec27Emp2.ptDeduction || 0) +
       (dec27Emp2.tdsDeduction || 0)
   );
-  const expectedDec27Emp2Lwp = roundINR((emp2FixedGross / 31) * 3);
-  const expectedDec27Emp2Net = roundINR(
-    Math.max(0, emp2FixedGross - expectedDec27Emp2Lwp - emp2StatDeductions)
-  );
+  const expectedDec27Emp2Net = roundINR(Math.max(0, emp2FixedGross - emp2StatDeductions));
 
   const paidDaysRes = await PayrollService.updateEntryPaidDays(
     { payrollEntryId: dec27Emp2.id, paidDays: 28, reason: "Joined late; approved 28 paid days for December" },
@@ -1884,7 +1881,7 @@ async function runPayrollTests() {
   );
   assert.strictEqual(paidDaysRes.paidDays, 28);
   assert.strictEqual(paidDaysRes.paidDaysManualOverride, true);
-  assert.strictEqual(paidDaysRes.netPay, expectedDec27Emp2Net);
+  assert.strictEqual(paidDaysRes.netPay, expectedDec27Emp2Net, "Changing Paid Days must NOT reduce fixed monthly salary");
 
   // Refreshing the period (or recalculating attendance) MUST NOT overwrite saved Paid Days = 28!
   await PayrollService.prepareOrRefreshPayrollPeriod(
@@ -1910,6 +1907,8 @@ async function runPayrollTests() {
   assert.strictEqual(refreshedEmp1.paidDays, 31, "Other employee Paid Days stays 31");
   assert.strictEqual(refreshedEmp2.paidDays, 28, "Saved Paid Days = 28 must survive period refresh & attendance sync");
   assert.strictEqual(refreshedEmp2.paidDaysManualOverride, true);
+  assert.strictEqual(refreshedEmp2.lwpDeduction, 0, "Zero automatic per-day deduction when Paid Days < Calendar Days");
+  assert.strictEqual(refreshedEmp2.grossSalary, emp2FixedGross, "Monthly gross salary must stay unchanged");
   assert.strictEqual(refreshedEmp2.netPay, expectedDec27Emp2Net);
   assert.strictEqual(refreshedEmp2.presentDays, 0, "Paid Days edit must not pollute Present Days");
   assert.strictEqual(refreshedEmp2.weeklyOffDays, 0, "Paid Days edit must not pollute Weekly Offs");
@@ -1939,7 +1938,7 @@ async function runPayrollTests() {
     "Attendance correction log must record Paid Days edit with admin identity and reason"
   );
 
-  // Approve & Generate Payslip -> Snapshot and PDF must reflect administrator-selected Paid Days (28, not 31)
+  // Approve & Generate Payslip -> Snapshot and PDF must reflect administrator-selected Paid Days (28) & full salary
   await PayrollService.approvePayrollPeriod(dec27Prepared.id, "Approved Dec 2027 with 28 Paid Days", actor);
   await PayrollService.generatePayslipsForPeriod({ periodId: dec27Prepared.id, employeeIds: [refreshedEmp2.employeeId] }, actor);
   const dec27Emp2Payslip = store.payslip.find(
@@ -1947,13 +1946,19 @@ async function runPayrollTests() {
   );
   assert.strictEqual(dec27Emp2Payslip.snapshotData.attendance.calendarDays, 31);
   assert.strictEqual(dec27Emp2Payslip.snapshotData.attendance.paidDays, 28);
+  assert.strictEqual(dec27Emp2Payslip.snapshotData.totals.grossSalary, emp2FixedGross);
   assert.strictEqual(dec27Emp2Payslip.snapshotData.totals.netPay, expectedDec27Emp2Net);
-  assert.ok(
-    dec27Emp2Payslip.snapshotData.deductions.some((d: any) => d.label.includes("3 day") && d.amount === expectedDec27Emp2Lwp),
-    "Payslip deduction line must reflect 3 unpaid days out of 31"
-  );
   const { pdfBytes: dec27Pdf } = await PayrollService.generatePayslipPdfBytes(dec27Emp2Payslip.id);
   assert.strictEqual((await PDFDocument.load(dec27Pdf)).getPageCount(), 1);
+
+  // Also verify Controlled Void-and-Regenerate on the locked entry (parity for November 2026 & locked months!)
+  const voidRegenRes = await PayrollService.voidAndRegenerateWithPaidDays(
+    { payrollEntryId: refreshedEmp2.id, paidDays: 27, reason: "Testing controlled void & regenerate to 27 paid days" },
+    actor
+  );
+  assert.strictEqual(voidRegenRes.voidedPrevious, true);
+  assert.strictEqual(voidRegenRes.paidDays, 27);
+  assert.strictEqual(voidRegenRes.netPay, expectedDec27Emp2Net);
 
   // Also test resetToDefault restores full month days & net pay on unlocked entry (Apr 2027 = 30 days)
   const apr27Prepared = await PayrollService.prepareOrRefreshPayrollPeriod(
