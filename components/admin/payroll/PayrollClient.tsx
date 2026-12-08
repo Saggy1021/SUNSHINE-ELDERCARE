@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { AlertCircle, Briefcase, Calculator, FileText, Users } from "lucide-react";
 import {
   getPayrollBootstrapAction,
@@ -53,6 +53,28 @@ export function PayrollClient({ initialData, permissions }: PayrollClientProps) 
   const [selectedPeriod, setSelectedPeriod] = useState<any | null>(initialData.selectedPeriod);
   const [currentIST, setCurrentIST] = useState(initialData.currentIST);
   const [refreshError, setRefreshError] = useState<string | null>(null);
+  const refreshInFlightRef = useRef<Map<string, Promise<void>>>(new Map());
+  const selectSeqRef = useRef(0);
+  const selectInFlightRef = useRef<Map<string, Promise<void>>>(new Map());
+
+  const runReadWithBackoff = async <T extends { success: boolean; code?: string; retryAfterSeconds?: number; error?: string }>(
+    fn: () => Promise<T>,
+    maxAttempts = 3
+  ): Promise<T> => {
+    let attempt = 0;
+    while (true) {
+      const res = await fn();
+      attempt++;
+      const isRateLimited =
+        !res?.success &&
+        (res?.code === "RATE_LIMIT" || /too many requests|rate limit/i.test(res?.error || ""));
+      if (!isRateLimited || attempt >= maxAttempts) {
+        return res;
+      }
+      const delayMs = Math.min(2000, Math.max(400, 400 * Math.pow(2, attempt - 1)));
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  };
 
   useEffect(() => {
     setPolicy(initialData.policy);
@@ -66,47 +88,80 @@ export function PayrollClient({ initialData, permissions }: PayrollClientProps) 
   }, [initialData]);
 
   const handleRefreshAll = async (periodIdOverride?: string | null): Promise<void> => {
-    setRefreshError(null);
-    try {
-      const targetId =
-        periodIdOverride !== undefined ? periodIdOverride : selectedPeriod?.id || undefined;
-      const boot = await getPayrollBootstrapAction(targetId);
-      if (!boot || !boot.success) {
-        const msg = boot?.error || "Failed to refresh payroll data.";
+    const targetId =
+      periodIdOverride !== undefined ? periodIdOverride : selectedPeriod?.id || undefined;
+    const dedupeKey = targetId ?? "__default__";
+    const existing = refreshInFlightRef.current.get(dedupeKey);
+    if (existing) {
+      return existing;
+    }
+
+    const reqPromise = (async () => {
+      setRefreshError(null);
+      try {
+        const boot = await runReadWithBackoff(() => getPayrollBootstrapAction(targetId));
+        if (!boot || !boot.success) {
+          const msg = boot?.error || "Failed to refresh payroll data.";
+          setRefreshError(msg);
+          throw new Error(msg);
+        }
+        setPolicy(boot.data.policy);
+        setHolidays(boot.data.holidays);
+        setDesignationSalaries(boot.data.designationSalaries);
+        setEmployees(boot.data.employees);
+        setPeriods(boot.data.periods);
+        setReports(boot.data.reports);
+        setSelectedPeriod(boot.data.selectedPeriod || null);
+        if (boot.data.currentIST) setCurrentIST(boot.data.currentIST);
+      } catch (err: any) {
+        const msg = err?.message || "Failed to refresh payroll data from server.";
         setRefreshError(msg);
         throw new Error(msg);
+      } finally {
+        refreshInFlightRef.current.delete(dedupeKey);
       }
-      setPolicy(boot.data.policy);
-      setHolidays(boot.data.holidays);
-      setDesignationSalaries(boot.data.designationSalaries);
-      setEmployees(boot.data.employees);
-      setPeriods(boot.data.periods);
-      setReports(boot.data.reports);
-      setSelectedPeriod(boot.data.selectedPeriod || null);
-      if (boot.data.currentIST) setCurrentIST(boot.data.currentIST);
-    } catch (err: any) {
-      const msg = err?.message || "Failed to refresh payroll data from server.";
-      setRefreshError(msg);
-      throw new Error(msg);
-    }
+    })();
+
+    refreshInFlightRef.current.set(dedupeKey, reqPromise);
+    return reqPromise;
   };
 
   const handleSelectPeriod = async (periodId: string | null) => {
     setRefreshError(null);
     if (!periodId) {
+      selectSeqRef.current++;
       setSelectedPeriod(null);
       return;
     }
-    try {
-      const detail = await getPayrollPeriodDetailsAction(periodId);
-      if (detail.success) {
-        setSelectedPeriod(detail.period);
-      } else {
-        setRefreshError(detail.error || "Failed to load selected period.");
-      }
-    } catch (err: any) {
-      setRefreshError(err?.message || "Failed to load selected period.");
+    if (selectedPeriod?.id === periodId) {
+      return;
     }
+    const existing = selectInFlightRef.current.get(periodId);
+    if (existing) {
+      return existing;
+    }
+
+    const seq = ++selectSeqRef.current;
+    const reqPromise = (async () => {
+      try {
+        const detail = await runReadWithBackoff(() => getPayrollPeriodDetailsAction(periodId));
+        if (seq !== selectSeqRef.current) return;
+        if (detail.success) {
+          setSelectedPeriod(detail.period);
+        } else {
+          setRefreshError(detail.error || "Failed to load selected period.");
+        }
+      } catch (err: any) {
+        if (seq === selectSeqRef.current) {
+          setRefreshError(err?.message || "Failed to load selected period.");
+        }
+      } finally {
+        selectInFlightRef.current.delete(periodId);
+      }
+    })();
+
+    selectInFlightRef.current.set(periodId, reqPromise);
+    return reqPromise;
   };
 
   const handleTabChange = (tabKey: PayrollTabKey) => {

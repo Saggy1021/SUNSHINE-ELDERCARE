@@ -12,17 +12,6 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await RateLimitService.checkLimit("SENSITIVE_FILES");
-  } catch (error: any) {
-    if (error?.name === "RateLimitError") {
-      return new NextResponse("Too Many Requests", {
-        status: 429,
-        headers: { "Retry-After": error.retryAfterSeconds.toString() },
-      });
-    }
-  }
-
-  try {
     const session = await auth();
     if (!session?.user?.id) {
       return new NextResponse("Unauthorized", { status: 401 });
@@ -38,6 +27,17 @@ export async function GET(
 
     if (!canAccess) {
       return new NextResponse("Forbidden", { status: 403 });
+    }
+
+    try {
+      await RateLimitService.checkLimit("SENSITIVE_FILES", `user:${session.user.id}`);
+    } catch (error: any) {
+      if (error?.name === "RateLimitError") {
+        return new NextResponse("Too Many Requests", {
+          status: 429,
+          headers: { "Retry-After": error.retryAfterSeconds.toString() },
+        });
+      }
     }
 
     const { id } = await params;

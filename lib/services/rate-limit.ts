@@ -10,6 +10,7 @@ export type RateLimitCategory =
   | 'FINANCIAL'
   | 'SENSITIVE_FILES'
   | 'ADMINISTRATIVE'
+  | 'ADMINISTRATIVE_READ'
   | 'PUBLIC_PRICING'
   | 'OTP_VERIFICATION'
   | 'OTP_RESEND'
@@ -24,8 +25,9 @@ const CATEGORY_CONFIG: Record<RateLimitCategory, RateLimitConfig> = {
   AUTHENTICATION: { maxRequests: 5, windowMs: 15 * 60 * 1000 }, // 5 attempts per 15 minutes
   PUBLIC_FORMS: { maxRequests: 10, windowMs: 10 * 60 * 1000 }, // 10 forms per 10 minutes
   FINANCIAL: { maxRequests: 15, windowMs: 15 * 60 * 1000 },    // 15 financial ops per 15 minutes
-  SENSITIVE_FILES: { maxRequests: 30, windowMs: 60 * 60 * 1000 }, // 30 files per 1 hour
-  ADMINISTRATIVE: { maxRequests: 50, windowMs: 60 * 60 * 1000 }, // 50 ops per 1 hour
+  SENSITIVE_FILES: { maxRequests: 180, windowMs: 15 * 60 * 1000 }, // 180 file downloads per 15 minutes
+  ADMINISTRATIVE: { maxRequests: 300, windowMs: 15 * 60 * 1000 }, // 300 admin mutations per 15 minutes
+  ADMINISTRATIVE_READ: { maxRequests: 600, windowMs: 15 * 60 * 1000 }, // 600 admin reads/navigation per 15 minutes
   PUBLIC_PRICING: { maxRequests: process.env.NODE_ENV === 'test' ? 10 : 100, windowMs: 15 * 60 * 1000 }, // 100 pricing requests per 15 min
   OTP_VERIFICATION: { maxRequests: 5, windowMs: 15 * 60 * 1000 }, // 5 attempts per 15 minutes
   OTP_RESEND: { maxRequests: 5, windowMs: 15 * 60 * 1000 },       // Max 5 resends per 15 min

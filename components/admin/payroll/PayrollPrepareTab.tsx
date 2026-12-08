@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Briefcase,
@@ -151,6 +151,7 @@ export function PayrollPrepareTab({
   const [year, setYear] = useState<number>(selectedPeriod?.year || istDefault.year);
   const [month, setMonth] = useState<number>(selectedPeriod?.month || istDefault.month);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [rowSavingId, setRowSavingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
@@ -257,8 +258,9 @@ export function PayrollPrepareTab({
     setFeedback(null);
     const matching = periods.find((p) => p.month === nextMonth && p.year === nextYear);
     if (matching) {
+      if (activePeriod?.id === matching.id) return;
       await onSelectPeriod(matching.id);
-    } else {
+    } else if (activePeriod !== null) {
       await onSelectPeriod(null);
     }
   };
@@ -276,6 +278,7 @@ export function PayrollPrepareTab({
   };
 
   const handlePrepareOrRefresh = async () => {
+    if (busyRef.current) return;
     if (isPeriodLocked) {
       setFeedback({
         type: "err",
@@ -283,6 +286,7 @@ export function PayrollPrepareTab({
       });
       return;
     }
+    busyRef.current = true;
     setBusy(true);
     setFeedback(null);
     try {
@@ -296,6 +300,7 @@ export function PayrollPrepareTab({
     } catch (err: any) {
       setFeedback({ type: "err", text: err?.message || "Failed to prepare payroll period." });
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };

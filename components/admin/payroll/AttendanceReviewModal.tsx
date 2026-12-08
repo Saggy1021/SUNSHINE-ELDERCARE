@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
   Clock,
@@ -167,28 +167,49 @@ export function AttendanceReviewModal({
   // Unmarked absence review
   const [deductDaysInput, setDeductDaysInput] = useState(String(entry.reviewedUnapprovedDeductDays || 0));
   const [reviewNotesInput, setReviewNotesInput] = useState(entry.attendanceReviewNotes || "");
+  const loadSeqRef = useRef(0);
+  const inFlightEntryRef = useRef<Map<string, Promise<void>>>(new Map());
 
   const loadDetail = async () => {
-    setLoading(true);
-    try {
-      const res = await getEntryAttendanceDetailAction(entry.id);
-      if (!res.success) {
-        setFeedback({ type: "err", text: res.error });
-      } else {
-        setDetail(res.detail);
-        setPaidDaysInput(
-          String(res.detail.summary.paidDays ?? res.detail.summary.calendarDays ?? 30)
-        );
-        setDeductDaysInput(String(res.detail.summary.reviewedUnapprovedDeductDays ?? 0));
-        setReviewNotesInput(res.detail.summary.attendanceReviewNotes || "");
-        setWoUseCompanyDefault(!res.detail.hasWeeklyOffOverride);
-        setWoDaysInput(res.detail.employeeWeeklyOffDays || res.detail.companyWeeklyOffDays || [0]);
+    const existing = inFlightEntryRef.current.get(entry.id);
+    if (existing) return existing;
+
+    const seq = ++loadSeqRef.current;
+    const req = (async () => {
+      setLoading(true);
+      try {
+        let res = await getEntryAttendanceDetailAction(entry.id);
+        if (!res.success && ((res as any).code === "RATE_LIMIT" || /too many requests|rate limit/i.test(res.error || ""))) {
+          await new Promise((r) => setTimeout(r, 500));
+          res = await getEntryAttendanceDetailAction(entry.id);
+        }
+        if (seq !== loadSeqRef.current) return;
+        if (!res.success) {
+          setFeedback({ type: "err", text: res.error });
+        } else {
+          setDetail(res.detail);
+          setPaidDaysInput(
+            String(res.detail.summary.paidDays ?? res.detail.summary.calendarDays ?? 30)
+          );
+          setDeductDaysInput(String(res.detail.summary.reviewedUnapprovedDeductDays ?? 0));
+          setReviewNotesInput(res.detail.summary.attendanceReviewNotes || "");
+          setWoUseCompanyDefault(!res.detail.hasWeeklyOffOverride);
+          setWoDaysInput(res.detail.employeeWeeklyOffDays || res.detail.companyWeeklyOffDays || [0]);
+        }
+      } catch (err: any) {
+        if (seq === loadSeqRef.current) {
+          setFeedback({ type: "err", text: err?.message || "Failed to load attendance details." });
+        }
+      } finally {
+        inFlightEntryRef.current.delete(entry.id);
+        if (seq === loadSeqRef.current) {
+          setLoading(false);
+        }
       }
-    } catch (err: any) {
-      setFeedback({ type: "err", text: err?.message || "Failed to load attendance details." });
-    } finally {
-      setLoading(false);
-    }
+    })();
+
+    inFlightEntryRef.current.set(entry.id, req);
+    return req;
   };
 
   useEffect(() => {

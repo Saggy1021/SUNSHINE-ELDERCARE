@@ -2,7 +2,7 @@
 
 import { auth } from "@/auth";
 import { AuthorizationService } from "@/lib/services/authorization";
-import { RateLimitService } from "@/lib/services/rate-limit";
+import { RateLimitError, RateLimitService } from "@/lib/services/rate-limit";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { PayrollService } from "@/lib/services/payroll/payroll-service";
 import {
@@ -18,17 +18,30 @@ import { getCurrentISTMonthYear } from "@/lib/services/payroll/attendance-integr
 import { db } from "@/lib/db";
 import { parseCalendarDateToUTC } from "@/lib/utils/calendar-date";
 
-async function requirePayrollPermission(permission: string) {
+async function requirePayrollPermission(
+  permission: string,
+  options?: { readOnly?: boolean }
+) {
   const session = await auth();
   if (!session?.user?.id) {
     throw new Error("Unauthorized access.");
   }
-  await RateLimitService.checkLimit("ADMINISTRATIVE");
+  const category = options?.readOnly ? "ADMINISTRATIVE_READ" : "ADMINISTRATIVE";
+  await RateLimitService.checkLimit(category, `user:${session.user.id}`);
   await AuthorizationService.require(session.user.id, permission, session.user.email);
   return { userId: session.user.id, email: session.user.email || "" };
 }
 
 function wrapActionError(error: any, fallback: string) {
+  if (error instanceof RateLimitError || error?.name === "RateLimitError") {
+    const retryAfter = Number(error?.retryAfterSeconds) || 5;
+    return {
+      success: false as const,
+      code: "RATE_LIMIT" as const,
+      retryAfterSeconds: retryAfter,
+      error: `Rate limit reached for rapid requests. Please wait ${retryAfter}s and try again.`,
+    };
+  }
   return {
     success: false as const,
     error: error?.message || fallback,
@@ -37,7 +50,7 @@ function wrapActionError(error: any, fallback: string) {
 
 export async function getPayrollBootstrapAction(selectedPeriodId?: string | null) {
   try {
-    await requirePayrollPermission(PERMISSIONS.PAYROLL_VIEW);
+    await requirePayrollPermission(PERMISSIONS.PAYROLL_VIEW, { readOnly: true });
     const [policy, holidays, designationSalaries, employees, periods, recentEmailLogs] =
       await Promise.all([
         PayrollService.getOrCreatePolicy(),
@@ -258,7 +271,7 @@ export async function prepareOrRefreshPayrollPeriodAction(year: number, month: n
 
 export async function getPayrollPeriodDetailsAction(periodId: string) {
   try {
-    await requirePayrollPermission(PERMISSIONS.PAYROLL_VIEW);
+    await requirePayrollPermission(PERMISSIONS.PAYROLL_VIEW, { readOnly: true });
     const period = await PayrollService.getPayrollPeriodDetails(periodId);
     if (!period) {
       return { success: false as const, error: "Payroll period not found." };
@@ -355,7 +368,7 @@ export async function voidAndRegeneratePaidDaysAction(input: {
 
 export async function getEntryAttendanceDetailAction(payrollEntryId: string) {
   try {
-    await requirePayrollPermission(PERMISSIONS.PAYROLL_VIEW);
+    await requirePayrollPermission(PERMISSIONS.PAYROLL_VIEW, { readOnly: true });
     const detail = await PayrollService.getEntryAttendanceDetail(payrollEntryId);
     return { success: true as const, detail };
   } catch (error: any) {
@@ -638,7 +651,7 @@ export async function recordSalaryPaymentAction(input: {
 
 export async function getPayrollReportsAction(filters?: { year?: number; employeeId?: string }) {
   try {
-    await requirePayrollPermission(PERMISSIONS.PAYROLL_REPORTS);
+    await requirePayrollPermission(PERMISSIONS.PAYROLL_REPORTS, { readOnly: true });
     const reports = await PayrollService.getReportsOverview(filters);
     return { success: true as const, reports };
   } catch (error: any) {
