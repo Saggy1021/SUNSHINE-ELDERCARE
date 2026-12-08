@@ -20,6 +20,7 @@ import {
   managePayrollHolidayFromPayrollAction,
   reviewEntryAttendanceAction,
   updateEmployeeWeeklyOffFromPayrollAction,
+  updatePayrollEntryPaidDaysAction,
 } from "@/app/actions/payroll";
 import { formatINR, formatShortDate } from "./formatters";
 
@@ -119,6 +120,13 @@ export function AttendanceReviewModal({
   const [detail, setDetail] = useState<any | null>(null);
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
+  // Paid Days inline editor
+  const [showPaidDaysEditor, setShowPaidDaysEditor] = useState(false);
+  const [paidDaysInput, setPaidDaysInput] = useState(
+    String(entry.paidDays ?? entry.calendarDays ?? 30)
+  );
+  const [paidDaysReasonInput, setPaidDaysReasonInput] = useState("");
+
   // Weekly Off inline management
   const [showWeeklyOffEditor, setShowWeeklyOffEditor] = useState(false);
   const [woUseCompanyDefault, setWoUseCompanyDefault] = useState(true);
@@ -165,6 +173,9 @@ export function AttendanceReviewModal({
         setFeedback({ type: "err", text: res.error });
       } else {
         setDetail(res.detail);
+        setPaidDaysInput(
+          String(res.detail.summary.paidDays ?? res.detail.summary.calendarDays ?? 30)
+        );
         setDeductDaysInput(String(res.detail.summary.reviewedUnapprovedDeductDays ?? 0));
         setReviewNotesInput(res.detail.summary.attendanceReviewNotes || "");
         setWoUseCompanyDefault(!res.detail.hasWeeklyOffOverride);
@@ -184,6 +195,8 @@ export function AttendanceReviewModal({
   const canEdit = canPrepare && !entry.isLocked && !entry.isVoided;
   const summary = detail?.summary || {
     calendarDays: entry.calendarDays,
+    paidDays: entry.paidDays ?? entry.calendarDays,
+    paidDaysManualOverride: Boolean(entry.paidDaysManualOverride),
     weeklyOffDays: entry.weeklyOffDays,
     holidayDays: entry.holidayDays,
     presentDays: entry.presentDays,
@@ -245,6 +258,65 @@ export function AttendanceReviewModal({
     setCheckOutTime(formatTimeIST(day.checkOutTimeISO) || "18:00");
     setCorrectionReason("");
     setTab("correction");
+  };
+
+  const handleSavePaidDays = async (e: React.FormEvent, resetToDefault = false) => {
+    e.preventDefault();
+    const maxDays = Number(summary.calendarDays || 31);
+    const parsed = Number(paidDaysInput);
+    if (!resetToDefault) {
+      if (paidDaysInput.trim() === "" || !Number.isFinite(parsed)) {
+        setFeedback({ type: "err", text: "Paid Days must be a valid numeric value." });
+        return;
+      }
+      if (parsed < 0) {
+        setFeedback({ type: "err", text: "Paid Days cannot be negative." });
+        return;
+      }
+      if (parsed > maxDays) {
+        setFeedback({
+          type: "err",
+          text: `Paid Days (${parsed}) cannot exceed ${maxDays} calendar days for this payroll month.`,
+        });
+        return;
+      }
+    }
+    if (paidDaysReasonInput.trim().length < 3) {
+      setFeedback({
+        type: "err",
+        text: "Please enter a reason (at least 3 characters) for the audit trail.",
+      });
+      return;
+    }
+
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const res = await updatePayrollEntryPaidDaysAction({
+        payrollEntryId: entry.id,
+        paidDays: resetToDefault ? maxDays : parsed,
+        reason: paidDaysReasonInput.trim(),
+        resetToDefault,
+      });
+      if (!res.success) {
+        setFeedback({ type: "err", text: res.error });
+      } else {
+        setShowPaidDaysEditor(false);
+        setPaidDaysReasonInput("");
+        setFeedback({
+          type: "ok",
+          text: resetToDefault
+            ? `Paid Days reset to month default (${maxDays}) and payroll recalculated.`
+            : `Paid Days updated to ${res.paidDays} (saved in audit log) and payroll recalculated.`,
+        });
+        await loadDetail();
+        await onUpdated();
+      }
+    } catch (err: any) {
+      setFeedback({ type: "err", text: err?.message || "Failed to update Paid Days." });
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleSaveWeeklyOff = async (e: React.FormEvent) => {
@@ -510,9 +582,31 @@ export function AttendanceReviewModal({
             </div>
 
             <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2 text-center">
-              <div className="bg-white border border-slate-200 rounded-lg p-2">
-                <div className="text-[10px] text-slate-500 leading-tight">Calendar Days</div>
-                <div className="text-sm font-semibold mt-0.5 text-[#091329]">{summary.calendarDays}</div>
+              {/* Paid Days Card (Renamed from Calendar Days) with Direct Edit Control */}
+              <div className="bg-white border border-[#091329]/25 rounded-lg p-2 flex flex-col justify-between">
+                <div>
+                  <div className="text-[10px] font-semibold text-slate-600 leading-tight">Paid Days</div>
+                  <div className="text-sm font-bold mt-0.5 text-[#091329]">{summary.paidDays}</div>
+                  {summary.paidDaysManualOverride && (
+                    <div className="text-[9px] text-amber-700 font-medium">
+                      Edited (of {summary.calendarDays}d)
+                    </div>
+                  )}
+                </div>
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowPaidDaysEditor((v) => !v);
+                      setShowWeeklyOffEditor(false);
+                      setShowHolidayEditor(false);
+                      setPaidDaysInput(String(summary.paidDays ?? summary.calendarDays ?? 30));
+                    }}
+                    className="mt-1 inline-flex items-center justify-center gap-0.5 text-[10px] font-semibold text-[#091329] hover:underline"
+                  >
+                    <Edit2 className="h-2.5 w-2.5" /> Edit
+                  </button>
+                )}
               </div>
 
               {/* Weekly Off Card with Direct Edit / Manage */}
@@ -527,6 +621,7 @@ export function AttendanceReviewModal({
                     onClick={() => {
                       setShowWeeklyOffEditor((v) => !v);
                       setShowHolidayEditor(false);
+                      setShowPaidDaysEditor(false);
                     }}
                     className="mt-1 inline-flex items-center justify-center gap-0.5 text-[10px] font-semibold text-[#091329] hover:underline"
                   >
@@ -547,6 +642,7 @@ export function AttendanceReviewModal({
                     onClick={() => {
                       setShowHolidayEditor((v) => !v);
                       setShowWeeklyOffEditor(false);
+                      setShowPaidDaysEditor(false);
                       if (!holidayDateInput && monthKeyPrefix) {
                         setHolidayDateInput(`${monthKeyPrefix}-01`);
                       }
@@ -587,16 +683,102 @@ export function AttendanceReviewModal({
               </div>
 
               <div className="bg-white border border-[#091329]/20 rounded-lg p-2">
-                <div className="text-[10px] text-slate-500 leading-tight">Payable Days</div>
+                <div className="text-[10px] text-slate-500 leading-tight">Att. Payable</div>
                 <div className="text-sm font-bold mt-0.5 text-[#091329]">{summary.totalPayableDays}</div>
               </div>
             </div>
 
             <div className="text-[11px] text-slate-500 flex flex-wrap items-center justify-between gap-2 pt-0.5">
               <span>
-                Weekly Offs ({summary.weeklyOffDays}d), Holidays ({summary.holidayDays}d), and Unmarked/Unrecorded days ({unrecordedCount}d) count as <strong>0</strong> present and <strong>0</strong> payable attendance days until recorded or reviewed.
+                Paid Days ({summary.paidDays} of {summary.calendarDays} month days) governs salary-paying days separately from Present Days ({summary.presentDays}d), Weekly Offs ({summary.weeklyOffDays}d), Holidays ({summary.holidayDays}d), and Leave balances.
               </span>
             </div>
+
+            {/* Inline Paid Days Edit Panel */}
+            {showPaidDaysEditor && canEdit && (
+              <form
+                onSubmit={(e) => handleSavePaidDays(e, false)}
+                className="bg-white border border-[#091329]/30 rounded-xl p-4 space-y-3 shadow-sm"
+              >
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-bold text-[#091329]">
+                    Edit Paid Days — {entry.employeeName} ({detail?.periodLabel || "Selected Month"})
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={() => setShowPaidDaysEditor(false)}
+                    className="text-xs text-slate-500 hover:text-slate-800"
+                  >
+                    Close
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-600">
+                  Month Calendar Days: <strong>{summary.calendarDays}</strong>. Entered Paid Days must be between{" "}
+                  <strong>0</strong> and <strong>{summary.calendarDays}</strong>. This value is preserved even if attendance is refreshed later.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                      Paid Days (0 – {summary.calendarDays}) *
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      min={0}
+                      max={summary.calendarDays}
+                      required
+                      value={paidDaysInput}
+                      onChange={(e) => setPaidDaysInput(e.target.value)}
+                      className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-semibold"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                      Reason for Paid Days Change (Audit Trail) *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      minLength={3}
+                      value={paidDaysReasonInput}
+                      onChange={(e) => setPaidDaysReasonInput(e.target.value)}
+                      placeholder="e.g. Joined mid-month / Approved 28 paid days for December"
+                      className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-xs"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap justify-between items-center gap-2 pt-1">
+                  {summary.paidDaysManualOverride ? (
+                    <button
+                      type="button"
+                      disabled={saving || paidDaysReasonInput.trim().length < 3}
+                      onClick={(e) => handleSavePaidDays(e as any, true)}
+                      className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-slate-50 hover:bg-slate-100 disabled:opacity-50"
+                    >
+                      Reset to Month Default ({summary.calendarDays})
+                    </button>
+                  ) : (
+                    <span />
+                  )}
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowPaidDaysEditor(false)}
+                      className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={saving || paidDaysReasonInput.trim().length < 3}
+                      className="px-4 py-1.5 text-xs font-semibold bg-[#091329] text-white rounded-lg hover:bg-[#162850] disabled:opacity-50"
+                    >
+                      {saving ? "Saving..." : "Save Paid Days & Recalculate"}
+                    </button>
+                  </div>
+                </div>
+              </form>
+            )}
 
             {/* Inline Weekly Off Edit / Manage Panel */}
             {showWeeklyOffEditor && canEdit && (

@@ -30,6 +30,7 @@ import {
   removePayrollAdjustmentAction,
   submitPayrollForApprovalAction,
   updatePayrollAdjustmentAction,
+  updatePayrollEntryPaidDaysAction,
 } from "@/app/actions/payroll";
 import { AttendanceReviewModal } from "./AttendanceReviewModal";
 import { formatINR, formatShortDate, getPeriodStatusBadge } from "./formatters";
@@ -167,6 +168,11 @@ export function PayrollPrepareTab({
 
   // Attendance & Leave Management modal target
   const [reviewTarget, setReviewTarget] = useState<any | null>(null);
+
+  // Editable Paid Days modal target
+  const [paidDaysTarget, setPaidDaysTarget] = useState<any | null>(null);
+  const [paidDaysModalValue, setPaidDaysModalValue] = useState("");
+  const [paidDaysModalReason, setPaidDaysModalReason] = useState("");
 
   // Adjustment / Controlled Post-Approval Correction modal
   const [adjTarget, setAdjTarget] = useState<any | null>(null);
@@ -467,6 +473,72 @@ export function PayrollPrepareTab({
       }
     } catch (err: any) {
       setFeedback({ type: "err", text: err?.message || "Failed to remove payroll adjustment." });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openPaidDaysModal = (entry: any) => {
+    setFeedback(null);
+    setPaidDaysTarget(entry);
+    setPaidDaysModalValue(String(entry.paidDays ?? entry.calendarDays ?? 30));
+    setPaidDaysModalReason("");
+  };
+
+  const handleSavePaidDaysModal = async (e: React.FormEvent, resetToDefault = false) => {
+    e.preventDefault();
+    if (!paidDaysTarget) return;
+    const maxDays = Number(paidDaysTarget.calendarDays || 31);
+    const parsed = Number(paidDaysModalValue);
+    if (!resetToDefault) {
+      if (paidDaysModalValue.trim() === "" || !Number.isFinite(parsed)) {
+        setFeedback({ type: "err", text: "Paid Days must be a valid numeric value." });
+        return;
+      }
+      if (parsed < 0) {
+        setFeedback({ type: "err", text: "Paid Days cannot be negative." });
+        return;
+      }
+      if (parsed > maxDays) {
+        setFeedback({
+          type: "err",
+          text: `Paid Days (${parsed}) cannot exceed ${maxDays} calendar days for this payroll month.`,
+        });
+        return;
+      }
+    }
+    if (paidDaysModalReason.trim().length < 3) {
+      setFeedback({
+        type: "err",
+        text: "Please enter a reason (at least 3 characters) for updating Paid Days.",
+      });
+      return;
+    }
+
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await updatePayrollEntryPaidDaysAction({
+        payrollEntryId: paidDaysTarget.id,
+        paidDays: resetToDefault ? maxDays : parsed,
+        reason: paidDaysModalReason.trim(),
+        resetToDefault,
+      });
+      if (!res.success) {
+        setFeedback({ type: "err", text: res.error });
+      } else {
+        setFeedback({
+          type: "ok",
+          text: resetToDefault
+            ? `Reset Paid Days for ${paidDaysTarget.employeeName} (${paidDaysTarget.employeeCode}) to ${maxDays} days and recalculated.`
+            : `Saved Paid Days (${res.paidDays}) for ${paidDaysTarget.employeeName} (${paidDaysTarget.employeeCode}) and recalculated payroll.`,
+        });
+        setPaidDaysTarget(null);
+        setPaidDaysModalReason("");
+        await onRefresh(activePeriod?.id);
+      }
+    } catch (err: any) {
+      setFeedback({ type: "err", text: err?.message || "Failed to update Paid Days." });
     } finally {
       setBusy(false);
     }
@@ -1052,12 +1124,16 @@ export function PayrollPrepareTab({
                                 )}
                               </td>
                               <td className="px-4 py-3 text-center text-xs">
-                                <div className="font-medium text-[#091329]">
-                                  {coveredPresent}d present • {entry.paidLeaveDays}d paid •{" "}
-                                  <span className="font-bold">{entry.totalPayableDays}d</span> payable
+                                <div className="font-semibold text-[#091329]">
+                                  Paid Days: {entry.paidDays ?? entry.calendarDays}
+                                  {entry.paidDaysManualOverride && (
+                                    <span className="ml-1 text-[10px] font-medium text-amber-700">
+                                      (Edited / {entry.calendarDays}d)
+                                    </span>
+                                  )}
                                 </div>
-                                <div className="text-[10px] text-slate-500">
-                                  Off {entry.weeklyOffDays}d • Hol {entry.holidayDays}d •{" "}
+                                <div className="text-[11px] text-slate-600">
+                                  Present {coveredPresent}d • Paid Leave {entry.paidLeaveDays}d • Off {entry.weeklyOffDays}d • Hol {entry.holidayDays}d •{" "}
                                   <span className={unpaidTotal > 0 ? "text-rose-700 font-semibold" : ""}>
                                     LWP {unpaidTotal}d
                                   </span>
@@ -1094,6 +1170,16 @@ export function PayrollPrepareTab({
                                   >
                                     <CalendarClock className="h-3 w-3" /> Attendance
                                   </button>
+
+                                  {canPrepare && !entry.isLocked && (
+                                    <button
+                                      type="button"
+                                      onClick={() => openPaidDaysModal(entry)}
+                                      className="inline-flex items-center gap-1 px-2 py-1 text-xs border border-[#091329]/25 text-[#091329] rounded hover:bg-slate-100"
+                                    >
+                                      <Edit2 className="h-3 w-3" /> Paid Days
+                                    </button>
+                                  )}
 
                                   {canApprove && entry.isLocked && entry.paidAmount === 0 && (
                                     <button
@@ -1183,12 +1269,25 @@ export function PayrollPrepareTab({
                                             Attendance &amp; Leave ({activePeriod.periodLabel})
                                           </div>
                                           <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
-                                            <div className="text-slate-600">Calendar Days: <strong>{entry.calendarDays}</strong></div>
-                                            <div className="text-slate-600">Payable Days: <strong>{entry.totalPayableDays}</strong></div>
+                                            <div className="text-slate-600 flex items-center gap-1.5">
+                                              <span>
+                                                Paid Days: <strong className="text-[#091329]">{entry.paidDays ?? entry.calendarDays}</strong>
+                                              </span>
+                                              {canPrepare && !entry.isLocked && (
+                                                <button
+                                                  type="button"
+                                                  onClick={() => openPaidDaysModal(entry)}
+                                                  className="text-[11px] font-semibold text-[#091329] underline hover:no-underline"
+                                                >
+                                                  Edit
+                                                </button>
+                                              )}
+                                            </div>
+                                            <div className="text-slate-600">Month Days: <strong>{entry.calendarDays}</strong></div>
                                             <div className="text-slate-600">Present (+Pre): <strong>{coveredPresent}</strong></div>
+                                            <div className="text-slate-600">Att. Payable Days: <strong>{entry.totalPayableDays}</strong></div>
                                             <div className="text-slate-600">Weekly Off / Hol: <strong>{entry.weeklyOffDays} / {entry.holidayDays}</strong></div>
-                                            <div className="text-slate-600">Paid Leave: <strong>{entry.paidLeaveDays}</strong></div>
-                                            <div className="text-slate-600">LWP Days: <strong>{unpaidTotal}</strong></div>
+                                            <div className="text-slate-600">Paid Leave / LWP: <strong>{entry.paidLeaveDays} / {unpaidTotal}</strong></div>
                                           </div>
                                           <div className="text-[11px] text-slate-500 mt-1">
                                             Per-Day Rate: {formatINR(entry.perDayRate)}
@@ -1753,6 +1852,96 @@ export function PayrollPrepareTab({
                 >
                   Apply Adjustment
                 </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Editable Paid Days Modal */}
+      {paidDaysTarget && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl max-w-md w-full p-6 space-y-4 shadow-xl border border-slate-200">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-[#091329]">
+                  Edit Paid Days — {paidDaysTarget.employeeName}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {paidDaysTarget.employeeCode} • {activePeriod?.periodLabel} (Month Days:{" "}
+                  {paidDaysTarget.calendarDays})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPaidDaysTarget(null)}
+                className="p-1 rounded hover:bg-slate-100 text-slate-500"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={(e) => handleSavePaidDaysModal(e, false)} className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Paid Days (0 to {paidDaysTarget.calendarDays}) *
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  min={0}
+                  max={paidDaysTarget.calendarDays}
+                  required
+                  value={paidDaysModalValue}
+                  onChange={(e) => setPaidDaysModalValue(e.target.value)}
+                  className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm font-semibold"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Defaults to the month&apos;s calendar days ({paidDaysTarget.calendarDays}). Saved per employee &amp; period and preserved across attendance recalculation.
+                </p>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Reason (Recorded in Audit Trail) *
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={3}
+                  value={paidDaysModalReason}
+                  onChange={(e) => setPaidDaysModalReason(e.target.value)}
+                  placeholder="e.g. Approved 28 paid days for December 2026"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm"
+                />
+              </div>
+              <div className="flex flex-wrap justify-between items-center gap-2 pt-1">
+                {paidDaysTarget.paidDaysManualOverride ? (
+                  <button
+                    type="button"
+                    disabled={busy || paidDaysModalReason.trim().length < 3}
+                    onClick={(e) => handleSavePaidDaysModal(e as any, true)}
+                    className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-slate-50 hover:bg-slate-100 disabled:opacity-50"
+                  >
+                    Reset to {paidDaysTarget.calendarDays}
+                  </button>
+                ) : (
+                  <span />
+                )}
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPaidDaysTarget(null)}
+                    className="px-3 py-2 text-xs border rounded-lg"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={busy || paidDaysModalReason.trim().length < 3}
+                    className="px-4 py-2 text-xs font-semibold bg-[#091329] text-white rounded-lg hover:bg-[#162850] disabled:opacity-50"
+                  >
+                    {busy ? "Saving..." : "Save Paid Days"}
+                  </button>
+                </div>
               </div>
             </form>
           </div>

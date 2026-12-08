@@ -1689,6 +1689,8 @@ model PayrollEntry {
 
   // Attendance & Leave Summary for the Month
   calendarDays                 Int      @default(30)
+  paidDays                     Decimal? @db.Decimal(5, 2)
+  paidDaysManualOverride       Boolean  @default(false)
   presentDays                  Int      @default(0)
   preTrackingDays              Int      @default(0) // Covered pre-digital-attendance days (paid without flagging absence)
   weeklyOffDays                Int      @default(0)

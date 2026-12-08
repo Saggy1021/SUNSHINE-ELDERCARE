@@ -13,6 +13,7 @@ import {
   computeFixedMonthlyGross,
   maskAadhaarNumber,
   maskBankAccount,
+  resolveEffectivePaidDays,
   roundINR,
   toNumber,
 } from "./calculator";
@@ -671,6 +672,8 @@ export class PayrollService {
 
       return {
         ...entry,
+        paidDays: resolveEffectivePaidDays(entry.paidDays, entry.calendarDays),
+        paidDaysManualOverride: Boolean(entry.paidDaysManualOverride),
         perDayRate: toNumber(entry.perDayRate),
         basicSalary: toNumber(entry.basicSalary),
         hra: toNumber(entry.hra),
@@ -906,6 +909,16 @@ export class PayrollService {
             ? true
             : prevEntry?.attendanceReviewed ?? false;
 
+        const entryPaidDaysManualOverride = Boolean(
+          prevEntry &&
+            prevEntry.paidDaysManualOverride &&
+            prevEntry.paidDays !== null &&
+            prevEntry.paidDays !== undefined
+        );
+        const entryPaidDays = entryPaidDaysManualOverride
+          ? resolveEffectivePaidDays(prevEntry.paidDays, att.calendarDays)
+          : att.calendarDays;
+
         const calc = calculateMonthlyPayroll({
           components: {
             basicSalary: toNumber(s.basicSalary),
@@ -931,6 +944,7 @@ export class PayrollService {
           },
           attendance: {
             ...att,
+            paidDays: entryPaidDays,
             attendanceReviewed: entryAttendanceReviewed,
           },
           adjustments: existingAdjustments,
@@ -943,6 +957,8 @@ export class PayrollService {
         const entryData = {
           salaryStructureId: s.id,
           calendarDays: att.calendarDays,
+          paidDays: entryPaidDays,
+          paidDaysManualOverride: entryPaidDaysManualOverride,
           presentDays: att.presentDays,
           preTrackingDays: att.preTrackingDays || 0,
           weeklyOffDays: att.weeklyOffDays,
@@ -1032,7 +1048,8 @@ export class PayrollService {
     }>,
     lwpBasis: LwpDeductionBasis,
     confirmedDeductDaysOverride?: number,
-    attendanceReviewedOverride?: boolean
+    attendanceReviewedOverride?: boolean,
+    paidDaysOverride?: number
   ) {
     const s = entry.employee?.salaryStructure;
     const confirmedDeductDays =
@@ -1088,6 +1105,10 @@ export class PayrollService {
       },
       attendance: {
         calendarDays: entry.calendarDays,
+        paidDays:
+          paidDaysOverride !== undefined
+            ? resolveEffectivePaidDays(paidDaysOverride, entry.calendarDays)
+            : resolveEffectivePaidDays(entry.paidDays, entry.calendarDays),
         presentDays: entry.presentDays,
         weeklyOffDays: entry.weeklyOffDays,
         holidayDays: entry.holidayDays,
@@ -1183,6 +1204,172 @@ export class PayrollService {
     });
 
     return { success: true };
+  }
+
+  /**
+   * Saves an administrator-controlled Paid Days value against an individual
+   * employee and payroll period, validates bounds (0..calendarDays), recalculates
+   * salary & period totals, and records dual audit trails (PayrollAuditLog + AttendanceCorrectionLog).
+   */
+  static async updateEntryPaidDays(
+    input: {
+      payrollEntryId: string;
+      paidDays: number;
+      reason: string;
+      resetToDefault?: boolean;
+    },
+    actor: { userId: string; email?: string | null }
+  ) {
+    const cleanReason = (input.reason || "").trim();
+    if (cleanReason.length < 3) {
+      throw new Error("A reason (at least 3 characters) is required to update Paid Days.");
+    }
+
+    const entry = await activeDb.payrollEntry.findUnique({
+      where: { id: input.payrollEntryId },
+      include: {
+        payrollPeriod: true,
+        employee: { include: { salaryStructure: true } },
+        adjustments: true,
+      },
+    });
+    if (!entry) throw new Error("Payroll entry not found.");
+    if (entry.isVoided) throw new Error("Voided payroll entries cannot be edited.");
+    if (entry.isLocked) {
+      throw new Error(
+        `Payroll for ${entry.payrollPeriod.periodLabel} is approved and locked. Void and regenerate the entry before editing Paid Days.`
+      );
+    }
+
+    const maxMonthDays =
+      Math.round(toNumber(entry.calendarDays)) ||
+      getMonthBoundsIST(entry.payrollPeriod.year, entry.payrollPeriod.month).totalCalendarDays;
+
+    let nextPaidDays: number;
+    let nextManualOverride: boolean;
+    if (input.resetToDefault) {
+      nextPaidDays = maxMonthDays;
+      nextManualOverride = false;
+    } else {
+      if (typeof input.paidDays !== "number" || !Number.isFinite(input.paidDays)) {
+        throw new Error("Paid Days must be a valid numeric value.");
+      }
+      if (input.paidDays < 0) {
+        throw new Error("Paid Days cannot be negative.");
+      }
+      if (input.paidDays > maxMonthDays) {
+        throw new Error(
+          `Paid Days (${input.paidDays}) cannot exceed ${maxMonthDays} calendar days for ${entry.payrollPeriod.periodLabel}.`
+        );
+      }
+      nextPaidDays = roundINR(input.paidDays);
+      nextManualOverride = true;
+    }
+
+    const prevPaidDays = resolveEffectivePaidDays(entry.paidDays, maxMonthDays);
+    const prevNetPay = toNumber(entry.netPay);
+    const policy = await this.getOrCreatePolicy();
+    const lwpBasis = (policy.lwpDeductionBasis || "CALENDAR_DAYS") as LwpDeductionBasis;
+
+    const calc = this.recalculateEntryFromAdjustments(
+      entry,
+      (entry.adjustments || []).map((a: any) => ({
+        type: a.type,
+        category: a.category,
+        title: a.title,
+        amount: toNumber(a.amount),
+        reason: a.reason,
+      })),
+      lwpBasis,
+      undefined,
+      undefined,
+      nextPaidDays
+    );
+
+    const employeeName = `${entry.employee.firstName} ${entry.employee.lastName}`.trim();
+    const updatedAtISO = new Date().toISOString();
+
+    await activeDb.$transaction(async (tx: any) => {
+      await tx.payrollEntry.update({
+        where: { id: entry.id },
+        data: {
+          paidDays: nextPaidDays,
+          paidDaysManualOverride: nextManualOverride,
+          perDayRate: calc.deductions.perDayRate,
+          lwpDeduction: calc.deductions.lwpDeduction,
+          pfDeduction: calc.deductions.pfDeduction,
+          esiDeduction: calc.deductions.esiDeduction,
+          ptDeduction: calc.deductions.ptDeduction,
+          tdsDeduction: calc.deductions.tdsDeduction,
+          grossSalary: calc.grossSalary,
+          totalDeductions: calc.deductions.totalDeductions,
+          netPay: calc.netPay,
+          balanceAmount: Math.max(0, roundINR(calc.netPay - toNumber(entry.paidAmount))),
+        },
+      });
+
+      await recomputePeriodTotals(tx, entry.payrollPeriodId);
+
+      await writePayrollAudit(tx, {
+        payrollPeriodId: entry.payrollPeriodId,
+        payrollEntryId: entry.id,
+        employeeId: entry.employeeId,
+        actorUserId: actor.userId,
+        actorEmail: actor.email,
+        action: "PAID_DAYS_UPDATED",
+        summary: `Updated Paid Days for ${entry.employee.employeeId} (${employeeName}) in ${entry.payrollPeriod.periodLabel} from ${prevPaidDays} to ${nextPaidDays} (month calendar days: ${maxMonthDays}). Reason: ${cleanReason}`,
+        metadata: {
+          employeeCode: entry.employee.employeeId,
+          employeeName,
+          monthKey: entry.payrollPeriod.monthKey,
+          calendarDays: maxMonthDays,
+          previousPaidDays: prevPaidDays,
+          newPaidDays: nextPaidDays,
+          resetToDefault: Boolean(input.resetToDefault),
+          previousNetPay: prevNetPay,
+          newNetPay: calc.netPay,
+          lwpDeduction: calc.deductions.lwpDeduction,
+          reason: cleanReason,
+          updatedAtISO,
+        },
+      });
+
+      if (typeof tx.attendanceCorrectionLog?.create === "function") {
+        await tx.attendanceCorrectionLog.create({
+          data: {
+            employeeId: entry.employeeId,
+            dateKey: `${entry.payrollPeriod.monthKey} (Paid Days)`,
+            adminUserId: actor.userId,
+            adminEmail: actor.email || "admin",
+            reason: cleanReason,
+            previousState: JSON.stringify({
+              dateKey: `${entry.payrollPeriod.monthKey} (Paid Days)`,
+              employeeCode: entry.employee.employeeId,
+              employeeName,
+              status: `Paid Days: ${prevPaidDays}`,
+              paidDays: prevPaidDays,
+              calendarDays: maxMonthDays,
+            }),
+            newState: JSON.stringify({
+              dateKey: `${entry.payrollPeriod.monthKey} (Paid Days)`,
+              employeeCode: entry.employee.employeeId,
+              employeeName,
+              status: `Paid Days: ${nextPaidDays}`,
+              paidDays: nextPaidDays,
+              calendarDays: maxMonthDays,
+              resetToDefault: Boolean(input.resetToDefault),
+            }),
+          },
+        });
+      }
+    });
+
+    return {
+      success: true,
+      paidDays: nextPaidDays,
+      paidDaysManualOverride: nextManualOverride,
+      netPay: calc.netPay,
+    };
   }
 
   private static parseISTDayBounds(dateKey: string): { dayStart: Date; dayEnd: Date } {
@@ -1352,6 +1539,13 @@ export class PayrollService {
       ? true
       : Boolean(entry.attendanceReviewed);
 
+    const preservePaidDaysOverride = Boolean(
+      entry.paidDaysManualOverride && entry.paidDays !== null && entry.paidDays !== undefined
+    );
+    const effectivePaidDays = preservePaidDaysOverride
+      ? resolveEffectivePaidDays(entry.paidDays, att.calendarDays)
+      : att.calendarDays;
+
     const syncedCalc = calculateMonthlyPayroll({
       components: {
         basicSalary: toNumber(entry.basicSalary),
@@ -1385,6 +1579,7 @@ export class PayrollService {
       },
       attendance: {
         ...att,
+        paidDays: effectivePaidDays,
         attendanceReviewed: nextAttendanceReviewed,
       },
       adjustments: (entry.adjustments || []).map((a: any) => ({
@@ -1401,6 +1596,8 @@ export class PayrollService {
       where: { id: entry.id },
       data: {
         calendarDays: att.calendarDays,
+        paidDays: effectivePaidDays,
+        paidDaysManualOverride: preservePaidDaysOverride,
         presentDays: att.presentDays,
         preTrackingDays: att.preTrackingDays || 0,
         weeklyOffDays: att.weeklyOffDays,
@@ -1526,6 +1723,8 @@ export class PayrollService {
       },
       summary: {
         calendarDays: att.calendarDays,
+        paidDays: resolveEffectivePaidDays(entry.paidDays, att.calendarDays),
+        paidDaysManualOverride: Boolean(entry.paidDaysManualOverride),
         weeklyOffDays: att.weeklyOffDays,
         holidayDays: att.holidayDays,
         presentDays: att.presentDays,
@@ -3121,6 +3320,7 @@ export class PayrollService {
       },
       attendance: {
         ...att,
+        paidDays: att.calendarDays,
         attendanceReviewed: initialAttendanceReviewed,
       },
       adjustments: [],
@@ -3138,6 +3338,8 @@ export class PayrollService {
           revision: nextRevision,
           salaryStructureId: s.id,
           calendarDays: att.calendarDays,
+          paidDays: att.calendarDays,
+          paidDaysManualOverride: false,
           presentDays: att.presentDays,
           preTrackingDays: att.preTrackingDays || 0,
           weeklyOffDays: att.weeklyOffDays,
@@ -3519,6 +3721,12 @@ export class PayrollService {
       },
       attendance: {
         ...rawSnapshot.attendance,
+        paidDays:
+          rawSnapshot.attendance?.paidDays !== undefined && rawSnapshot.attendance?.paidDays !== null
+            ? Number(rawSnapshot.attendance.paidDays)
+            : payslip.payrollEntry?.paidDays !== undefined && payslip.payrollEntry?.paidDays !== null
+            ? toNumber(payslip.payrollEntry.paidDays)
+            : rawSnapshot.attendance?.totalPayableDays,
         leaveSummary,
       },
       breakdown: rawSnapshot.breakdown ?? {

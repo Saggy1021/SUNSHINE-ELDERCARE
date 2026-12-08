@@ -8,6 +8,7 @@ import {
   computeFixedMonthlyGross,
   maskAadhaarNumber,
   maskBankAccount,
+  roundINR,
 } from "../../lib/services/payroll/calculator";
 import {
   getCurrentISTMonthYear,
@@ -1796,6 +1797,210 @@ async function runPayrollTests() {
   );
   assert.strictEqual(activeMarEmp1Payslips.length, 1, "Must have exactly 1 active payslip per employee+period");
   console.log("PASS: 16. Untracked zero-defaults, zero SL/EL/CL balances, 7-status admin editing, & voided payslip protection");
+
+  // 17. Editable Paid Days (Month Auto-Population, Validation, Persistence Across Recalculation, Formula, Audit & PDF)
+  // Verify month calendar-day auto-population on 2028 leap Feb (29) vs 2027 Feb (28) vs Dec (31) vs Nov (30)
+  const feb28Prepared = await PayrollService.prepareOrRefreshPayrollPeriod(
+    { year: 2028, month: 2, todayISTOverride: "2028-02-15" },
+    actor
+  );
+  for (const e of feb28Prepared.entries) {
+    assert.strictEqual(e.calendarDays, 29, "Leap Feb 2028 month days must be 29");
+    assert.strictEqual(e.paidDays, 29, "Leap Feb 2028 default Paid Days must auto-populate to 29");
+    assert.strictEqual(e.paidDaysManualOverride, false);
+  }
+
+  // Test December 2026 example in fresh April 2027 (30) vs May 2027 (31) & Dec 2027 (31)
+  const dec27Prepared = await PayrollService.prepareOrRefreshPayrollPeriod(
+    { year: 2027, month: 12, todayISTOverride: "2027-12-10" },
+    actor
+  );
+  const dec27Emp1 = dec27Prepared.entries.find((e: any) => e.employeeCode === "SE098TANA13");
+  const dec27Emp2 = dec27Prepared.entries.find((e: any) => e.employeeCode === "SE099SAGK20");
+  assert.strictEqual(dec27Emp2.paidDays, 31, "December must initially populate Paid Days to 31");
+  assert.strictEqual(dec27Emp2.presentDays, 0, "Untracked Present Days stays separate at 0");
+  assert.strictEqual(dec27Emp2.weeklyOffDays, 0, "Untracked Weekly Offs stays separate at 0");
+  assert.strictEqual(dec27Emp2.holidayDays, 0, "Untracked Holidays stays separate at 0");
+
+  // Validation: reject negative, non-numeric, exceeding month calendar days, and missing reason
+  await assert.rejects(
+    () =>
+      PayrollService.updateEntryPaidDays(
+        { payrollEntryId: dec27Emp2.id, paidDays: -1, reason: "Invalid negative test" },
+        actor
+      ),
+    /cannot be negative/
+  );
+  await assert.rejects(
+    () =>
+      PayrollService.updateEntryPaidDays(
+        { payrollEntryId: dec27Emp2.id, paidDays: Number.NaN, reason: "Invalid NaN test" },
+        actor
+      ),
+    /valid numeric value/
+  );
+  await assert.rejects(
+    () =>
+      PayrollService.updateEntryPaidDays(
+        { payrollEntryId: dec27Emp2.id, paidDays: 32, reason: "Exceeds December days" },
+        actor
+      ),
+    /cannot exceed 31 calendar days/
+  );
+  await assert.rejects(
+    () =>
+      PayrollService.updateEntryPaidDays(
+        { payrollEntryId: dec27Emp2.id, paidDays: 28, reason: "ok" },
+        actor
+      ),
+    /reason/i
+  );
+
+  // Edit dec27Emp2 Paid Days from 31 -> 28 and verify exact payroll calculation + audit logs
+  const emp2FixedGross = roundINR(
+    dec27Emp2.basicSalary +
+      dec27Emp2.hra +
+      dec27Emp2.conveyanceAllowance +
+      (dec27Emp2.mobileAllowance || 0) +
+      (dec27Emp2.raincoatAllowance || 0) +
+      dec27Emp2.medicalAllowance +
+      dec27Emp2.specialAllowance +
+      dec27Emp2.otherAllowance
+  );
+  const emp2StatDeductions = roundINR(
+    (dec27Emp2.pfDeduction || 0) +
+      (dec27Emp2.esiDeduction || 0) +
+      (dec27Emp2.ptDeduction || 0) +
+      (dec27Emp2.tdsDeduction || 0)
+  );
+  const expectedDec27Emp2Lwp = roundINR((emp2FixedGross / 31) * 3);
+  const expectedDec27Emp2Net = roundINR(
+    Math.max(0, emp2FixedGross - expectedDec27Emp2Lwp - emp2StatDeductions)
+  );
+
+  const paidDaysRes = await PayrollService.updateEntryPaidDays(
+    { payrollEntryId: dec27Emp2.id, paidDays: 28, reason: "Joined late; approved 28 paid days for December" },
+    actor
+  );
+  assert.strictEqual(paidDaysRes.paidDays, 28);
+  assert.strictEqual(paidDaysRes.paidDaysManualOverride, true);
+  assert.strictEqual(paidDaysRes.netPay, expectedDec27Emp2Net);
+
+  // Refreshing the period (or recalculating attendance) MUST NOT overwrite saved Paid Days = 28!
+  await PayrollService.prepareOrRefreshPayrollPeriod(
+    { year: 2027, month: 12, todayISTOverride: "2027-12-10" },
+    actor
+  );
+  await PayrollService.managePayrollHolidayFromPayroll(
+    {
+      payrollEntryId: dec27Emp1.id,
+      mode: "UPSERT",
+      dateKey: "2027-12-25",
+      name: "Christmas",
+      isPaid: true,
+      reason: "Official public holiday",
+      todayISTOverride: "2027-12-10",
+    },
+    actor
+  );
+
+  const dec27AfterRefresh = await PayrollService.getPayrollPeriodDetails(dec27Prepared.id);
+  const refreshedEmp1 = dec27AfterRefresh.entries.find((e: any) => e.employeeCode === "SE098TANA13");
+  const refreshedEmp2 = dec27AfterRefresh.entries.find((e: any) => e.employeeCode === "SE099SAGK20");
+  assert.strictEqual(refreshedEmp1.paidDays, 31, "Other employee Paid Days stays 31");
+  assert.strictEqual(refreshedEmp2.paidDays, 28, "Saved Paid Days = 28 must survive period refresh & attendance sync");
+  assert.strictEqual(refreshedEmp2.paidDaysManualOverride, true);
+  assert.strictEqual(refreshedEmp2.netPay, expectedDec27Emp2Net);
+  assert.strictEqual(refreshedEmp2.presentDays, 0, "Paid Days edit must not pollute Present Days");
+  assert.strictEqual(refreshedEmp2.weeklyOffDays, 0, "Paid Days edit must not pollute Weekly Offs");
+
+  // Verify AttendanceReviewModal detail & dual audit trail (PayrollAuditLog + AttendanceCorrectionLog)
+  const dec27Emp2Detail = await PayrollService.getEntryAttendanceDetail(refreshedEmp2.id, "2027-12-10");
+  assert.strictEqual(dec27Emp2Detail.summary.paidDays, 28);
+  assert.strictEqual(dec27Emp2Detail.summary.paidDaysManualOverride, true);
+  assert.strictEqual(dec27Emp2Detail.summary.netPay, expectedDec27Emp2Net);
+
+  const paidDaysAudit = store.payrollAuditLog.find(
+    (l) => l.payrollEntryId === refreshedEmp2.id && l.action === "PAID_DAYS_UPDATED"
+  );
+  assert.ok(paidDaysAudit, "PAID_DAYS_UPDATED audit log must exist");
+  assert.strictEqual(paidDaysAudit.actorEmail, actor.email);
+  assert.strictEqual(paidDaysAudit.metadata.previousPaidDays, 31);
+  assert.strictEqual(paidDaysAudit.metadata.newPaidDays, 28);
+  assert.strictEqual(paidDaysAudit.metadata.reason, "Joined late; approved 28 paid days for December");
+  assert.ok(paidDaysAudit.createdAt instanceof Date, "Audit timestamp must be recorded");
+  assert.ok(
+    dec27Emp2Detail.correctionLogs.some(
+      (c: any) =>
+        c.adminEmail === actor.email &&
+        c.reason === "Joined late; approved 28 paid days for December" &&
+        c.newStatus === "Paid Days: 28"
+    ),
+    "Attendance correction log must record Paid Days edit with admin identity and reason"
+  );
+
+  // Approve & Generate Payslip -> Snapshot and PDF must reflect administrator-selected Paid Days (28, not 31)
+  await PayrollService.approvePayrollPeriod(dec27Prepared.id, "Approved Dec 2027 with 28 Paid Days", actor);
+  await PayrollService.generatePayslipsForPeriod({ periodId: dec27Prepared.id, employeeIds: [refreshedEmp2.employeeId] }, actor);
+  const dec27Emp2Payslip = store.payslip.find(
+    (ps) => ps.payrollPeriodId === dec27Prepared.id && ps.employeeId === refreshedEmp2.employeeId && !ps.isVoided
+  );
+  assert.strictEqual(dec27Emp2Payslip.snapshotData.attendance.calendarDays, 31);
+  assert.strictEqual(dec27Emp2Payslip.snapshotData.attendance.paidDays, 28);
+  assert.strictEqual(dec27Emp2Payslip.snapshotData.totals.netPay, expectedDec27Emp2Net);
+  assert.ok(
+    dec27Emp2Payslip.snapshotData.deductions.some((d: any) => d.label.includes("3 day") && d.amount === expectedDec27Emp2Lwp),
+    "Payslip deduction line must reflect 3 unpaid days out of 31"
+  );
+  const { pdfBytes: dec27Pdf } = await PayrollService.generatePayslipPdfBytes(dec27Emp2Payslip.id);
+  assert.strictEqual((await PDFDocument.load(dec27Pdf)).getPageCount(), 1);
+
+  // Also test resetToDefault restores full month days & net pay on unlocked entry (Apr 2027 = 30 days)
+  const apr27Prepared = await PayrollService.prepareOrRefreshPayrollPeriod(
+    { year: 2027, month: 4, todayISTOverride: "2027-04-15" },
+    actor
+  );
+  const apr27Emp2 = apr27Prepared.entries.find((e: any) => e.employeeCode === "SE099SAGK20");
+  assert.strictEqual(apr27Emp2.paidDays, 30);
+  await PayrollService.updateEntryPaidDays(
+    { payrollEntryId: apr27Emp2.id, paidDays: 27, reason: "Temporary 27 paid days adjustment" },
+    actor
+  );
+  const resetRes = await PayrollService.updateEntryPaidDays(
+    { payrollEntryId: apr27Emp2.id, paidDays: 30, reason: "Restored full month paid days", resetToDefault: true },
+    actor
+  );
+  assert.strictEqual(resetRes.paidDays, 30);
+  assert.strictEqual(resetRes.paidDaysManualOverride, false);
+  assert.strictEqual(resetRes.netPay, roundINR(Math.max(0, emp2FixedGross - emp2StatDeductions)));
+
+  // Verify UI labels, PDF rendering source, and RBAC permission guard
+  const prepareTabSrc = fs.readFileSync(
+    path.join(process.cwd(), "components/admin/payroll/PayrollPrepareTab.tsx"),
+    "utf-8"
+  );
+  const reviewModalSrcUpdated = fs.readFileSync(
+    path.join(process.cwd(), "components/admin/payroll/AttendanceReviewModal.tsx"),
+    "utf-8"
+  );
+  assert.ok(
+    prepareTabSrc.includes("Paid Days:") &&
+      prepareTabSrc.includes("updatePayrollEntryPaidDaysAction") &&
+      !prepareTabSrc.includes("Calendar Days:"),
+    "PayrollPrepareTab must rename Calendar Days to Paid Days and support editing"
+  );
+  assert.ok(
+    reviewModalSrcUpdated.includes(">Paid Days<") &&
+      reviewModalSrcUpdated.includes("updatePayrollEntryPaidDaysAction") &&
+      !reviewModalSrcUpdated.includes(">Calendar Days<"),
+    "AttendanceReviewModal must rename Calendar Days card to Paid Days and support editing"
+  );
+  assert.ok(
+    payslipPdfSrc.includes("snapshot.attendance?.paidDays") &&
+      payrollActionsSrc.includes("updatePayrollEntryPaidDaysAction"),
+    "Payslip PDF and Server Actions must integrate Paid Days cleanly"
+  );
+  console.log("PASS: 17. Editable Paid Days (defaults, bounds validation, persistence, calculation, PDF & audit trail)");
 
   setPayrollDb(undefined);
   setDesignationSalaryDb(undefined);

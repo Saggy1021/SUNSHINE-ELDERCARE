@@ -388,9 +388,14 @@ export async function generatePayslipPdfBuffer(snapshot: PayslipSnapshot): Promi
     (snapshot.attendance?.unpaidLeaveDays || 0) +
     (snapshot.attendance?.reviewedUnapprovedDeductDays || 0);
 
+  const paidDaysValue =
+    snapshot.attendance?.paidDays !== undefined && snapshot.attendance?.paidDays !== null
+      ? snapshot.attendance.paidDays
+      : snapshot.attendance?.totalPayableDays;
+
   const attRowItems = [
     `Month Days : ${formatAttendanceDays(snapshot.attendance?.calendarDays)}`,
-    `Paid Days : ${formatAttendanceDays(snapshot.attendance?.totalPayableDays)}`,
+    `Paid Days : ${formatAttendanceDays(paidDaysValue)}`,
     `Present Days : ${formatAttendanceDays(attPresent)}`,
     `Holiday : ${snapshot.attendance?.holidayDays ?? 0}`,
     `Off Day : ${snapshot.attendance?.weeklyOffDays ?? 0}`,

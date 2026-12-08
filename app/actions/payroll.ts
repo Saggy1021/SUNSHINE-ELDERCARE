@@ -283,6 +283,38 @@ export async function reviewEntryAttendanceAction(input: {
   }
 }
 
+export async function updatePayrollEntryPaidDaysAction(input: {
+  payrollEntryId: string;
+  paidDays: number;
+  reason: string;
+  resetToDefault?: boolean;
+}) {
+  try {
+    const actor = await requirePayrollPermission(PERMISSIONS.PAYROLL_PREPARE);
+    const parsedPaidDays = Number(input.paidDays);
+    if (!input.resetToDefault && (!Number.isFinite(parsedPaidDays) || input.paidDays === null || input.paidDays === undefined)) {
+      return { success: false as const, error: "Paid Days must be a valid numeric value." };
+    }
+    const result = await PayrollService.updateEntryPaidDays(
+      {
+        payrollEntryId: input.payrollEntryId,
+        paidDays: parsedPaidDays,
+        reason: input.reason,
+        resetToDefault: Boolean(input.resetToDefault),
+      },
+      actor
+    );
+    return {
+      success: true as const,
+      paidDays: result.paidDays,
+      paidDaysManualOverride: result.paidDaysManualOverride,
+      netPay: result.netPay,
+    };
+  } catch (error: any) {
+    return wrapActionError(error, "Failed to update Paid Days.");
+  }
+}
+
 export async function getEntryAttendanceDetailAction(payrollEntryId: string) {
   try {
     await requirePayrollPermission(PERMISSIONS.PAYROLL_VIEW);

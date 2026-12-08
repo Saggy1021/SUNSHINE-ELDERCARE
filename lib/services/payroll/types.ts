@@ -55,6 +55,7 @@ export interface StatutoryFlagsInput {
 
 export interface AttendanceSummaryInput {
   calendarDays: number;
+  paidDays?: number | null;
   presentDays: number;
   preTrackingDays?: number;
   weeklyOffDays: number;
@@ -121,6 +122,7 @@ export interface MonthlyCalculationResult {
   };
   netPay: number;
   unclampedNetPay: number;
+  paidDays: number;
   totalPayableDays: number;
   hasAttendanceDiscrepancy: boolean;
   discrepancyReasons: string[];
@@ -161,6 +163,7 @@ export interface PayslipSnapshot {
   };
   attendance: {
     calendarDays: number;
+    paidDays?: number | null;
     presentDays: number;
     preTrackingDays?: number;
     weeklyOffDays: number;

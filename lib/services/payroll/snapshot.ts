@@ -3,6 +3,7 @@ import {
   formatINRCurrency,
   maskAadhaarNumber,
   maskBankAccount,
+  resolveEffectivePaidDays,
   roundINR,
   toNumber,
 } from "./calculator";
@@ -147,10 +148,15 @@ export function buildPayslipSnapshot(params: {
     }
   };
 
+  const effectivePaidDays = resolveEffectivePaidDays(entry.paidDays, entry.calendarDays);
   const lwpDays = (entry.unpaidLeaveDays || 0) + (entry.reviewedUnapprovedDeductDays || 0);
+  const paidDaysShortfall = roundINR(Math.max(0, (toNumber(entry.calendarDays) || 30) - effectivePaidDays));
+  const deductionDaysDisplay = roundINR(Math.max(lwpDays, paidDaysShortfall));
   if (toNumber(entry.lwpDeduction) > 0) {
+    const labelPrefix =
+      lwpDays === 0 && paidDaysShortfall > 0 ? "Unpaid Days / LWP" : "Leave Without Pay";
     pushDeduction(
-      `Leave Without Pay (${lwpDays} day${lwpDays === 1 ? "" : "s"} @ ${formatINRCurrency(toNumber(entry.perDayRate))}/day)`,
+      `${labelPrefix} (${deductionDaysDisplay} day${deductionDaysDisplay === 1 ? "" : "s"} @ ${formatINRCurrency(toNumber(entry.perDayRate))}/day)`,
       entry.lwpDeduction
     );
   }
@@ -245,6 +251,7 @@ export function buildPayslipSnapshot(params: {
     },
     attendance: {
       calendarDays: entry.calendarDays,
+      paidDays: effectivePaidDays,
       presentDays: entry.presentDays,
       preTrackingDays: entry.preTrackingDays || 0,
       weeklyOffDays: entry.weeklyOffDays,
