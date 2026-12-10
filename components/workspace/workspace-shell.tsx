@@ -11,6 +11,8 @@ interface WorkspaceShellProps {
   userDisplay: string
   sidebarNav: React.ReactNode
   children: React.ReactNode
+  defaultCollapsed?: boolean
+  autoCollapseOnNavigate?: boolean
 }
 
 function TopProgressBar() {
@@ -52,15 +54,26 @@ function TopProgressBar() {
   )
 }
 
-function WorkspaceShellContent({ portalName, userDisplay, sidebarNav, children }: WorkspaceShellProps) {
+function WorkspaceShellContent({
+  portalName,
+  userDisplay,
+  sidebarNav,
+  children,
+  defaultCollapsed = false,
+  autoCollapseOnNavigate = false,
+}: WorkspaceShellProps) {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
-  const [desktopSidebarCollapsed, setDesktopSidebarCollapsed] = useState(false)
+  const [desktopSidebarCollapsed, setDesktopSidebarCollapsed] = useState(defaultCollapsed)
   const pathname = usePathname()
 
   const storageKey = `sunshine.portal.sidebar.collapsed.${portalName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
 
-  // Restore saved collapsed/expanded preference on mount without SSR hydration mismatch
+  // Only restore localStorage collapse preference when defaultCollapsed is not enforced
   useEffect(() => {
+    if (defaultCollapsed) {
+      setDesktopSidebarCollapsed(true)
+      return
+    }
     try {
       const saved = window.localStorage.getItem(storageKey)
       if (saved === 'true') {
@@ -69,33 +82,48 @@ function WorkspaceShellContent({ portalName, userDisplay, sidebarNav, children }
     } catch {
       // Ignore storage errors in restricted browsing contexts
     }
-  }, [storageKey])
+  }, [storageKey, defaultCollapsed])
 
-  // Close mobile drawer on route change while preserving desktop collapse preference
+  // Close mobile drawer on route change; also auto-collapse desktop sidebar when configured (Admin Portal)
   useEffect(() => {
     setMobileSidebarOpen(false)
-  }, [pathname])
+    if (autoCollapseOnNavigate || defaultCollapsed) {
+      setDesktopSidebarCollapsed(true)
+    }
+  }, [pathname, autoCollapseOnNavigate, defaultCollapsed])
 
-  // Support Escape key to dismiss mobile drawer
+  // Support Escape key to dismiss open drawer/sidebar when auto-collapsed portals are used
   useEffect(() => {
-    if (!mobileSidebarOpen) return
+    if (!mobileSidebarOpen && desktopSidebarCollapsed) return
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setMobileSidebarOpen(false)
+        if (autoCollapseOnNavigate || defaultCollapsed) {
+          setDesktopSidebarCollapsed(true)
+        }
       }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [mobileSidebarOpen])
+  }, [mobileSidebarOpen, desktopSidebarCollapsed, autoCollapseOnNavigate, defaultCollapsed])
+
+  const closeSidebar = () => {
+    setMobileSidebarOpen(false)
+    if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+      setDesktopSidebarCollapsed(true)
+    }
+  }
 
   const handleToggleSidebar = () => {
     if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
       setDesktopSidebarCollapsed((prev) => {
         const next = !prev
-        try {
-          window.localStorage.setItem(storageKey, next ? 'true' : 'false')
-        } catch {
-          // Ignore storage errors
+        if (!defaultCollapsed) {
+          try {
+            window.localStorage.setItem(storageKey, next ? 'true' : 'false')
+          } catch {
+            // Ignore storage errors
+          }
         }
         return next
       })
@@ -144,8 +172,8 @@ function WorkspaceShellContent({ portalName, userDisplay, sidebarNav, children }
           </div>
           <button
             type="button"
-            className="ml-auto lg:hidden text-slate-400 hover:text-white cursor-pointer"
-            onClick={() => setMobileSidebarOpen(false)}
+            className="ml-auto text-slate-400 hover:text-white cursor-pointer"
+            onClick={closeSidebar}
             aria-label="Close sidebar"
           >
             <X className="h-5 w-5" />
@@ -157,7 +185,17 @@ function WorkspaceShellContent({ portalName, userDisplay, sidebarNav, children }
           <div className="text-sm font-medium text-slate-200 truncate">{userDisplay}</div>
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-4 py-4 space-y-1 min-w-[16rem]">
+        <nav
+          onClick={(e) => {
+            if ((e.target as HTMLElement)?.closest('a')) {
+              setMobileSidebarOpen(false)
+              if (autoCollapseOnNavigate || defaultCollapsed) {
+                setDesktopSidebarCollapsed(true)
+              }
+            }
+          }}
+          className="flex-1 overflow-y-auto px-4 py-4 space-y-1 min-w-[16rem]"
+        >
           {sidebarNav}
         </nav>
 

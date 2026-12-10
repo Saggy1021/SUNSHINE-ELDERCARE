@@ -464,13 +464,19 @@ async function runTests() {
   console.log('  ✓ Passed: Tanish Alam, Sagnik Kar, and Emergency Ops excluded cleanly; SECD1000TAAM preserved');
 
   // ---------------------------------------------------------------------------
-  // TEST 6: Collapsible Admin Sidebar & Page Structure Checks
+  // TEST 6: Collapsible Admin Sidebar (Default Collapsed + Auto-Close on Nav)
   // ---------------------------------------------------------------------------
-  console.log('Test 6: Collapsible admin sidebar & responsive layout verification...');
+  console.log('Test 6: Collapsible admin sidebar (default collapsed & auto-close on navigation)...');
   const shellPath = path.join(__dirname, '../../components/workspace/workspace-shell.tsx');
   const shellSrc = fs.readFileSync(shellPath, 'utf8');
-  assert.ok(shellSrc.includes('localStorage'), 'Persists collapsed/expanded sidebar preference');
-  assert.ok(shellSrc.includes('desktopSidebarCollapsed'), 'Tracks desktop collapsed state');
+  const adminLayoutSrc = fs.readFileSync(
+    path.join(__dirname, '../../app/admin/layout.tsx'),
+    'utf8'
+  );
+  assert.ok(adminLayoutSrc.includes('defaultCollapsed={true}'), 'Admin layout defaults sidebar to collapsed');
+  assert.ok(adminLayoutSrc.includes('autoCollapseOnNavigate={true}'), 'Admin layout auto-collapses sidebar on module selection');
+  assert.ok(shellSrc.includes('useState(defaultCollapsed)'), 'Initial desktop state honors defaultCollapsed');
+  assert.ok(shellSrc.includes('if (autoCollapseOnNavigate || defaultCollapsed)'), 'Route navigation auto-closes desktop sidebar');
   assert.ok(shellSrc.includes('lg:w-0') && shellSrc.includes('lg:overflow-hidden'), 'Hides sidebar completely on desktop collapse');
   assert.ok(shellSrc.includes('max-w-full'), 'Expands central content width smoothly');
   assert.ok(shellSrc.includes('backdrop-blur-sm lg:hidden'), 'Maintains mobile slide-out drawer with backdrop');

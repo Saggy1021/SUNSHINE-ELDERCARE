@@ -105,6 +105,8 @@ export default async function AdminLayout({ children }: { children: ReactNode })
     <WorkspaceShell
       portalName="Admin Portal"
       userDisplay={session.user.email || 'Admin User'}
+      defaultCollapsed={true}
+      autoCollapseOnNavigate={true}
       sidebarNav={
         <>
           {navItems.map((item) => (
