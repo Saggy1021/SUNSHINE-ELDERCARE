@@ -53,13 +53,56 @@ function TopProgressBar() {
 }
 
 function WorkspaceShellContent({ portalName, userDisplay, sidebarNav, children }: WorkspaceShellProps) {
-  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
+  const [desktopSidebarCollapsed, setDesktopSidebarCollapsed] = useState(false)
   const pathname = usePathname()
 
-  // Close sidebar on path change
+  const storageKey = `sunshine.portal.sidebar.collapsed.${portalName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
+
+  // Restore saved collapsed/expanded preference on mount without SSR hydration mismatch
   useEffect(() => {
-    setSidebarOpen(false)
+    try {
+      const saved = window.localStorage.getItem(storageKey)
+      if (saved === 'true') {
+        setDesktopSidebarCollapsed(true)
+      }
+    } catch {
+      // Ignore storage errors in restricted browsing contexts
+    }
+  }, [storageKey])
+
+  // Close mobile drawer on route change while preserving desktop collapse preference
+  useEffect(() => {
+    setMobileSidebarOpen(false)
   }, [pathname])
+
+  // Support Escape key to dismiss mobile drawer
+  useEffect(() => {
+    if (!mobileSidebarOpen) return
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMobileSidebarOpen(false)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [mobileSidebarOpen])
+
+  const handleToggleSidebar = () => {
+    if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+      setDesktopSidebarCollapsed((prev) => {
+        const next = !prev
+        try {
+          window.localStorage.setItem(storageKey, next ? 'true' : 'false')
+        } catch {
+          // Ignore storage errors
+        }
+        return next
+      })
+    } else {
+      setMobileSidebarOpen((prev) => !prev)
+    }
+  }
 
   // Derive a basic page title from pathname
   const pathSegments = (pathname || '').split('/').filter(Boolean)
@@ -69,52 +112,60 @@ function WorkspaceShellContent({ portalName, userDisplay, sidebarNav, children }
     : 'Overview'
 
   return (
-    <div className="flex flex-1 min-h-screen relative bg-[#FAF9F5] font-sans text-[#172033]">
+    <div className="flex flex-1 min-h-screen min-w-0 overflow-x-clip relative bg-[#FAF9F5] font-sans text-[#172033]">
       <TopProgressBar />
 
-      {/* Mobile overlay */}
-      {sidebarOpen && (
+      {/* Mobile overlay backdrop */}
+      {mobileSidebarOpen && (
         <div
           className="fixed inset-0 z-40 bg-[#091329]/60 backdrop-blur-sm lg:hidden transition-opacity"
-          onClick={() => setSidebarOpen(false)}
+          onClick={() => setMobileSidebarOpen(false)}
+          aria-hidden="true"
         />
       )}
 
-      {/* Sidebar */}
+      {/* Responsive + Collapsible Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-64 bg-[#091329] text-white transform transition-transform duration-200 ease-in-out lg:translate-x-0 lg:sticky lg:top-0 lg:h-screen flex flex-col border-r border-[#162850] shadow-xl lg:shadow-none flex-shrink-0 ${
-          sidebarOpen ? 'translate-x-0' : '-translate-x-full'
+        data-desktop-collapsed={desktopSidebarCollapsed ? 'true' : 'false'}
+        className={`fixed inset-y-0 left-0 z-50 w-64 bg-[#091329] text-white transition-[width,transform,opacity] duration-200 ease-in-out lg:sticky lg:top-0 lg:h-screen flex flex-col border-r border-[#162850] shadow-xl lg:shadow-none flex-shrink-0 ${
+          mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full'
+        } ${
+          desktopSidebarCollapsed
+            ? 'lg:w-0 lg:overflow-hidden lg:border-r-0 lg:opacity-0 lg:pointer-events-none lg:invisible'
+            : 'lg:w-64 lg:translate-x-0 lg:opacity-100'
         }`}
       >
-        <div className="flex h-16 flex-shrink-0 items-center px-6 border-b border-[#162850]">
-          <div className="flex items-center gap-3 text-[#B08A4A] font-serif font-bold text-lg">
+        <div className="flex h-16 flex-shrink-0 items-center px-6 border-b border-[#162850] min-w-[16rem]">
+          <div className="flex items-center gap-3 text-[#B08A4A] font-serif font-bold text-lg whitespace-nowrap">
              <div className="h-8 w-8 rounded bg-[#162850] flex items-center justify-center text-[#B08A4A] border border-[#B08A4A]/30">
                S
              </div>
              Sunshine Care
           </div>
           <button
-            className="ml-auto lg:hidden text-slate-400 hover:text-white"
-            onClick={() => setSidebarOpen(false)}
+            type="button"
+            className="ml-auto lg:hidden text-slate-400 hover:text-white cursor-pointer"
+            onClick={() => setMobileSidebarOpen(false)}
             aria-label="Close sidebar"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <div className="px-6 py-5 border-b border-[#162850] bg-[#091329]">
+        <div className="px-6 py-5 border-b border-[#162850] bg-[#091329] min-w-[16rem]">
           <div className="text-[10px] uppercase tracking-wider text-slate-500 font-bold mb-1.5">{portalName}</div>
           <div className="text-sm font-medium text-slate-200 truncate">{userDisplay}</div>
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-4 py-4 space-y-1">
+        <nav className="flex-1 overflow-y-auto px-4 py-4 space-y-1 min-w-[16rem]">
           {sidebarNav}
         </nav>
 
-        <div className="p-4 border-t border-[#162850] bg-[#0a152e]">
+        <div className="p-4 border-t border-[#162850] bg-[#0a152e] min-w-[16rem]">
           <button
+            type="button"
             onClick={() => signOut({ callbackUrl: '/login' })}
-            className="flex w-full items-center gap-3 px-3 py-2 text-sm font-medium text-slate-400 rounded-md hover:bg-[#162850] hover:text-white transition-colors"
+            className="flex w-full items-center gap-3 px-3 py-2 text-sm font-medium text-slate-400 rounded-md hover:bg-[#162850] hover:text-white transition-colors cursor-pointer"
           >
             <LogOut className="h-4 w-4" />
             Sign out
@@ -127,23 +178,26 @@ function WorkspaceShellContent({ portalName, userDisplay, sidebarNav, children }
         {/* Workspace Header */}
         <header className="h-16 flex-shrink-0 flex items-center gap-4 border-b border-[#E2E8F0] bg-white px-4 sm:px-6 lg:px-8 shadow-sm z-20 sticky top-0">
           <button
-            className="lg:hidden text-slate-500 hover:text-[#162850]"
-            onClick={() => setSidebarOpen(true)}
-            aria-label="Open sidebar"
+            type="button"
+            onClick={handleToggleSidebar}
+            aria-label="Toggle navigation sidebar"
+            aria-expanded={mobileSidebarOpen || !desktopSidebarCollapsed}
+            title={desktopSidebarCollapsed ? 'Show navigation sidebar' : 'Hide navigation sidebar'}
+            className="inline-flex items-center justify-center p-2 -ml-1 rounded-lg text-slate-600 hover:text-[#091329] hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-[#091329]/20 transition-colors cursor-pointer"
           >
             <Menu className="h-5 w-5" />
           </button>
 
-          <div className="flex items-center text-sm font-medium text-[#64748B]">
-            <span className="hidden sm:inline-block">{portalName}</span>
-            <ChevronRight className="h-4 w-4 mx-2 hidden sm:inline-block text-[#E2E8F0]" />
-            <span className="text-[#162850] font-semibold">{pageTitle}</span>
+          <div className="flex items-center text-sm font-medium text-[#64748B] min-w-0">
+            <span className="hidden sm:inline-block shrink-0">{portalName}</span>
+            <ChevronRight className="h-4 w-4 mx-2 hidden sm:inline-block text-[#E2E8F0] shrink-0" />
+            <span className="text-[#162850] font-semibold truncate">{pageTitle}</span>
           </div>
         </header>
 
         {/* Scrollable Content Area */}
-        <main className="flex-1 bg-[#FAF9F5] p-4 sm:p-6 lg:p-8 relative">
-          <div className="mx-auto max-w-6xl">
+        <main className="flex-1 min-w-0 bg-[#FAF9F5] p-4 sm:p-6 lg:p-8 relative">
+          <div className="w-full max-w-full">
             {children}
           </div>
         </main>

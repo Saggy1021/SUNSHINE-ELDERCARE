@@ -15,6 +15,7 @@ import { formatPreferredSchedule, normalize12HourTime } from "@/lib/services/pre
 import { RecurringSchedulerService, getSchedulerDb } from "@/lib/services/recurring-scheduler"
 import { parseCalendarDateToUTC } from "@/lib/utils/calendar-date"
 import { selectAuthoritativeSubscription } from "@/lib/services/renewal-management"
+import { MemberIdentityService } from "@/lib/services/member-identity"
 import {
   EXCLUDED_MEMBER_EMAILS,
   ADMIN_DISPLAY_EMAILS,
@@ -532,22 +533,14 @@ export async function getMembersCore(
         ? Prisma.sql`AND u.status = 'ARCHIVED'`
         : Prisma.sql`AND u.status NOT IN ('ARCHIVED', 'DELETED')`;
 
-      const excludedFromSerialEmails = Array.from(
-        new Set([
-          ...EXCLUDED_MEMBER_EMAILS.map((e) => e.toLowerCase()),
-          ...PINNED_BOTTOM_MEMBER_EMAILS.map((e) => e.toLowerCase()),
-        ])
-      );
-      const pinnedNamesLower = [...PINNED_BOTTOM_MEMBER_NAMES];
-
       const pinnedRankSql = Prisma.sql`
         CASE
           WHEN LOWER(COALESCE(u.email, '')) = 'godgoku1021@gmail.com'
-            OR LOWER(TRIM(COALESCE(u.name, ''))) = 'sagnik kar' THEN 1
-          WHEN LOWER(COALESCE(u.email, '')) = 'tanishalam61@gmail.com'
-            OR LOWER(TRIM(COALESCE(u.name, ''))) = 'tanish alam' THEN 2
+            OR LOWER(TRIM(REGEXP_REPLACE(COALESCE(u.name, ''), '^(mr|mrs|ms|miss|dr|prof|col|lt|brig|capt|grp\s*cpt|wg\s*cdr|major|gen)\.?\s+', '', 'i'))) = 'sagnik kar' THEN 1
+          WHEN LOWER(COALESCE(u.email, '')) IN ('tanishalam61@gmail.com', 'tanishalam1@gmail.com')
+            OR LOWER(TRIM(REGEXP_REPLACE(COALESCE(u.name, ''), '^(mr|mrs|ms|miss|dr|prof|col|lt|brig|capt|grp\s*cpt|wg\s*cdr|major|gen)\.?\s+', '', 'i'))) = 'tanish alam' THEN 2
           WHEN LOWER(COALESCE(u.email, '')) = 'docs.sunshineeldercare@gmail.com'
-            OR LOWER(TRIM(COALESCE(u.name, ''))) = 'emergency operations team' THEN 3
+            OR LOWER(TRIM(REGEXP_REPLACE(COALESCE(u.name, ''), '^(mr|mrs|ms|miss|dr|prof|col|lt|brig|capt|grp\s*cpt|wg\s*cdr|major|gen)\.?\s+', '', 'i'))) = 'emergency operations team' THEN 3
           ELSE 0
         END
       `;
@@ -557,8 +550,8 @@ export async function getMembersCore(
         switch (sortField) {
           case "serNo":
             return isDesc
-              ? Prisma.sql`(${pinnedRankSql}) ASC, (gu."serialNumber" IS NULL) ASC, gu."serialNumber" DESC, u."createdAt" DESC`
-              : Prisma.sql`(${pinnedRankSql}) ASC, (gu."serialNumber" IS NULL) ASC, gu."serialNumber" ASC, u."createdAt" ASC`;
+              ? Prisma.sql`(${pinnedRankSql}) ASC, (mp."serialNumber" IS NULL) ASC, mp."serialNumber" DESC, u."createdAt" DESC`
+              : Prisma.sql`(${pinnedRankSql}) ASC, (mp."serialNumber" IS NULL) ASC, mp."serialNumber" ASC, u."createdAt" ASC`;
           case "mid":
             return isDesc
               ? Prisma.sql`(${pinnedRankSql}) ASC, COALESCE(mp."memberId", 'ZZZ') DESC, u."createdAt" DESC`
@@ -576,7 +569,7 @@ export async function getMembersCore(
               ? Prisma.sql`(${pinnedRankSql}) ASC, COALESCE(EXTRACT(EPOCH FROM sub."endDate"), 0) DESC, u."createdAt" DESC`
               : Prisma.sql`(${pinnedRankSql}) ASC, COALESCE(EXTRACT(EPOCH FROM sub."endDate"), 0) ASC, u."createdAt" DESC`;
           default:
-            return Prisma.sql`(${pinnedRankSql}) ASC, u."createdAt" DESC`;
+            return Prisma.sql`(${pinnedRankSql}) ASC, (mp."serialNumber" IS NULL) ASC, mp."serialNumber" ASC, u."createdAt" DESC`;
         }
       })();
 
@@ -601,17 +594,6 @@ export async function getMembersCore(
 
       const [rawRows, total, archivedCount] = await Promise.all([
         database.$queryRaw(Prisma.sql`
-          WITH genuine_users AS (
-            SELECT 
-              u.id,
-              ROW_NUMBER() OVER (ORDER BY u."createdAt" ASC, u.id ASC)::int AS "serialNumber"
-            FROM "User" u
-            LEFT JOIN "MemberProfile" mp ON mp."userId" = u.id
-            WHERE LOWER(COALESCE(u.email, '')) NOT IN (${Prisma.join(excludedFromSerialEmails)})
-              AND LOWER(TRIM(COALESCE(u.name, ''))) NOT IN (${Prisma.join(pinnedNamesLower)})
-              AND u.status NOT IN ('ARCHIVED', 'DELETED')
-              AND (u.role = 'MEMBER' OR mp."memberId" IS NOT NULL OR EXISTS (SELECT 1 FROM "Subscription" s WHERE s."userId" = u.id))
-          )
           SELECT 
             u.id,
             u.name,
@@ -619,7 +601,10 @@ export async function getMembersCore(
             u.role,
             u.status,
             u."createdAt",
-            CASE WHEN (${pinnedRankSql}) > 0 THEN NULL ELSE gu."serialNumber" END AS "serialNumber",
+            CASE
+              WHEN (${pinnedRankSql}) > 0 THEN NULL
+              ELSE mp."serialNumber"
+            END AS "serialNumber",
             mp.id AS "profileId",
             mp."memberId",
             mp.salutation,
@@ -649,7 +634,6 @@ export async function getMembersCore(
             ins."providerName" AS "insuranceProvider",
             v."scheduledStart" AS "scheduledVisitDate"
           FROM "User" u
-          LEFT JOIN genuine_users gu ON gu.id = u.id
           LEFT JOIN "MemberProfile" mp ON mp."userId" = u.id
           LEFT JOIN LATERAL (
             SELECT s.id, s.status, s."startDate", s."endDate", s."durationMonths", s."variantType", s."carePlanId", s."planId", s."customPlanId"
@@ -742,6 +726,7 @@ export async function getMembersCore(
           memberProfile: r.profileId
             ? {
                 memberId: r.memberId,
+                serialNumber: r.serialNumber ?? null,
                 salutation: r.salutation,
                 firstName: r.firstName,
                 lastName: r.lastName,
@@ -784,7 +769,7 @@ export async function getMembersCore(
     }
   }
 
-  const [members, total, genuineMembers, archivedCount] = await Promise.all([
+  const [members, total, archivedCount] = await Promise.all([
     database.user.findMany({
       where,
       select: {
@@ -797,6 +782,7 @@ export async function getMembersCore(
         memberProfile: {
           select: {
             memberId: true,
+            serialNumber: true,
             salutation: true,
             firstName: true,
             lastName: true,
@@ -878,19 +864,6 @@ export async function getMembersCore(
       take: 10000
     }),
     database.user.count({ where }),
-    database.user.findMany({
-      where: {
-        email: { notIn: [...EXCLUDED_MEMBER_EMAILS, ...PINNED_BOTTOM_MEMBER_EMAILS] },
-        status: { notIn: ["ARCHIVED", "DELETED"] },
-        OR: [
-          { role: "MEMBER" },
-          { memberProfile: { memberId: { not: null } } },
-          { subscriptions: { some: {} } },
-        ],
-      },
-      select: { id: true, createdAt: true },
-      orderBy: { createdAt: 'asc' },
-    }),
     database.user.count({
       where: {
         email: { notIn: EXCLUDED_MEMBER_EMAILS },
@@ -898,20 +871,6 @@ export async function getMembersCore(
       },
     }),
   ]);
-
-  const pinnedMemberIds = new Set(
-    members
-      .filter((m: any) => getPinnedBottomMemberRank(m) > 0)
-      .map((m: any) => m.id)
-  );
-  const genuineSerialMap = new Map<string, number>();
-  let nextSerial = 1;
-  [...genuineMembers]
-    .sort((a: any, b: any) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
-    .forEach((m: any) => {
-      if (pinnedMemberIds.has(m.id)) return;
-      genuineSerialMap.set(m.id, nextSerial++);
-    });
 
   let enrichedMembers = members.map((m: any) => {
     const sub = m.subscriptions?.[0];
@@ -943,10 +902,19 @@ export async function getMembersCore(
     // Health Insurance
     const insuranceProvider = m.memberProfile?.insuranceDetails?.providerName || null;
 
+    // Authoritative Serial No.: stored DB serialNumber (or extracted from canonical MID when mock omits serialNumber).
+    // Excluded/pinned accounts strictly receive null. Never use row-index or createdAt.
+    const isPinnedOrExcluded = getPinnedBottomMemberRank(m) > 0;
+    const resolvedSerial = isPinnedOrExcluded
+      ? null
+      : typeof m.memberProfile?.serialNumber === "number"
+        ? m.memberProfile.serialNumber
+        : MemberIdentityService.extractSerialFromMemberId(m.memberProfile?.memberId);
+
     return {
       ...m,
       name: m.name,
-      serialNumber: getPinnedBottomMemberRank(m) > 0 ? null : (genuineSerialMap.get(m.id) ?? null),
+      serialNumber: resolvedSerial,
       service,
       secondaryName: secondaryName || null,
       primaryMobile: m.memberProfile?.mobileNumber || null,

@@ -1181,10 +1181,11 @@ export async function ownerApproveAndExecuteDeletionCore(
           await tx.insuranceDetails?.deleteMany({ where: { memberProfileId: txMember.memberProfile.id } }).catch(() => {});
           await tx.medicalAuthorization?.deleteMany({ where: { memberProfileId: txMember.memberProfile.id } }).catch(() => {});
 
-          // 5. Anonymise PII on MemberProfile while keeping canonical memberId key
+          // 5. Anonymise PII on MemberProfile while keeping canonical memberId key & releasing serialNumber
           await tx.memberProfile.update({
             where: { id: txMember.memberProfile.id },
             data: {
+              serialNumber: null,
               salutation: null,
               firstName: "Deleted",
               lastName: "Member",

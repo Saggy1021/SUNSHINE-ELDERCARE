@@ -2,6 +2,10 @@ import { getMembers } from "@/app/actions/admin"
 import Link from "next/link"
 import { Users, ChevronRight, ArrowUpDown } from "lucide-react"
 import { MembersSearch } from "./members-search"
+import { auth } from "@/auth"
+import { AuthorizationService } from "@/lib/services/authorization"
+import { isSerialExcludedMember } from "@/lib/constants/members"
+import { MemberIdentityEditor } from "@/components/admin/member-identity-editor"
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -28,7 +32,15 @@ export default async function AdminMembersPage({
   const page = p ? parseInt(p, 10) : 1;
   const limit = 50;
   const sortDirection = dir === "desc" ? "desc" : "asc";
-  const { members, total, pages, archivedCount } = await getMembers(q, page, limit, sort, sortDirection);
+  const [{ members, total, pages, archivedCount }, session] = await Promise.all([
+    getMembers(q, page, limit, sort, sortDirection),
+    auth(),
+  ]);
+  const isOwner = session?.user?.email === "info.sunshineeldercare@gmail.com";
+  const hasMemberManage = isOwner || Boolean(
+    session?.user?.id &&
+      (await AuthorizationService.can(session.user.id, "MEMBER_MANAGE", session.user.email))
+  );
 
   const baseParams = new URLSearchParams();
   if (q) baseParams.set("q", q);
@@ -219,23 +231,36 @@ export default async function AdminMembersPage({
                     <td className="px-3.5 py-3 text-center font-mono text-xs text-slate-500 whitespace-nowrap w-16">
                       {member.serialNumber !== null && member.serialNumber !== undefined ? (
                         <span className="font-semibold text-slate-800">{member.serialNumber}</span>
-                      ) : null}
+                      ) : (
+                        <span className="text-slate-400 font-mono">—</span>
+                      )}
                     </td>
 
                     {/* 2. MID */}
                     <td className="px-3.5 py-3 whitespace-nowrap">
-                      {member.memberProfile?.memberId ? (
-                        <Link
-                          href={`/admin/members/${member.id}`}
-                          className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200/60 px-2 py-0.5 rounded hover:bg-indigo-100 hover:border-indigo-300 transition-colors"
-                          title="View Member Details"
-                        >
-                          <span>{member.memberProfile.memberId}</span>
-                          <ChevronRight className="h-3 w-3 text-indigo-400" />
-                        </Link>
-                      ) : (
-                        <span className="text-slate-400 font-mono text-xs">—</span>
-                      )}
+                      <div className="inline-flex items-center gap-1">
+                        {member.memberProfile?.memberId ? (
+                          <Link
+                            href={`/admin/members/${member.id}`}
+                            className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200/60 px-2 py-0.5 rounded hover:bg-indigo-100 hover:border-indigo-300 transition-colors"
+                            title="View Member Details"
+                          >
+                            <span>{member.memberProfile.memberId}</span>
+                            <ChevronRight className="h-3 w-3 text-indigo-400" />
+                          </Link>
+                        ) : (
+                          <span className="text-slate-400 font-mono text-xs">—</span>
+                        )}
+                        {hasMemberManage && !isSerialExcludedMember(member) && (
+                          <MemberIdentityEditor
+                            userId={member.id}
+                            memberName={member.name || member.email}
+                            currentMemberId={member.memberProfile?.memberId || null}
+                            currentSerialNumber={member.serialNumber ?? null}
+                            triggerVariant="icon"
+                          />
+                        )}
+                      </div>
                     </td>
 
                     {/* 3. Name of Primary Member */}

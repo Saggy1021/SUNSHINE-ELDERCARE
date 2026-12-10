@@ -572,9 +572,10 @@ model EmailNotification {
 }
 
 model MemberProfile {
-  id       String  @id @default(cuid())
-  userId   String  @unique
-  memberId String? @unique // Business Member ID (e.g. SEC/S/1001/SAKR)
+  id           String  @id @default(cuid())
+  userId       String  @unique
+  memberId     String? @unique // Business Member ID (e.g. SEC/S/1001/SAKR)
+  serialNumber Int?    @unique // Authoritative assigned member Serial No. (1, 2, 3...)
 
   // Section A: Member Details
   salutation      String?   @default("Mr")

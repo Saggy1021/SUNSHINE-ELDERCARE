@@ -8,6 +8,9 @@ import { formatMembershipDate } from "../page"
 import { auth } from "@/auth"
 import { AuthorizationService } from "@/lib/services/authorization"
 import { MemberLifecycleActions } from "@/components/admin/member-lifecycle-actions"
+import { MemberIdentityEditor } from "@/components/admin/member-identity-editor"
+import { isSerialExcludedMember } from "@/lib/constants/members"
+import { MemberIdentityService } from "@/lib/services/member-identity"
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -25,6 +28,16 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
 
   const currentSubscription = member.subscriptions[0]
   const profile = member.memberProfile
+  const isExcluded = isSerialExcludedMember(member)
+  const hasMemberManage = isOwner || Boolean(
+    currentUserId &&
+      (await AuthorizationService.can(currentUserId, "MEMBER_MANAGE", session?.user?.email || undefined))
+  )
+  const displaySerialNumber = isExcluded
+    ? null
+    : typeof profile?.serialNumber === "number"
+      ? profile.serialNumber
+      : MemberIdentityService.extractSerialFromMemberId(profile?.memberId)
 
   return (
     <div className="space-y-6">
@@ -86,8 +99,22 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
                 </p>
               </div>
               <div>
-                <p className="text-sm font-medium text-slate-500">Member ID</p>
-                <p className="font-mono font-bold text-slate-900">{profile?.memberId || "UNASSIGNED"}</p>
+                <p className="text-sm font-medium text-slate-500">Member ID &amp; Serial No.</p>
+                <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                  <p className="font-mono font-bold text-slate-900">{profile?.memberId || "UNASSIGNED"}</p>
+                  <span className="text-xs font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
+                    Ser No: {displaySerialNumber !== null ? displaySerialNumber : "—"}
+                  </span>
+                  {hasMemberManage && !isExcluded && (
+                    <MemberIdentityEditor
+                      userId={member.id}
+                      memberName={member.name || member.email}
+                      currentMemberId={profile?.memberId || null}
+                      currentSerialNumber={displaySerialNumber}
+                      triggerVariant="button"
+                    />
+                  )}
+                </div>
               </div>
               <div>
                 <p className="text-sm font-medium text-slate-500">Date of Enrolment (DOE)</p>

@@ -426,13 +426,13 @@ async function runMembershipDatesAndTableTests() {
     'Pinned entries must appear at the bottom in exact order: Sagnik Kar, Tanish Alam, Emergency Operations Team'
   );
 
-  // Verify Members table UI renders blank Ser No cell (no dash or 0/1 fallback) when serialNumber is null
+  // Verify Members table UI renders em-dash (—) when serialNumber is null (e.g. excluded accounts like Tanish Alam)
   const tbodySlice = membersPageContent.slice(membersPageContent.indexOf('<tbody'));
   const serNoCellMatch = tbodySlice.match(/\{\/\*\s*1\. Ser No\s*\*\/\}[\s\S]*?<\/td>/);
   assert.ok(serNoCellMatch, 'Ser No table cell must exist in page.tsx');
   assert.ok(
-    !serNoCellMatch[0].includes('—') && serNoCellMatch[0].includes(': null'),
-    'Ser No cell must render blank (null) without a dash when member.serialNumber is null'
+    serNoCellMatch[0].includes('—'),
+    'Ser No cell must render — when member.serialNumber is null'
   );
 
   // Sagnik secondary member and medical condition mappings

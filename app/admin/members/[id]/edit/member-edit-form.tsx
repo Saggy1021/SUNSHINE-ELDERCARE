@@ -191,7 +191,8 @@ export function MemberEditForm({
           </div>
           {profile?.memberId && (
             <span className="text-xs text-slate-500 font-mono">
-              MID: <strong className="text-slate-900">{profile.memberId}</strong> (Protected)
+              MID: <strong className="text-slate-900">{profile.memberId}</strong>
+              {typeof profile.serialNumber === 'number' ? ` · Ser No: ${profile.serialNumber}` : ''}
             </span>
           )}
         </div>
