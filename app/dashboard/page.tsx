@@ -2,8 +2,10 @@ import { db } from "@/lib/db"
 import { getUserSubscription, getUserRenewalState } from "@/app/actions/membership"
 import { auth } from "@/auth"
 import Link from "next/link"
-import { Shield, Clock, CalendarDays, CheckCircle2, Receipt, AlertCircle, Fingerprint } from "lucide-react"
+import { Shield, Clock, CalendarDays, CheckCircle2, Receipt, AlertCircle, Fingerprint, Plane } from "lucide-react"
 import { initiateRenewalCheckout } from "@/app/actions/checkout"
+import { getMemberOutOfStationStateCore } from "@/lib/services/out-of-station"
+import { formatDisplayDate, parseCalendarDateKey } from "@/lib/services/out-of-station/date-utils"
 
 export default async function DashboardPage({
   searchParams,
@@ -16,10 +18,14 @@ export default async function DashboardPage({
   const renewalState = await getUserRenewalState()
   
   let memberProfile = null;
+  let oosState: Awaited<ReturnType<typeof getMemberOutOfStationStateCore>> | null = null;
   if (session?.user?.id) {
-    memberProfile = await db.memberProfile.findUnique({
-      where: { userId: session.user.id }
-    })
+    [memberProfile, oosState] = await Promise.all([
+      db.memberProfile.findUnique({
+        where: { userId: session.user.id }
+      }),
+      getMemberOutOfStationStateCore(session.user.id, db),
+    ])
   }
 
   return (
@@ -53,6 +59,47 @@ export default async function DashboardPage({
         <div className="bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl p-4 flex items-center gap-3 text-sm font-medium">
           <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
           <span>Your membership renewal request has been submitted and is now awaiting admin approval.</span>
+        </div>
+      )}
+
+      {oosState?.activeOutOfStation && (
+        <div className={`rounded-xl border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs ${
+          oosState.returnPromptDue
+            ? "bg-amber-50 border-amber-300 text-amber-950"
+            : "bg-sky-50 border-sky-200 text-sky-950"
+        }`}>
+          <div className="flex items-start gap-3">
+            <div className={`p-2 rounded-lg shrink-0 ${oosState.returnPromptDue ? "bg-amber-100 text-amber-800" : "bg-sky-100 text-sky-800"}`}>
+              <Plane className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="font-semibold text-sm">
+                  {oosState.activeOutOfStation.status === "RETURN_NOTIFIED"
+                    ? "Return Notification Submitted — Pending Admin Resumption Approval"
+                    : oosState.returnPromptDue
+                    ? "Your Expected Return to Kolkata Is Approaching"
+                    : "Out of Station — Regular Care Services Temporarily Paused"}
+                </p>
+                <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-white/80 border border-current/20">
+                  {oosState.activeOutOfStation.requestNumber}
+                </span>
+              </div>
+              <p className="text-xs mt-1 opacity-90">
+                Approved Pause: {formatDisplayDate(oosState.activeOutOfStation.approvedDepartureDate)} to{" "}
+                {formatDisplayDate(oosState.activeOutOfStation.approvedReturnDate)} (
+                {oosState.activeOutOfStation.approvedPauseDays || 0} days added to validity)
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/dashboard/out-of-station"
+            className="inline-flex items-center justify-center rounded-lg bg-[#091329] hover:bg-[#162850] text-white text-xs font-semibold px-4 py-2.5 shrink-0 transition-colors"
+          >
+            {oosState.activeOutOfStation.status === "APPROVED_OUT_OF_STATION"
+              ? "Notify Return / Resume Services"
+              : "View Status & Home Escort"}
+          </Link>
         </div>
       )}
 
@@ -113,11 +160,18 @@ export default async function DashboardPage({
               {subscription.endDate && (
                 <div>
                   <p className="text-sm font-medium text-slate-500 mb-1 flex items-center gap-1">
-                    <Clock className="h-4 w-4" /> End Date
+                    <Clock className="h-4 w-4" /> Effective End Date
                   </p>
                   <p className="text-slate-900 font-semibold">
                     {subscription.endDate.toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' })}
                   </p>
+                  {subscription.originalEndDate &&
+                    parseCalendarDateKey(subscription.originalEndDate) !== parseCalendarDateKey(subscription.endDate) && (
+                      <p className="text-xs text-emerald-700 font-medium mt-1">
+                        Extended from original expiry:{" "}
+                        {subscription.originalEndDate.toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' })}
+                      </p>
+                    )}
                 </div>
               )}
             </div>
@@ -150,14 +204,22 @@ export default async function DashboardPage({
           )}
 
           {['ACTIVE', 'EXPIRING'].includes(subscription.status) && !renewalState && (
-            <div className="bg-slate-50 px-6 py-4 border-t border-slate-100 flex justify-between items-center">
-              <p className="text-xs text-slate-600">Want to extend or upgrade your current care plan?</p>
-              <Link
-                href={`/dashboard/renew?subscriptionId=${encodeURIComponent(subscription.id)}`}
-                className="text-xs font-semibold text-white bg-[#091329] hover:bg-[#162850] px-4 py-2 rounded-lg transition-colors shadow-xs"
-              >
-                Renew Membership
-              </Link>
+            <div className="bg-slate-50 px-6 py-4 border-t border-slate-100 flex flex-wrap justify-between items-center gap-3">
+              <p className="text-xs text-slate-600">Want to extend your plan, pause services while travelling, or request a home escort?</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  href="/dashboard/out-of-station"
+                  className="text-xs font-semibold text-[#091329] bg-white border border-slate-300 hover:bg-slate-100 px-3.5 py-2 rounded-lg transition-colors shadow-xs"
+                >
+                  Out of Station / Pause
+                </Link>
+                <Link
+                  href={`/dashboard/renew?subscriptionId=${encodeURIComponent(subscription.id)}`}
+                  className="text-xs font-semibold text-white bg-[#091329] hover:bg-[#162850] px-4 py-2 rounded-lg transition-colors shadow-xs"
+                >
+                  Renew Membership
+                </Link>
+              </div>
             </div>
           )}
         </div>

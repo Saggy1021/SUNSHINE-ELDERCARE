@@ -16,6 +16,7 @@
  */
 
 import { db as defaultDb } from "@/lib/db";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { Prisma } from "@prisma/client";
 import {
   formatDateKey,
@@ -30,11 +31,19 @@ import {
   VisitFrequency,
   FortnightlyPattern,
 } from "@/lib/services/preferred-schedule";
+import { findSuspendingOutOfStationRequest } from "@/lib/services/out-of-station/date-utils";
 
 // In-flight concurrency lock per member to safely serialize concurrent operations
+// Supports safe re-entrancy within the same async execution context.
 const activeMemberLocks = new Map<string, Promise<any>>();
+const heldLockKeysStorage = new AsyncLocalStorage<Set<string>>();
 
 export async function withMemberLock<T>(memberKey: string, fn: () => Promise<T>): Promise<T> {
+  const held = heldLockKeysStorage.getStore();
+  if (held?.has(memberKey)) {
+    return fn();
+  }
+
   while (activeMemberLocks.has(memberKey)) {
     try {
       await activeMemberLocks.get(memberKey);
@@ -49,9 +58,11 @@ export async function withMemberLock<T>(memberKey: string, fn: () => Promise<T>)
   });
 
   activeMemberLocks.set(memberKey, lockPromise);
+  const nextHeld = new Set(held || []);
+  nextHeld.add(memberKey);
 
   try {
-    return await fn();
+    return await heldLockKeysStorage.run(nextHeld, fn);
   } finally {
     activeMemberLocks.delete(memberKey);
     resolveLock!();
@@ -436,26 +447,48 @@ export class RecurringSchedulerService {
     const maxEnd = prospectiveVisits[prospectiveVisits.length - 1].scheduledEnd;
 
     // Buffer query slightly
-    const existingVisits = await currentDb.careVisit.findMany({
-      where: {
-        careCaseId: careCase.id,
-        scheduledStart: {
-          gte: new Date(minStart.getTime() - 24 * 3600 * 1000),
-          lte: new Date(maxEnd.getTime() + 24 * 3600 * 1000),
+    const [existingVisits, oosWindows] = await Promise.all([
+      currentDb.careVisit.findMany({
+        where: {
+          careCaseId: careCase.id,
+          scheduledStart: {
+            gte: new Date(minStart.getTime() - 24 * 3600 * 1000),
+            lte: new Date(maxEnd.getTime() + 24 * 3600 * 1000),
+          },
         },
-      },
-      select: {
-        id: true,
-        scheduledStart: true,
-        status: true,
-        occurrenceType: true,
-      },
-    });
+        select: {
+          id: true,
+          scheduledStart: true,
+          status: true,
+          occurrenceType: true,
+        },
+      }),
+      typeof currentDb.outOfStationRequest?.findMany === "function"
+        ? currentDb.outOfStationRequest.findMany({
+            where: {
+              userId: profile.userId,
+              status: { in: ["APPROVED_OUT_OF_STATION", "RETURN_NOTIFIED", "SERVICES_RESUMED"] },
+            },
+            select: {
+              requestNumber: true,
+              status: true,
+              approvedDepartureDate: true,
+              approvedReturnDate: true,
+              actualReturnDate: true,
+              resumedAt: true,
+            },
+          })
+        : Promise.resolve([]),
+    ]);
 
     // Create a Set of existing IST date keys
-    const existingDateKeys = new Set(existingVisits.map((v) => formatDateKey(v.scheduledStart)));
+    const existingDateKeys = new Set(existingVisits.map((v: any) => formatDateKey(v.scheduledStart)));
 
-    const visitsToCreate = prospectiveVisits.filter((p) => !existingDateKeys.has(p.dateKey));
+    const visitsToCreate = prospectiveVisits.filter(
+      (p) =>
+        !existingDateKeys.has(p.dateKey) &&
+        !findSuspendingOutOfStationRequest(p.dateKey, oosWindows || [])
+    );
     let createdCount = 0;
 
     if (visitsToCreate.length > 0) {
@@ -592,14 +625,32 @@ export class RecurringSchedulerService {
 
     const now = new Date();
 
-    // Query all future visits for this careCase
-    const futureVisits = await currentDb.careVisit.findMany({
-      where: {
-        careCaseId: careCase.id,
-        scheduledStart: { gt: now },
-      },
-      orderBy: { scheduledStart: "asc" },
-    });
+    // Query all future visits + active Out of Station suspensions
+    const [futureVisits, oosWindows] = await Promise.all([
+      currentDb.careVisit.findMany({
+        where: {
+          careCaseId: careCase.id,
+          scheduledStart: { gt: now },
+        },
+        orderBy: { scheduledStart: "asc" },
+      }),
+      typeof currentDb.outOfStationRequest?.findMany === "function"
+        ? currentDb.outOfStationRequest.findMany({
+            where: {
+              userId: profile.userId,
+              status: { in: ["APPROVED_OUT_OF_STATION", "RETURN_NOTIFIED", "SERVICES_RESUMED"] },
+            },
+            select: {
+              requestNumber: true,
+              status: true,
+              approvedDepartureDate: true,
+              approvedReturnDate: true,
+              actualReturnDate: true,
+              resumedAt: true,
+            },
+          })
+        : Promise.resolve([]),
+    ]);
 
     // Partition visits into protected vs eligible for modification
     const protectedVisits = futureVisits.filter((v: any) => {
@@ -622,7 +673,7 @@ export class RecurringSchedulerService {
       );
     });
 
-    // Calculate new target occurrences for the next 90 days
+    // Calculate new target occurrences for the next 90 days, excluding Out-of-Station suspended dates
     const targetOccurrences = this.calculateRecurringDates({
       preferredVisitDay: preferredDay,
       preferredVisitTime: preferredTime,
@@ -631,7 +682,7 @@ export class RecurringSchedulerService {
       startDate: now,
       endDate: activeSub.endDate,
       horizonDays: 90,
-    });
+    }).filter((occ) => !findSuspendingOutOfStationRequest(occ.dateKey, oosWindows || []));
 
     const targetDateKeyMap = new Map<string, GeneratedVisitOccurrence>();
     for (const occ of targetOccurrences) {

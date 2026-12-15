@@ -1,7 +1,8 @@
 import { getUserSubscription } from "@/app/actions/membership"
 import { auth } from "@/auth"
 import Link from "next/link"
-import { CheckCircle2, ShieldAlert } from "lucide-react"
+import { CheckCircle2, Plane } from "lucide-react"
+import { parseCalendarDateKey } from "@/lib/services/out-of-station/date-utils"
 
 export default async function MembershipDetailsPage() {
   const session = await auth()
@@ -36,9 +37,38 @@ export default async function MembershipDetailsPage() {
       </div>
 
       <div className="bg-card rounded-xl border border-border/60 shadow-xs overflow-hidden">
-        <div className="p-6 border-b border-border/40 bg-muted/10">
-          <h2 className="text-lg font-semibold text-[#091329] dark:text-white">{subscription.carePlan?.name}</h2>
-          <p className="text-xs text-muted-foreground mt-0.5">{subscription.variantType} • {subscription.durationMonths} Months</p>
+        <div className="p-6 border-b border-border/40 bg-muted/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-semibold text-[#091329] dark:text-white">{subscription.carePlan?.name}</h2>
+            <p className="text-xs text-muted-foreground mt-0.5">{subscription.variantType} • {subscription.durationMonths} Months</p>
+            {subscription.endDate && (
+              <p className="text-xs text-slate-600 mt-2">
+                Effective Expiry:{" "}
+                <strong className="text-[#091329]">
+                  {subscription.endDate.toLocaleDateString("en-GB", { day: "2-digit", month: "long", year: "numeric" })}
+                </strong>
+                {subscription.originalEndDate &&
+                  parseCalendarDateKey(subscription.originalEndDate) !== parseCalendarDateKey(subscription.endDate) && (
+                    <span className="ml-2 text-emerald-700 font-medium">
+                      (Original:{" "}
+                      {subscription.originalEndDate.toLocaleDateString("en-GB", {
+                        day: "2-digit",
+                        month: "long",
+                        year: "numeric",
+                      })}
+                      )
+                    </span>
+                  )}
+              </p>
+            )}
+          </div>
+          <Link
+            href="/dashboard/out-of-station"
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-[#091329] hover:bg-slate-50 shrink-0"
+          >
+            <Plane className="h-3.5 w-3.5 text-[#B08A4A]" />
+            Out of Station & Pause Services
+          </Link>
         </div>
 
         {variant && variant.services.length > 0 ? (

@@ -1,7 +1,7 @@
 import { ReactNode } from "react"
 import { auth } from "@/auth"
 import { redirect } from "next/navigation"
-import { LayoutDashboard, ShieldCheck, User, History, FileText, Settings, PhoneCall, Activity, MessageSquarePlus } from "lucide-react"
+import { LayoutDashboard, ShieldCheck, User, History, FileText, Settings, PhoneCall, Activity, MessageSquarePlus, Plane } from "lucide-react"
 
 import { AuthorizationService } from "@/lib/services/authorization"
 import { WorkspaceShell } from "@/components/workspace/workspace-shell"
@@ -51,6 +51,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
     { name: "Membership History", href: "/dashboard/history", icon: <History className="h-4 w-4" /> },
     { name: "Financial Documents", href: "/dashboard/documents", icon: <FileText className="h-4 w-4" /> },
     { name: "Manage Membership", href: "/dashboard/manage-membership", icon: <Settings className="h-4 w-4" /> },
+    { name: "Out of Station", href: "/dashboard/out-of-station", icon: <Plane className="h-4 w-4" /> },
     { name: "Emergency Contact", href: "/dashboard/emergency-contact", icon: <PhoneCall className="h-4 w-4" /> },
     { name: "Care Tracking", href: "/dashboard/care", icon: <Activity className="h-4 w-4" /> },
     { name: "Feedback", href: "/dashboard/feedback", icon: <MessageSquarePlus className="h-4 w-4" /> },

@@ -1,7 +1,9 @@
 import { getMemberDetails } from "@/app/actions/admin"
 import { notFound } from "next/navigation"
 import Link from "next/link"
-import { ArrowLeft, UserSquare2, Shield, ShieldAlert, CheckCircle2, Clock, CalendarDays, Receipt, FileText, ClipboardList, Activity, Edit, Calendar, Info } from "lucide-react"
+import { ArrowLeft, UserSquare2, Shield, ShieldAlert, CheckCircle2, Clock, CalendarDays, Receipt, FileText, ClipboardList, Activity, Edit, Calendar, Info, Plane, Car } from "lucide-react"
+import { db } from "@/lib/db"
+import { parseCalendarDateKey } from "@/lib/services/out-of-station/date-utils"
 import { MembershipDateEditor } from "@/components/admin/membership-date-editor"
 import { formatFullMembershipName } from "@/lib/utils/format-membership"
 import { formatMembershipDate } from "../page"
@@ -21,7 +23,30 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
   const currentUserId = session?.user?.id;
   const isOwner = session?.user?.email === 'info.sunshineeldercare@gmail.com';
 
-  const memberResult = await getMemberDetails(id)
+  const [memberResult, oosHistory, escortHistory] = await Promise.all([
+    getMemberDetails(id),
+    db.outOfStationRequest.findMany({
+      where: { userId: id },
+      orderBy: { createdAt: "desc" },
+      include: {
+        historyLogs: {
+          orderBy: { createdAt: "desc" },
+          include: {
+            actor: { select: { name: true, email: true } },
+          },
+        },
+      },
+    }),
+    db.escortRequest.findMany({
+      where: { userId: id },
+      orderBy: { createdAt: "desc" },
+      include: {
+        assignedEmployee: {
+          select: { employeeId: true, firstName: true, lastName: true },
+        },
+      },
+    }),
+  ])
   
   if (!memberResult) notFound()
   const member: any = memberResult;
@@ -409,13 +434,23 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
                       </div>
                       
                       {isCurrent ? (
-                        <MembershipDateEditor
-                          subscriptionId={sub.id}
-                          currentStartDate={sub.startDate ? sub.startDate.toISOString() : null}
-                          currentEndDate={sub.endDate ? sub.endDate.toISOString() : null}
-                          durationMonths={sub.durationMonths || 1}
-                          status={sub.status}
-                        />
+                        <>
+                          <MembershipDateEditor
+                            subscriptionId={sub.id}
+                            currentStartDate={sub.startDate ? sub.startDate.toISOString() : null}
+                            currentEndDate={sub.endDate ? sub.endDate.toISOString() : null}
+                            durationMonths={sub.durationMonths || 1}
+                            status={sub.status}
+                          />
+                          {sub.originalEndDate &&
+                            sub.endDate &&
+                            parseCalendarDateKey(sub.originalEndDate) !== parseCalendarDateKey(sub.endDate) && (
+                              <p className="text-xs text-emerald-700 font-medium mt-2">
+                                Original Expiry before Out-of-Station extensions:{" "}
+                                {sub.originalEndDate.toLocaleDateString('en-GB')}
+                              </p>
+                            )}
+                        </>
                       ) : (
                         (sub.startDate || sub.endDate) && (
                           <div className="text-xs text-slate-500 flex items-center gap-4 mt-3 pt-3 border-t border-slate-100">
@@ -564,6 +599,82 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
                 )}
               </div>
             </div>
+          </div>
+
+          {/* Out of Station & Home Escort History */}
+          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
+            <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-2">
+              <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
+                <Plane className="h-5 w-5 text-[#B08A4A]" /> Out of Station &amp; Escort History
+              </h2>
+              <Link
+                href="/admin/out-of-station"
+                className="text-xs font-semibold text-[#091329] hover:underline"
+              >
+                Manage in Out of Station Portal &rarr;
+              </Link>
+            </div>
+
+            {oosHistory.length === 0 && escortHistory.length === 0 ? (
+              <p className="text-slate-500 text-sm">No Out of Station or Home Escort records for this member.</p>
+            ) : (
+              <div className="space-y-4">
+                {oosHistory.map((oos: any) => (
+                  <div key={oos.id} className="bg-slate-50 p-4 rounded-lg border border-slate-100 space-y-1.5">
+                    <div className="flex flex-wrap justify-between items-center gap-2">
+                      <span className="font-mono text-xs font-bold text-[#091329]">{oos.requestNumber}</span>
+                      <span className="px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-200 text-slate-800">
+                        {oos.status}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-700">
+                      Requested: {oos.requestedDepartureDate.toLocaleDateString('en-GB')} – {oos.requestedReturnDate.toLocaleDateString('en-GB')} ({oos.requestedPauseDays}d)
+                      {oos.approvedDepartureDate && oos.approvedReturnDate && (
+                        <>
+                          {" • "}Approved: {oos.approvedDepartureDate.toLocaleDateString('en-GB')} – {oos.approvedReturnDate.toLocaleDateString('en-GB')} ({oos.approvedPauseDays}d)
+                        </>
+                      )}
+                    </p>
+                    {oos.revisedMembershipExpiry && (
+                      <p className="text-xs text-emerald-700 font-medium">
+                        Validity Extended: {oos.originalMembershipExpiry?.toLocaleDateString('en-GB') || '—'} &rarr; {oos.revisedMembershipExpiry.toLocaleDateString('en-GB')}
+                      </p>
+                    )}
+                    {oos.resumedAt && (
+                      <p className="text-xs text-slate-600">
+                        Services Resumed: {oos.resumedAt.toLocaleDateString('en-GB')}
+                        {(() => {
+                          const resumedEntry = oos.historyLogs?.find((h: any) => h.action === "RESUMED");
+                          const actorLabel = resumedEntry?.actor?.name || resumedEntry?.actor?.email;
+                          return actorLabel ? ` by ${actorLabel}` : "";
+                        })()}
+                      </p>
+                    )}
+                  </div>
+                ))}
+
+                {escortHistory.map((esc: any) => (
+                  <div key={esc.id} className="bg-amber-50/50 p-3.5 rounded-lg border border-amber-200/70 space-y-1">
+                    <div className="flex flex-wrap justify-between items-center gap-2">
+                      <span className="font-mono text-xs font-bold text-[#091329] inline-flex items-center gap-1.5">
+                        <Car className="h-3.5 w-3.5 text-[#B08A4A]" /> {esc.escortNumber}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md text-xs font-semibold bg-amber-100 text-amber-900">
+                        {esc.status}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-700">
+                      {esc.arrivalDate.toLocaleDateString('en-GB')} ({esc.confirmedPickupTime || esc.arrivalTime}) • {esc.confirmedPickupLocation || esc.pickupLocation} &rarr; {esc.destinationAddress}
+                    </p>
+                    {esc.assignedEmployee && (
+                      <p className="text-xs text-slate-600">
+                        Assigned Staff: {esc.assignedEmployee.firstName} {esc.assignedEmployee.lastName} ({esc.assignedEmployee.employeeId})
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Audit Logs */}

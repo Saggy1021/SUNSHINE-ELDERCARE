@@ -6,6 +6,7 @@ import {
   formatEmployeeVisit,
   formatEmergencyIncidentAsVisit,
 } from "@/lib/services/employee-visit-formatter";
+import { getEmployeeEscortAssignmentsCore } from "@/lib/services/out-of-station/escort";
 
 // Get Asia/Kolkata today boundary
 function getTodayISTBoundaries() {
@@ -78,7 +79,7 @@ export async function GET(req: Request) {
       emgWhere.status = "CANCELLED";
     }
 
-    const [visits, assignedIncidents] = await Promise.all([
+    const [visits, assignedIncidents, escortAssignments] = await Promise.all([
       db.careVisit.findMany({
         where,
         orderBy: { scheduledStart: "asc" }, // Ascending chronological priority
@@ -95,6 +96,7 @@ export async function GET(req: Request) {
         },
         orderBy: { triggeredAt: "desc" },
       }),
+      getEmployeeEscortAssignmentsCore(employee.id, db),
     ]);
 
     const formattedVisits = visits.map((v) => formatEmployeeVisit(v));
@@ -109,6 +111,8 @@ export async function GET(req: Request) {
       total: allVisits.length,
       count: allVisits.length,
       visits: allVisits,
+      escortCount: escortAssignments.length,
+      escortAssignments,
     });
   } catch (error: any) {
     console.error("[get-employee-visits] Error:", error);

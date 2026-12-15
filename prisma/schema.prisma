@@ -72,6 +72,11 @@ model User {
   renewalReminderLogs          RenewalReminderLog[]
   triggeredRenewalReminders    RenewalReminderLog[] @relation("RenewalReminderTriggeredBy")
 
+  // Out of Station & Home Escort Management
+  outOfStationRequests         OutOfStationRequest[]  @relation("OutOfStationMember")
+  outOfStationHistoryActions   OutOfStationHistory[]  @relation("OutOfStationHistoryActor")
+  escortRequests               EscortRequest[]        @relation("EscortMember")
+
   @@index([role, status])
   @@index([createdAt])
 }
@@ -196,6 +201,7 @@ model AddOn {
   plans                PlanAddOn[]
   subscriptionAddOns   SubscriptionAddOn[]
   renewalRequestAddOns RenewalRequestAddOn[]
+  escortRequests       EscortRequest[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -340,9 +346,10 @@ model Subscription {
   carePlanId     String?
   customPlanId   String?
   variantType    String?
-  durationMonths Int?
-  startDate      DateTime?
-  endDate        DateTime?
+  durationMonths  Int?
+  startDate       DateTime?
+  endDate         DateTime?
+  originalEndDate DateTime? // Preserved baseline expiry before Out of Station validity extensions
 
   status           String    @default("PENDING") // PENDING, APPROVED, SCHEDULED, ACTIVE, EXPIRING, EXPIRED, SUSPENDED, CANCELLED
   providerSubId    String?   @unique // Provider-independent external reference
@@ -353,10 +360,12 @@ model Subscription {
   carePlan   CarePlan?            @relation(fields: [carePlanId], references: [id], onDelete: Restrict)
   customPlan CustomPlanAgreement? @relation(fields: [customPlanId], references: [id], onDelete: Restrict)
 
-  addOns              SubscriptionAddOn[]
-  renewalRequests     RenewalRequest[]
-  careCases           CareCase[]
-  renewalReminderLogs RenewalReminderLog[]
+  addOns               SubscriptionAddOn[]
+  renewalRequests      RenewalRequest[]
+  careCases            CareCase[]
+  renewalReminderLogs  RenewalReminderLog[]
+  outOfStationRequests OutOfStationRequest[]
+  escortRequests       EscortRequest[]
 
   createdAt DateTime         @default(now())
   updatedAt DateTime         @updatedAt
@@ -624,6 +633,9 @@ model MemberProfile {
   preferredVisitFrequency          String?   @default("WEEKLY") // "WEEKLY" | "FORTNIGHTLY"
   preferredVisitFortnightlyPattern String?   // "WEEK_1_3" | "WEEK_2_4"
 
+  outOfStationRequests OutOfStationRequest[]
+  escortRequests       EscortRequest[]
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -706,6 +718,7 @@ model Employee {
   attendanceCorrections AttendanceCorrectionLog[]
   attendanceOverrides   EmployeeAttendanceOverride[]
   emergencyIncidents EmergencyIncident[] @relation("EmergencyResponder")
+  escortAssignments  EscortRequest[]     @relation("EscortAssignedEmployee")
 
   // Payroll & Compensation Relations
   salaryStructure EmployeeSalaryStructure?
@@ -1910,6 +1923,163 @@ model RenewalReminderLog {
   @@index([subscriptionId, cycleEndDate])
   @@index([userId, createdAt(sort: Desc)])
   @@index([status, sentAt(sort: Desc)])
+}
+
+// ============================================================
+// OUT OF STATION & HOME ESCORT MANAGEMENT MODULE
+// ============================================================
+
+model OutOfStationSequence {
+  id      String @id @default("OOS_SEQ")
+  current Int    @default(1000)
+}
+
+model EscortSequence {
+  id      String @id @default("ESC_SEQ")
+  current Int    @default(1000)
+}
+
+model OutOfStationRequest {
+  id            String @id @default(cuid())
+  requestNumber String @unique // e.g., OOS-1001
+
+  userId          String
+  memberProfileId String?
+  subscriptionId  String?
+
+  // Dates & Pause Duration (UTC calendar-date midnight, inclusive [departure..return])
+  requestedDepartureDate DateTime
+  requestedReturnDate    DateTime
+  requestedPauseDays     Int
+
+  approvedDepartureDate DateTime?
+  approvedReturnDate    DateTime?
+  approvedPauseDays     Int?
+  actualReturnDate      DateTime?
+
+  // Context & Remarks
+  pickupOrDestination       String? @db.Text
+  travelReason              String? @db.Text
+  emergencyContactWhileAway String?
+  memberRemarks             String? @db.Text
+  adminRemarks              String? @db.Text
+  rejectionReason           String? @db.Text
+  cancellationReason        String? @db.Text
+
+  // Membership Validity Extension Snapshot
+  originalMembershipExpiry DateTime?
+  revisedMembershipExpiry  DateTime?
+  extensionDaysApplied     Int @default(0)
+
+  // Lifecycle Status: PENDING_APPROVAL | APPROVED_OUT_OF_STATION | RETURN_NOTIFIED | SERVICES_RESUMED | REJECTED | CANCELLED
+  status String @default("PENDING_APPROVAL")
+
+  // Return Confirmation Details
+  returnNotifiedAt        DateTime?
+  returnInstructions      String?   @db.Text
+  requestedEscortOnReturn Boolean   @default(false)
+
+  // Actor Audit Timestamps
+  approvedById  String?
+  approvedAt    DateTime?
+  rejectedById  String?
+  rejectedAt    DateTime?
+  cancelledById String?
+  cancelledAt   DateTime?
+  resumedById   String?
+  resumedAt     DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user          User                  @relation("OutOfStationMember", fields: [userId], references: [id], onDelete: Cascade)
+  memberProfile MemberProfile?        @relation(fields: [memberProfileId], references: [id], onDelete: SetNull)
+  subscription  Subscription?         @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  escortRequests EscortRequest[]
+  historyLogs    OutOfStationHistory[]
+
+  @@index([userId, status])
+  @@index([subscriptionId, status])
+  @@index([status, approvedReturnDate])
+  @@index([requestedDepartureDate, requestedReturnDate])
+}
+
+model OutOfStationHistory {
+  id                    String   @id @default(cuid())
+  outOfStationRequestId String
+  actorUserId           String?
+  actorType             String   @default("ADMIN") // MEMBER | ADMIN | SYSTEM | EMPLOYEE
+  action                String   // SUBMITTED | DATES_MODIFIED | APPROVED | REJECTED | VALIDITY_RECALCULATED | RETURN_NOTIFIED | RESUMED | CANCELLED | REMARKS_UPDATED
+  previousValue         Json?
+  newValue              Json?
+  reason                String?  @db.Text
+  createdAt             DateTime @default(now())
+
+  outOfStationRequest OutOfStationRequest @relation(fields: [outOfStationRequestId], references: [id], onDelete: Cascade)
+  actor               User?               @relation("OutOfStationHistoryActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([outOfStationRequestId, createdAt])
+}
+
+model EscortRequest {
+  id                    String  @id @default(cuid())
+  escortNumber          String  @unique // e.g., ESC-1001
+  outOfStationRequestId String?
+  userId                String
+  memberProfileId       String?
+  subscriptionId        String?
+
+  // Travel & Pickup Logistics
+  arrivalDate            DateTime
+  arrivalTime            String
+  pickupLocation         String   @db.Text
+  travelDetails          String?  @db.Text
+  destinationAddress     String   @db.Text
+  accompanyingPersons    Int      @default(0)
+  luggageAssistance      Boolean  @default(false)
+  mobilityAssistance     Boolean  @default(false)
+  specialInstructions    String?  @db.Text
+  emergencyContactNumber String
+
+  // Commercial / Pricing (Non-included; optional add-on / quote without auto-deducting)
+  addOnId      String?
+  quotedCharge Float?
+  chargeStatus String  @default("NOT_QUOTED") // NOT_QUOTED | QUOTED | INVOICED | PAID | WAIVED
+  invoiceId    String?
+
+  // Status: PENDING_APPROVAL | APPROVED | AWAITING_ASSIGNMENT | EMPLOYEE_ASSIGNED | CONFIRMED | IN_PROGRESS | COMPLETED | REJECTED | CANCELLED
+  status          String    @default("PENDING_APPROVAL")
+  approvedById    String?
+  approvedAt      DateTime?
+  rejectedById    String?
+  rejectedAt      DateTime?
+  rejectionReason String?   @db.Text
+
+  // Employee Assignment & Execution
+  assignedEmployeeId      String?
+  assignedById            String?
+  assignedAt              DateTime?
+  confirmedPickupTime     String?
+  confirmedPickupLocation String?   @db.Text
+  startedAt               DateTime?
+  completedAt             DateTime?
+  completionRemarks       String?   @db.Text
+  adminRemarks            String?   @db.Text
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  outOfStationRequest OutOfStationRequest? @relation(fields: [outOfStationRequestId], references: [id], onDelete: SetNull)
+  user                User                 @relation("EscortMember", fields: [userId], references: [id], onDelete: Cascade)
+  memberProfile       MemberProfile?       @relation(fields: [memberProfileId], references: [id], onDelete: SetNull)
+  subscription        Subscription?        @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  addOn               AddOn?               @relation(fields: [addOnId], references: [id], onDelete: SetNull)
+  assignedEmployee    Employee?            @relation("EscortAssignedEmployee", fields: [assignedEmployeeId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status])
+  @@index([assignedEmployeeId, status])
+  @@index([outOfStationRequestId])
+  @@index([status, arrivalDate])
 }
 
 

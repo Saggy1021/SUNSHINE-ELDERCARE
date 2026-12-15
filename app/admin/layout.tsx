@@ -1,7 +1,7 @@
 import { ReactNode } from "react"
 import { auth } from "@/auth"
 import { redirect } from "next/navigation"
-import { Shield, Users, Wallet, RefreshCw, MessageSquare, ClipboardList, Package, Activity, Receipt, CalendarDays, Siren, Smartphone, Clock, FileText } from "lucide-react"
+import { Shield, Users, Wallet, RefreshCw, MessageSquare, ClipboardList, Package, Activity, Receipt, CalendarDays, Siren, Smartphone, Clock, FileText, Plane } from "lucide-react"
 import { AuthorizationService } from "@/lib/services/authorization"
 import { WorkspaceShell } from "@/components/workspace/workspace-shell"
 import { WorkspaceNavLink } from "@/components/workspace/workspace-nav-link"
@@ -39,6 +39,15 @@ export default async function AdminLayout({ children }: { children: ReactNode })
   const hasPayrollView = isOwner || Boolean(userPerms?.has('PAYROLL_VIEW'));
   const hasRoleManage = isOwner || Boolean(userPerms?.has('ROLE_MANAGE'));
   const hasEmergency = isOwner || EMERGENCY_ACCESS_PERMS.some((p) => userPerms?.has(p));
+  const hasOutOfStationView = isOwner || Boolean(
+    userPerms?.has('MEMBER_VIEW') ||
+    userPerms?.has('MEMBER_EDIT') ||
+    userPerms?.has('CARE_CASE_VIEW') ||
+    userPerms?.has('CARE_CASE_MANAGE') ||
+    userPerms?.has('CARE_VISIT_VIEW') ||
+    userPerms?.has('CARE_VISIT_MANAGE') ||
+    userPerms?.has('RENEWAL_VIEW')
+  );
 
   if (!hasAdminAccess) {
     if (hasEmergency) {
@@ -68,6 +77,9 @@ export default async function AdminLayout({ children }: { children: ReactNode })
     { name: "Care Operations", href: "/admin/care", icon: <Activity className="h-4 w-4" /> },
     { name: "Attendance", href: "/admin/attendance", icon: <Clock className="h-4 w-4" /> },
     { name: "Visit Schedule", href: "/admin/schedule", icon: <CalendarDays className="h-4 w-4" /> },
+    ...(hasOutOfStationView
+      ? [{ name: "Out of Station Management", href: "/admin/out-of-station", icon: <Plane className="h-4 w-4" /> }]
+      : []),
     { name: "Excess Care Hours", href: "/admin/care/excess-hours", icon: <FileText className="h-4 w-4" /> },
     { name: "Apps", href: "/admin/apps", icon: <Smartphone className="h-4 w-4" /> },
     { name: "Audit Log", href: "/admin/audit-log", icon: <Shield className="h-4 w-4" /> },

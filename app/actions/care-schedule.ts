@@ -25,6 +25,7 @@ import {
   unifyCoupleScheduleVisits,
 } from "@/lib/services/visit-schedule-presentation";
 import { formatFullNameWithSalutation } from "@/lib/utils/salutation";
+import { findSuspendingOutOfStationRequest } from "@/lib/services/out-of-station/date-utils";
 
 export interface ScheduleVisitDTO {
   id: string;
@@ -1480,6 +1481,36 @@ export async function createScheduleVisit(input: {
 
     const category = input.category || "Ad-hoc";
     const occurrenceType = input.occurrenceType || (category === "Scheduled" ? "RECURRING" : "ADHOC");
+
+    // Guard against assigning new routine visits while the member is Out of Station
+    if (occurrenceType === "RECURRING") {
+      const targetCase = await db.careCase.findUnique({
+        where: { id: resolvedCaseId },
+        select: { elder: { select: { userId: true } } },
+      });
+      const memberUserId = targetCase?.elder?.userId;
+      if (memberUserId) {
+        const activeOos = await db.outOfStationRequest.findMany({
+          where: {
+            userId: memberUserId,
+            status: { in: ["APPROVED_OUT_OF_STATION", "RETURN_NOTIFIED"] },
+          },
+          select: {
+            requestNumber: true,
+            status: true,
+            approvedDepartureDate: true,
+            approvedReturnDate: true,
+          },
+        });
+        const blocking = findSuspendingOutOfStationRequest(input.date, activeOos);
+        if (blocking) {
+          return {
+            success: false,
+            error: `Member is currently Out of Station (${blocking.requestNumber}). Approve Service Resumption or adjust suspension dates before assigning routine visits.`,
+          };
+        }
+      }
+    }
     let rawNotes = input.operationalNotes || "";
     if (input.originalVisitId && !rawNotes.includes("[Replacement")) {
       rawNotes = `[Replacement for cancelled visit] ${rawNotes}`.trim();

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAuthenticatedMember } from "@/lib/auth/member-auth";
 import { db } from "@/lib/db";
 import crypto from "crypto";
+import { getMemberOutOfStationStateCore } from "@/lib/services/out-of-station";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +21,7 @@ export async function GET(req: NextRequest) {
     const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
     // Execute independent database queries in parallel for peak performance
-    const [profile, subscription, receipts, dbEvents, memberVisits, activeIncident, recentComplaints] =
+    const [profile, subscription, receipts, dbEvents, memberVisits, activeIncident, recentComplaints, oosState] =
       await Promise.all([
         db.memberProfile.findUnique({
           where: { id: member.profileId },
@@ -117,6 +118,7 @@ export async function GET(req: NextRequest) {
             resolvedAt: true,
           },
         }),
+        getMemberOutOfStationStateCore(member.id, db),
       ]);
 
     // Enrolled services lookup
@@ -308,11 +310,37 @@ export async function GET(req: NextRequest) {
             status: subscription.status,
             startDate: subscription.startDate ? subscription.startDate.toISOString() : null,
             endDate: subscription.endDate ? subscription.endDate.toISOString() : null,
+            originalEndDate: (subscription.originalEndDate || subscription.endDate)
+              ? new Date(subscription.originalEndDate || subscription.endDate!).toISOString()
+              : null,
+            isValidityExtended: Boolean(
+              subscription.originalEndDate &&
+                subscription.endDate &&
+                subscription.originalEndDate.toISOString().slice(0, 10) !==
+                  subscription.endDate.toISOString().slice(0, 10)
+            ),
             daysRemaining,
             hasEmergencyAssistant,
             services,
           }
         : null,
+      outOfStation: {
+        activeRequest: oosState.activeOutOfStation
+          ? {
+              id: oosState.activeOutOfStation.id,
+              requestNumber: oosState.activeOutOfStation.requestNumber,
+              status: oosState.activeOutOfStation.status,
+              approvedDepartureDate: oosState.activeOutOfStation.approvedDepartureDate,
+              approvedReturnDate: oosState.activeOutOfStation.approvedReturnDate,
+              approvedPauseDays: oosState.activeOutOfStation.approvedPauseDays,
+              originalMembershipExpiry: oosState.activeOutOfStation.originalMembershipExpiry,
+              revisedMembershipExpiry: oosState.activeOutOfStation.revisedMembershipExpiry,
+            }
+          : null,
+        returnPromptDue: oosState.returnPromptDue,
+        requestsCount: oosState.requests.length,
+        escortCount: oosState.escortRequests.length,
+      },
       recentReceipts,
       systemNotifications,
       events,

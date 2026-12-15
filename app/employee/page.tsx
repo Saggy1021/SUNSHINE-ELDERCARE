@@ -1,6 +1,11 @@
 import { auth } from "@/auth";
 import { db } from "@/lib/db";
 import { CalendarDays, Clock, MapPin, User, FileText, CheckCircle2 } from "lucide-react";
+import { getEmployeeEscortAssignmentsCore } from "@/lib/services/out-of-station/escort";
+import {
+  EmployeeEscortListClient,
+  type SerializedEmployeeEscort,
+} from "@/components/employee/EmployeeEscortListClient";
 
 export const metadata = { title: "My Schedule — Staff Portal" };
 
@@ -20,23 +25,29 @@ export default async function EmployeeSchedulePage() {
     );
   }
 
-  // Get assignments for this employee
-  const assignments = await db.visitAssignment.findMany({
-    where: { employeeId: employee.id },
-    include: {
-      visit: {
-        include: {
-          careCase: {
-            include: { elder: { include: { user: { include: { memberProfile: true } } } } }
-          },
-          assignments: {
-            include: { employee: true }
+  const [assignments, escortRaw] = await Promise.all([
+    db.visitAssignment.findMany({
+      where: { employeeId: employee.id },
+      include: {
+        visit: {
+          include: {
+            careCase: {
+              include: { elder: { include: { user: { include: { memberProfile: true } } } } }
+            },
+            assignments: {
+              include: { employee: true }
+            }
           }
         }
-      }
-    },
-    orderBy: { visit: { scheduledStart: 'asc' } }
-  });
+      },
+      orderBy: { visit: { scheduledStart: 'asc' } }
+    }),
+    employee.status === "ACTIVE"
+      ? getEmployeeEscortAssignmentsCore(employee.id, db)
+      : Promise.resolve([]),
+  ]);
+
+  const serializedEscorts: SerializedEmployeeEscort[] = JSON.parse(JSON.stringify(escortRaw));
 
   const upcomingVisits = assignments.filter(a => new Date(a.visit.scheduledEnd) > new Date()).map(a => a.visit);
   const pastVisits = assignments.filter(a => new Date(a.visit.scheduledEnd) <= new Date()).map(a => a.visit);
@@ -140,6 +151,8 @@ export default async function EmployeeSchedulePage() {
           )}
         </div>
       </div>
+
+      <EmployeeEscortListClient escorts={serializedEscorts} />
     </div>
   );
 }
