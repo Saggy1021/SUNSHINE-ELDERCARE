@@ -12,11 +12,14 @@ import {
   adminApproveOutOfStationRequestCore,
   adminRejectOutOfStationRequestCore,
   adminCancelOutOfStationRequestCore,
+  adminCreateOutOfStationRequestCore,
+  searchMembersForOutOfStationCore,
   memberConfirmReturnCore,
   adminApproveServiceResumptionCore,
   getMemberOutOfStationStateCore,
   getAdminOutOfStationDashboardDataCore,
   type SubmitOutOfStationInput,
+  type AdminCreateOutOfStationInput,
   type ConfirmReturnWithOptionalEscortInput,
 } from "@/lib/services/out-of-station";
 import {
@@ -156,6 +159,27 @@ export async function memberSubmitEscortRequestAction(
 export async function getAdminOutOfStationDashboardAction() {
   await requireAdminOosPermission("VIEW");
   return getAdminOutOfStationDashboardDataCore(db);
+}
+
+export async function searchMembersForOutOfStationAction(query: string) {
+  await requireAdminOosPermission("MANAGE");
+  const results = await searchMembersForOutOfStationCore(query, db);
+  return JSON.parse(JSON.stringify(results));
+}
+
+export async function adminCreateOutOfStationAction(
+  input: AdminCreateOutOfStationInput
+) {
+  const session = await auth();
+  const actorUserId = await requireAdminOosPermission("MANAGE");
+  const result = await adminCreateOutOfStationRequestCore(input, {
+    userId: actorUserId,
+    userName: session?.user?.name || session?.user?.email || "Administrator",
+  });
+  if (result.success) {
+    revalidateOutOfStationPaths(result.request?.userId);
+  }
+  return result;
 }
 
 export async function adminApproveOutOfStationAction(params: {

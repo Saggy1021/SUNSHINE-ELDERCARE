@@ -334,6 +334,10 @@ export async function submitOutOfStationRequestCore(
           memberRemarks: input.memberRemarks?.trim() || null,
           originalMembershipExpiry: originalExpirySnapshot,
           status: OOS_STATUSES.PENDING_APPROVAL,
+          source: "MEMBER_APP",
+          creationMode: "MEMBER_SELF",
+          createdById: actorUserId,
+          createdByName: getDisplayMemberName(user),
         },
       });
 
@@ -568,6 +572,175 @@ export async function adminModifyOutOfStationDatesCore(
   }
 }
 
+async function executeOutOfStationApprovalInTx(
+  tx: any,
+  req: any,
+  params: {
+    approvedDepartureDate?: string | null;
+    approvedReturnDate?: string | null;
+    adminRemarks?: string | null;
+  },
+  actorUserId: string
+) {
+  if (
+    req.status === OOS_STATUSES.REJECTED ||
+    req.status === OOS_STATUSES.CANCELLED ||
+    req.status === OOS_STATUSES.SERVICES_RESUMED
+  ) {
+    return {
+      success: false as const,
+      error: `Cannot approve request in status ${req.status}.`,
+    };
+  }
+
+  const targetDepInput =
+    params.approvedDepartureDate ||
+    req.approvedDepartureDate ||
+    req.requestedDepartureDate;
+  const targetRetInput =
+    params.approvedReturnDate ||
+    req.approvedReturnDate ||
+    req.requestedReturnDate;
+
+  const parsed = calculateInclusivePauseDays(targetDepInput, targetRetInput);
+  if (!parsed.valid) {
+    return { success: false as const, error: parsed.error };
+  }
+
+  const depUtc = parseCalendarDateToUTC(parsed.departureKey)!;
+  const retUtc = parseCalendarDateToUTC(parsed.returnKey)!;
+
+  // Idempotency guard: if already approved with identical dates, do not double-extend or emit duplicate history
+  const existingDepKey = parseCalendarDateKey(req.approvedDepartureDate);
+  const existingRetKey = parseCalendarDateKey(req.approvedReturnDate);
+  if (
+    req.status === OOS_STATUSES.APPROVED_OUT_OF_STATION &&
+    existingDepKey === parsed.departureKey &&
+    existingRetKey === parsed.returnKey
+  ) {
+    const recalc = req.subscriptionId
+      ? await recalculateSubscriptionValidityInTx(tx, req.subscriptionId)
+      : { originalEndDate: req.originalMembershipExpiry, revisedEndDate: req.revisedMembershipExpiry };
+
+    return {
+      success: true as const,
+      alreadyApproved: true,
+      suspendedVisitsCount: 0,
+      request: req,
+      originalExpiryDate: recalc.originalEndDate,
+      revisedExpiryDate: recalc.revisedEndDate,
+      memberName: getDisplayMemberName(req.user),
+      memberId: req.user?.memberProfile?.memberId || null,
+      memberEmail: getEffectiveMemberEmail(req.user),
+      approvalVersionKey: `${parsed.departureKey}:${parsed.returnKey}`,
+    };
+  }
+
+  const prevStatus = req.status;
+  await tx.outOfStationRequest.update({
+    where: { id: req.id },
+    data: {
+      status: OOS_STATUSES.APPROVED_OUT_OF_STATION,
+      approvedDepartureDate: depUtc,
+      approvedReturnDate: retUtc,
+      approvedPauseDays: parsed.days,
+      extensionDaysApplied: parsed.days,
+      adminRemarks:
+        params.adminRemarks !== undefined
+          ? params.adminRemarks?.trim() || null
+          : req.adminRemarks,
+      approvedById: actorUserId,
+      approvedAt: req.approvedAt || new Date(),
+    },
+  });
+
+  // Idempotent membership validity recalculation
+  let originalExpiryDate: Date | null = req.subscription?.originalEndDate || req.subscription?.endDate || null;
+  let revisedExpiryDate: Date | null = req.subscription?.endDate || null;
+
+  if (req.subscriptionId) {
+    const calc = await recalculateSubscriptionValidityInTx(tx, req.subscriptionId);
+    originalExpiryDate = calc.originalEndDate;
+    revisedExpiryDate = calc.revisedEndDate;
+
+    await tx.outOfStationRequest.update({
+      where: { id: req.id },
+      data: {
+        originalMembershipExpiry: originalExpiryDate,
+        revisedMembershipExpiry: revisedExpiryDate,
+      },
+    });
+  }
+
+  // Suspend conflicting future SCHEDULED CareVisits without altering historical attendance/invoices/payments
+  const suspendedVisitsCount = await suspendConflictingVisitsInTx(tx, {
+    userId: req.userId,
+    subscriptionId: req.subscriptionId || null,
+    requestNumber: req.requestNumber,
+    depKey: parsed.departureKey,
+    retKey: parsed.returnKey,
+  });
+
+  const updatedReq = await tx.outOfStationRequest.findUnique({ where: { id: req.id } });
+
+  await tx.outOfStationHistory.create({
+    data: {
+      outOfStationRequestId: req.id,
+      actorUserId,
+      actorType: "ADMIN",
+      action: prevStatus === OOS_STATUSES.APPROVED_OUT_OF_STATION ? "VALIDITY_RECALCULATED" : "APPROVED",
+      previousValue: {
+        status: prevStatus,
+        approvedDepartureDate: existingDepKey,
+        approvedReturnDate: existingRetKey,
+        originalMembershipExpiry: parseCalendarDateKey(originalExpiryDate),
+      },
+      newValue: {
+        status: OOS_STATUSES.APPROVED_OUT_OF_STATION,
+        approvedDepartureDate: parsed.departureKey,
+        approvedReturnDate: parsed.returnKey,
+        approvedPauseDays: parsed.days,
+        revisedMembershipExpiry: parseCalendarDateKey(revisedExpiryDate),
+        suspendedVisitsCount,
+      },
+      reason: params.adminRemarks?.trim() || "Approved by admin",
+    },
+  });
+
+  await tx.auditLog.create({
+    data: {
+      actorUserId,
+      action: "OOS_REQUEST_APPROVED",
+      entityType: "OutOfStationRequest",
+      entityId: req.id,
+      metadata: {
+        requestNumber: req.requestNumber,
+        memberUserId: req.userId,
+        memberId: req.user?.memberProfile?.memberId || null,
+        approvedDepartureDate: parsed.departureKey,
+        approvedReturnDate: parsed.returnKey,
+        approvedPauseDays: parsed.days,
+        originalMembershipExpiry: parseCalendarDateKey(originalExpiryDate),
+        revisedMembershipExpiry: parseCalendarDateKey(revisedExpiryDate),
+        suspendedVisitsCount,
+      },
+    },
+  });
+
+  return {
+    success: true as const,
+    alreadyApproved: false,
+    suspendedVisitsCount,
+    request: updatedReq,
+    originalExpiryDate,
+    revisedExpiryDate,
+    memberName: getDisplayMemberName(req.user),
+    memberId: req.user?.memberProfile?.memberId || null,
+    memberEmail: getEffectiveMemberEmail(req.user),
+    approvalVersionKey: `${parsed.departureKey}:${parsed.returnKey}`,
+  };
+}
+
 export async function adminApproveOutOfStationRequestCore(
   params: {
     requestId: string;
@@ -604,165 +777,7 @@ export async function adminApproveOutOfStationRequestCore(
         return { success: false as const, error: "Out of Station request not found." };
       }
 
-      if (
-        req.status === OOS_STATUSES.REJECTED ||
-        req.status === OOS_STATUSES.CANCELLED ||
-        req.status === OOS_STATUSES.SERVICES_RESUMED
-      ) {
-        return {
-          success: false as const,
-          error: `Cannot approve request in status ${req.status}.`,
-        };
-      }
-
-      const targetDepInput =
-        params.approvedDepartureDate ||
-        req.approvedDepartureDate ||
-        req.requestedDepartureDate;
-      const targetRetInput =
-        params.approvedReturnDate ||
-        req.approvedReturnDate ||
-        req.requestedReturnDate;
-
-      const parsed = calculateInclusivePauseDays(targetDepInput, targetRetInput);
-      if (!parsed.valid) {
-        return { success: false as const, error: parsed.error };
-      }
-
-      const depUtc = parseCalendarDateToUTC(parsed.departureKey)!;
-      const retUtc = parseCalendarDateToUTC(parsed.returnKey)!;
-
-      // Idempotency guard: if already approved with identical dates, do not double-extend or emit duplicate history
-      const existingDepKey = parseCalendarDateKey(req.approvedDepartureDate);
-      const existingRetKey = parseCalendarDateKey(req.approvedReturnDate);
-      if (
-        req.status === OOS_STATUSES.APPROVED_OUT_OF_STATION &&
-        existingDepKey === parsed.departureKey &&
-        existingRetKey === parsed.returnKey
-      ) {
-        // Still reconcile idempotently cleanly to guarantee subscription endDate matches exact rule
-        const recalc = req.subscriptionId
-          ? await recalculateSubscriptionValidityInTx(tx, req.subscriptionId)
-          : { originalEndDate: req.originalMembershipExpiry, revisedEndDate: req.revisedMembershipExpiry };
-
-        return {
-          success: true as const,
-          alreadyApproved: true,
-          suspendedVisitsCount: 0,
-          request: req,
-          originalExpiryDate: recalc.originalEndDate,
-          revisedExpiryDate: recalc.revisedEndDate,
-          memberName: getDisplayMemberName(req.user),
-          memberId: req.user?.memberProfile?.memberId || null,
-          memberEmail: getEffectiveMemberEmail(req.user),
-          approvalVersionKey: `${parsed.departureKey}:${parsed.returnKey}`,
-        };
-      }
-
-      // First update OutOfStationRequest dates & APPROVED status BEFORE recalculating subscription validity
-      const prevStatus = req.status;
-      await tx.outOfStationRequest.update({
-        where: { id: req.id },
-        data: {
-          status: OOS_STATUSES.APPROVED_OUT_OF_STATION,
-          approvedDepartureDate: depUtc,
-          approvedReturnDate: retUtc,
-          approvedPauseDays: parsed.days,
-          extensionDaysApplied: parsed.days,
-          adminRemarks:
-            params.adminRemarks !== undefined
-              ? params.adminRemarks?.trim() || null
-              : req.adminRemarks,
-          approvedById: actorUserId,
-          approvedAt: req.approvedAt || new Date(),
-        },
-      });
-
-      // Idempotent membership validity recalculation
-      let originalExpiryDate: Date | null = req.subscription?.originalEndDate || req.subscription?.endDate || null;
-      let revisedExpiryDate: Date | null = req.subscription?.endDate || null;
-
-      if (req.subscriptionId) {
-        const calc = await recalculateSubscriptionValidityInTx(tx, req.subscriptionId);
-        originalExpiryDate = calc.originalEndDate;
-        revisedExpiryDate = calc.revisedEndDate;
-
-        await tx.outOfStationRequest.update({
-          where: { id: req.id },
-          data: {
-            originalMembershipExpiry: originalExpiryDate,
-            revisedMembershipExpiry: revisedExpiryDate,
-          },
-        });
-      }
-
-      // Suspend conflicting future SCHEDULED CareVisits without altering historical attendance/invoices/payments
-      const suspendedVisitsCount = await suspendConflictingVisitsInTx(tx, {
-        userId: req.userId,
-        subscriptionId: req.subscriptionId || null,
-        requestNumber: req.requestNumber,
-        depKey: parsed.departureKey,
-        retKey: parsed.returnKey,
-      });
-
-      const updatedReq = await tx.outOfStationRequest.findUnique({ where: { id: req.id } });
-
-      await tx.outOfStationHistory.create({
-        data: {
-          outOfStationRequestId: req.id,
-          actorUserId,
-          actorType: "ADMIN",
-          action: prevStatus === OOS_STATUSES.APPROVED_OUT_OF_STATION ? "VALIDITY_RECALCULATED" : "APPROVED",
-          previousValue: {
-            status: prevStatus,
-            approvedDepartureDate: existingDepKey,
-            approvedReturnDate: existingRetKey,
-            originalMembershipExpiry: parseCalendarDateKey(originalExpiryDate),
-          },
-          newValue: {
-            status: OOS_STATUSES.APPROVED_OUT_OF_STATION,
-            approvedDepartureDate: parsed.departureKey,
-            approvedReturnDate: parsed.returnKey,
-            approvedPauseDays: parsed.days,
-            revisedMembershipExpiry: parseCalendarDateKey(revisedExpiryDate),
-            suspendedVisitsCount,
-          },
-          reason: params.adminRemarks?.trim() || "Approved by admin",
-        },
-      });
-
-      await tx.auditLog.create({
-        data: {
-          actorUserId,
-          action: "OOS_REQUEST_APPROVED",
-          entityType: "OutOfStationRequest",
-          entityId: req.id,
-          metadata: {
-            requestNumber: req.requestNumber,
-            memberUserId: req.userId,
-            memberId: req.user?.memberProfile?.memberId || null,
-            approvedDepartureDate: parsed.departureKey,
-            approvedReturnDate: parsed.returnKey,
-            approvedPauseDays: parsed.days,
-            originalMembershipExpiry: parseCalendarDateKey(originalExpiryDate),
-            revisedMembershipExpiry: parseCalendarDateKey(revisedExpiryDate),
-            suspendedVisitsCount,
-          },
-        },
-      });
-
-      return {
-        success: true as const,
-        alreadyApproved: false,
-        suspendedVisitsCount,
-        request: updatedReq,
-        originalExpiryDate,
-        revisedExpiryDate,
-        memberName: getDisplayMemberName(req.user),
-        memberId: req.user?.memberProfile?.memberId || null,
-        memberEmail: getEffectiveMemberEmail(req.user),
-        approvalVersionKey: `${parsed.departureKey}:${parsed.returnKey}`,
-      };
+      return executeOutOfStationApprovalInTx(tx, req, params, actorUserId);
     });
 
     if (!txRes.success) {
@@ -1692,4 +1707,479 @@ export async function getAdminOutOfStationDashboardDataCore(database: any = defa
     addOns: addOns || [],
     todayKey,
   };
+}
+
+export interface SearchableMemberForOos {
+  id: string;
+  memberId: string | null;
+  serialNumber: number | null;
+  displayName: string;
+  mobileNumber: string | null;
+  email: string | null;
+  serviceAddress: string | null;
+  isEligible: boolean;
+  ineligibleReason: string | null;
+  activeOrPendingOosCount: number;
+  subscription: {
+    id: string;
+    status: string;
+    planName: string;
+    variantType: string | null;
+    durationMonths: number | null;
+    startDate: Date | null;
+    endDate: Date | null;
+    originalEndDate: Date | null;
+  } | null;
+}
+
+/**
+ * Searches active existing members by Member ID, name, or registered mobile number
+ * for Admin Manual Out of Station creation.
+ */
+export async function searchMembersForOutOfStationCore(
+  rawQuery: string,
+  database: any = defaultDb
+): Promise<SearchableMemberForOos[]> {
+  const q = (rawQuery || "").trim().toLowerCase();
+  const normalizedPhoneQuery = q.replace(/[\s+\-()]/g, "");
+
+  const users = await database.user.findMany({
+    where: {
+      status: "ACTIVE",
+      memberProfile: { isNot: null },
+    },
+    include: {
+      memberProfile: true,
+      subscriptions: {
+        orderBy: { createdAt: "desc" },
+        take: 10,
+        include: {
+          carePlan: { select: { name: true } },
+          plan: { select: { name: true } },
+          customPlan: { select: { name: true } },
+        },
+      },
+      outOfStationRequests: {
+        where: {
+          status: {
+            in: [
+              OOS_STATUSES.PENDING_APPROVAL,
+              OOS_STATUSES.APPROVED_OUT_OF_STATION,
+              OOS_STATUSES.RETURN_NOTIFIED,
+            ],
+          },
+        },
+        select: { id: true },
+      },
+    },
+    take: 300,
+  });
+
+  const matched = (users || [])
+    .map((u: any): SearchableMemberForOos & { _searchBlob: string; _phoneBlob: string } => {
+      const mp = u.memberProfile;
+      const displayName = getDisplayMemberName(u);
+      const memberId = mp?.memberId || null;
+      const mobileNumber = mp?.mobileNumber || mp?.alternatePhoneNumber || null;
+
+      const sub = selectAuthoritativeSubscription(u.subscriptions || []) || u.subscriptions?.[0] || null;
+      const isEligible = Boolean(
+        u.status === "ACTIVE" &&
+          sub &&
+          ELIGIBLE_SUBSCRIPTION_STATUSES_FOR_OOS.has(sub.status)
+      );
+
+      let ineligibleReason: string | null = null;
+      if (u.status !== "ACTIVE") {
+        ineligibleReason = `Account is ${u.status}`;
+      } else if (!sub) {
+        ineligibleReason = "No membership subscription found";
+      } else if (!ELIGIBLE_SUBSCRIPTION_STATUSES_FOR_OOS.has(sub.status)) {
+        ineligibleReason = `Membership is ${sub.status} (must be ACTIVE, EXPIRING, or SCHEDULED)`;
+      }
+
+      const planName =
+        sub?.carePlan?.name ||
+        sub?.plan?.name ||
+        sub?.customPlan?.name ||
+        "Care Membership";
+
+      const searchBlob = [
+        memberId || "",
+        displayName,
+        mp?.firstName || "",
+        mp?.lastName || "",
+        u.name || "",
+        u.email || "",
+        mobileNumber || "",
+        mp?.alternatePhoneNumber || "",
+      ]
+        .join(" ")
+        .toLowerCase();
+
+      const phoneBlob = [mobileNumber || "", mp?.alternatePhoneNumber || ""]
+        .join(" ")
+        .replace(/[\s+\-()]/g, "")
+        .toLowerCase();
+
+      return {
+        id: u.id,
+        memberId,
+        serialNumber: mp?.serialNumber ?? null,
+        displayName,
+        mobileNumber,
+        email: u.email || mp?.email || null,
+        serviceAddress: mp?.serviceAddress || null,
+        isEligible,
+        ineligibleReason,
+        activeOrPendingOosCount: u.outOfStationRequests?.length || 0,
+        subscription: sub
+          ? {
+              id: sub.id,
+              status: sub.status,
+              planName,
+              variantType: sub.variantType || null,
+              durationMonths: sub.durationMonths ?? null,
+              startDate: sub.startDate || null,
+              endDate: sub.endDate || null,
+              originalEndDate: sub.originalEndDate || sub.endDate || null,
+            }
+          : null,
+        _searchBlob: searchBlob,
+        _phoneBlob: phoneBlob,
+      };
+    })
+    .filter((m: any) => {
+      if (!q) return true;
+      if (m._searchBlob.includes(q)) return true;
+      if (normalizedPhoneQuery && normalizedPhoneQuery.length >= 3 && m._phoneBlob.includes(normalizedPhoneQuery)) {
+        return true;
+      }
+      const tokens = q.split(/\s+/).filter(Boolean);
+      return tokens.length > 1 && tokens.every((t) => m._searchBlob.includes(t));
+    });
+
+  matched.sort((a: any, b: any) => {
+    if (a.isEligible !== b.isEligible) return a.isEligible ? -1 : 1;
+    const sa = a.serialNumber ?? 999999;
+    const sb = b.serialNumber ?? 999999;
+    if (sa !== sb) return sa - sb;
+    return a.displayName.localeCompare(b.displayName);
+  });
+
+  return matched.slice(0, 25).map(({ _searchBlob, _phoneBlob, ...clean }: any) => clean);
+}
+
+export interface AdminCreateOutOfStationInput {
+  memberUserId: string;
+  departureDate: string;
+  returnDate: string;
+  mode: "PENDING" | "CREATE_AND_APPROVE";
+  confirmDirectApproval?: boolean;
+  pickupOrDestination?: string | null;
+  travelReason?: string | null;
+  emergencyContactWhileAway?: string | null;
+  adminRemarks?: string | null;
+}
+
+/**
+ * Allows an authorised administrator to manually create an Out of Station request
+ * on behalf of an eligible member either as:
+ * - Option A (`PENDING`): creates request in PENDING_APPROVAL without suspension/extension yet
+ * - Option B (`CREATE_AND_APPROVE`): atomically creates + executes canonical transactional approval
+ */
+export async function adminCreateOutOfStationRequestCore(
+  input: AdminCreateOutOfStationInput,
+  actor: { userId: string; userName?: string | null },
+  deps?: OosNotificationDeps & { skipNotifications?: boolean }
+): Promise<{
+  success: boolean;
+  error?: string;
+  mode?: "PENDING" | "CREATE_AND_APPROVE";
+  request?: any;
+  suspendedVisitsCount?: number;
+  originalExpiryDate?: Date | null;
+  revisedExpiryDate?: Date | null;
+}> {
+  const database = deps?.dbClient || defaultDb;
+
+  if (!input.memberUserId?.trim()) {
+    return { success: false, error: "Please select an active member." };
+  }
+
+  if (input.mode !== "PENDING" && input.mode !== "CREATE_AND_APPROVE") {
+    return { success: false, error: "Invalid creation mode selected." };
+  }
+
+  if (input.mode === "CREATE_AND_APPROVE" && !input.confirmDirectApproval) {
+    return {
+      success: false,
+      error: "Explicit confirmation is required before creating and approving an Out of Station suspension.",
+    };
+  }
+
+  const parsedDates = calculateInclusivePauseDays(input.departureDate, input.returnDate);
+  if (!parsedDates.valid) {
+    return { success: false, error: parsedDates.error };
+  }
+
+  const depUtc = parseCalendarDateToUTC(parsedDates.departureKey)!;
+  const retUtc = parseCalendarDateToUTC(parsedDates.returnKey)!;
+  const creationModeStr =
+    input.mode === "CREATE_AND_APPROVE" ? "CREATE_AND_APPROVE" : "PENDING_APPROVAL";
+
+  try {
+    const txRes = await database.$transaction(async (tx: any) => {
+      const [user, actorUser] = await Promise.all([
+        tx.user.findUnique({
+          where: { id: input.memberUserId },
+          include: {
+            memberProfile: true,
+            subscriptions: {
+              orderBy: { createdAt: "desc" },
+              take: 10,
+            },
+          },
+        }),
+        tx.user.findUnique({
+          where: { id: actor.userId },
+          select: { id: true, name: true, email: true },
+        }),
+      ]);
+
+      if (!user || user.status !== "ACTIVE" || !user.memberProfile) {
+        return {
+          success: false as const,
+          error: "Selected member was not found or their account is inactive/archived.",
+        };
+      }
+
+      const authoritativeSub =
+        selectAuthoritativeSubscription(user.subscriptions || []) || user.subscriptions?.[0];
+
+      if (!authoritativeSub || !ELIGIBLE_SUBSCRIPTION_STATUSES_FOR_OOS.has(authoritativeSub.status)) {
+        return {
+          success: false as const,
+          error: `Member does not have an eligible active or expiring membership (current status: ${authoritativeSub?.status || "NONE"}).`,
+        };
+      }
+
+      // Check existing pending or approved/return-notified requests for overlap conflicts
+      const existingRequests = await tx.outOfStationRequest.findMany({
+        where: {
+          userId: user.id,
+          status: {
+            in: [
+              OOS_STATUSES.PENDING_APPROVAL,
+              OOS_STATUSES.APPROVED_OUT_OF_STATION,
+              OOS_STATUSES.RETURN_NOTIFIED,
+            ],
+          },
+        },
+        select: {
+          id: true,
+          requestNumber: true,
+          status: true,
+          requestedDepartureDate: true,
+          requestedReturnDate: true,
+          approvedDepartureDate: true,
+          approvedReturnDate: true,
+        },
+      });
+
+      for (const ex of existingRequests || []) {
+        const exStart = ex.approvedDepartureDate || ex.requestedDepartureDate;
+        const exEnd = ex.approvedReturnDate || ex.requestedReturnDate;
+        if (doDateIntervalsOverlap(depUtc, retUtc, exStart, exEnd)) {
+          const exDepDisp = formatDateKey(exStart);
+          const exRetDisp = formatDateKey(exEnd);
+          return {
+            success: false as const,
+            error: `Overlapping conflict with existing request ${ex.requestNumber} (${ex.status.replace(/_/g, " ")}) covering ${exDepDisp} to ${exRetDisp}. Adjust dates or update the existing request instead.`,
+          };
+        }
+      }
+
+      const adminName =
+        (actorUser?.name || actor.userName || actorUser?.email || "Administrator").trim();
+      const requestNumber = await allocateOosRequestNumber(tx);
+      const originalExpirySnapshot =
+        authoritativeSub.originalEndDate || authoritativeSub.endDate || null;
+
+      const created = await tx.outOfStationRequest.create({
+        data: {
+          requestNumber,
+          userId: user.id,
+          memberProfileId: user.memberProfile.id,
+          subscriptionId: authoritativeSub.id,
+          requestedDepartureDate: depUtc,
+          requestedReturnDate: retUtc,
+          requestedPauseDays: parsedDates.days,
+          pickupOrDestination: input.pickupOrDestination?.trim() || null,
+          travelReason: input.travelReason?.trim() || null,
+          emergencyContactWhileAway: input.emergencyContactWhileAway?.trim() || null,
+          adminRemarks: input.adminRemarks?.trim() || null,
+          originalMembershipExpiry: originalExpirySnapshot,
+          status: OOS_STATUSES.PENDING_APPROVAL,
+          source: "ADMIN_MANUAL",
+          creationMode: creationModeStr,
+          createdById: actor.userId,
+          createdByName: adminName,
+        },
+      });
+
+      await tx.outOfStationHistory.create({
+        data: {
+          outOfStationRequestId: created.id,
+          actorUserId: actor.userId,
+          actorType: "ADMIN",
+          action: "SUBMITTED",
+          previousValue: Prisma.JsonNull,
+          newValue: {
+            source: "ADMIN_MANUAL",
+            creationMode: creationModeStr,
+            createdById: actor.userId,
+            createdByName: adminName,
+            requestedDepartureDate: parsedDates.departureKey,
+            requestedReturnDate: parsedDates.returnKey,
+            requestedPauseDays: parsedDates.days,
+            adminRemarks: created.adminRemarks,
+          },
+          reason:
+            input.adminRemarks?.trim() ||
+            input.travelReason?.trim() ||
+            `Created manually by ${adminName}`,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actorUserId: actor.userId,
+          action: "OOS_ADMIN_MANUAL_CREATED",
+          entityType: "OutOfStationRequest",
+          entityId: created.id,
+          metadata: {
+            requestNumber,
+            source: "ADMIN_MANUAL",
+            creationMode: creationModeStr,
+            createdById: actor.userId,
+            createdByName: adminName,
+            memberUserId: user.id,
+            memberId: user.memberProfile.memberId || null,
+            requestedDepartureDate: parsedDates.departureKey,
+            requestedReturnDate: parsedDates.returnKey,
+            requestedPauseDays: parsedDates.days,
+            adminRemarks: created.adminRemarks,
+          },
+        },
+      });
+
+      if (input.mode === "CREATE_AND_APPROVE") {
+        // Hydrate user + subscription relation cleanly and execute canonical approval inside same tx
+        const hydratedReq = {
+          ...created,
+          user,
+          subscription: authoritativeSub,
+        };
+        const approvedRes = await executeOutOfStationApprovalInTx(
+          tx,
+          hydratedReq,
+          {
+            approvedDepartureDate: parsedDates.departureKey,
+            approvedReturnDate: parsedDates.returnKey,
+            adminRemarks: input.adminRemarks || `Created and approved by ${adminName}`,
+          },
+          actor.userId
+        );
+
+        if (!approvedRes.success) {
+          throw new Error(approvedRes.error || "Failed to approve newly created Out of Station request.");
+        }
+
+        return {
+          success: true as const,
+          mode: "CREATE_AND_APPROVE" as const,
+          adminName,
+          request: approvedRes.request,
+          suspendedVisitsCount: approvedRes.suspendedVisitsCount,
+          originalExpiryDate: approvedRes.originalExpiryDate,
+          revisedExpiryDate: approvedRes.revisedExpiryDate,
+          memberName: approvedRes.memberName,
+          memberId: approvedRes.memberId,
+          memberEmail: approvedRes.memberEmail,
+          approvalVersionKey: approvedRes.approvalVersionKey,
+        };
+      }
+
+      return {
+        success: true as const,
+        mode: "PENDING" as const,
+        adminName,
+        request: created,
+        suspendedVisitsCount: 0,
+        originalExpiryDate: originalExpirySnapshot,
+        revisedExpiryDate: null,
+        memberName: getDisplayMemberName(user),
+        memberId: user.memberProfile.memberId || null,
+        memberEmail: getEffectiveMemberEmail(user),
+        approvalVersionKey: null,
+      };
+    });
+
+    if (!txRes.success) {
+      return { success: false, error: txRes.error };
+    }
+
+    if (!deps?.skipNotifications) {
+      if (txRes.mode === "CREATE_AND_APPROVE") {
+        await notifyOutOfStationApproved(
+          {
+            requestId: txRes.request.id,
+            requestNumber: txRes.request.requestNumber,
+            memberName: txRes.memberName,
+            memberId: txRes.memberId,
+            memberEmail: txRes.memberEmail,
+            approvedDepartureDate: txRes.request.approvedDepartureDate,
+            approvedReturnDate: txRes.request.approvedReturnDate,
+            approvedPauseDays: txRes.request.approvedPauseDays,
+            originalExpiryDate: txRes.originalExpiryDate,
+            revisedExpiryDate: txRes.revisedExpiryDate,
+            approvalVersionKey: txRes.approvalVersionKey!,
+          },
+          deps
+        ).catch(() => {});
+      } else {
+        await notifyOutOfStationSubmitted(
+          {
+            requestId: txRes.request.id,
+            requestNumber: txRes.request.requestNumber,
+            memberName: txRes.memberName,
+            memberId: txRes.memberId,
+            memberEmail: txRes.memberEmail,
+            departureDate: parsedDates.departureKey,
+            returnDate: parsedDates.returnKey,
+            pauseDays: parsedDates.days,
+            pickupOrDestination: txRes.request.pickupOrDestination,
+            source: "ADMIN_MANUAL",
+            createdByName: txRes.adminName,
+          },
+          deps
+        ).catch(() => {});
+      }
+    }
+
+    return {
+      success: true,
+      mode: txRes.mode,
+      request: txRes.request,
+      suspendedVisitsCount: txRes.suspendedVisitsCount,
+      originalExpiryDate: txRes.originalExpiryDate,
+      revisedExpiryDate: txRes.revisedExpiryDate,
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err?.message || "Failed to manually create Out of Station request.",
+    };
+  }
 }

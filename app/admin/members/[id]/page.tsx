@@ -622,11 +622,21 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
                 {oosHistory.map((oos: any) => (
                   <div key={oos.id} className="bg-slate-50 p-4 rounded-lg border border-slate-100 space-y-1.5">
                     <div className="flex flex-wrap justify-between items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-[#091329]">{oos.requestNumber}</span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-xs font-bold text-[#091329]">{oos.requestNumber}</span>
+                        {oos.source === "ADMIN_MANUAL" && (
+                          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-100 text-amber-900">
+                            Admin Manual{oos.createdByName ? ` (${oos.createdByName})` : ""}
+                          </span>
+                        )}
+                      </div>
                       <span className="px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-200 text-slate-800">
                         {oos.status}
                       </span>
                     </div>
+                    {oos.adminRemarks && (
+                      <p className="text-xs text-slate-600">Remarks: {oos.adminRemarks}</p>
+                    )}
                     <p className="text-xs text-slate-700">
                       Requested: {oos.requestedDepartureDate.toLocaleDateString('en-GB')} – {oos.requestedReturnDate.toLocaleDateString('en-GB')} ({oos.requestedPauseDays}d)
                       {oos.approvedDepartureDate && oos.approvedReturnDate && (

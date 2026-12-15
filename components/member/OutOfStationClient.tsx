@@ -635,6 +635,11 @@ export function OutOfStationClient({ initialData }: { initialData: SerializedMem
                           >
                             {badge.label}
                           </span>
+                          {req.source === "ADMIN_MANUAL" && (
+                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-900 border border-amber-200">
+                              Created by Care Team
+                            </span>
+                          )}
                         </div>
                         <span className="text-xs text-slate-500">
                           Submitted {fmtDate(req.createdAt)}
@@ -667,10 +672,12 @@ export function OutOfStationClient({ initialData }: { initialData: SerializedMem
                         )}
                       </div>
 
-                      <p className="text-xs text-slate-600 flex items-center gap-1.5">
-                        <MapPin className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-                        <span>{req.pickupOrDestination}</span>
-                      </p>
+                      {req.pickupOrDestination && (
+                        <p className="text-xs text-slate-600 flex items-center gap-1.5">
+                          <MapPin className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                          <span>{req.pickupOrDestination}</span>
+                        </p>
+                      )}
 
                       {(req.adminRemarks || req.rejectionReason) && (
                         <div className="text-xs bg-slate-50 border-l-2 border-[#B08A4A] pl-3 py-1 text-slate-700">

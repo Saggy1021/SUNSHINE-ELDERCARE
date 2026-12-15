@@ -147,18 +147,25 @@ export async function notifyOutOfStationSubmitted(
     returnDate: Date | string;
     pauseDays: number;
     pickupOrDestination?: string | null;
+    source?: string | null;
+    createdByName?: string | null;
   },
   deps?: OosNotificationDeps
 ) {
   const config = getEmailConfig();
   const depDisp = formatDisplayDate(data.departureDate);
   const retDisp = formatDisplayDate(data.returnDate);
+  const isAdminManual = data.source === "ADMIN_MANUAL";
 
   const memberHtml = baseLayout(`
-    <h2 style="margin:0 0 14px;color:#091329;font-size:20px;">Out of Station Request Received</h2>
+    <h2 style="margin:0 0 14px;color:#091329;font-size:20px;">Out of Station Request ${isAdminManual ? "Created" : "Received"}</h2>
     <p style="margin:0 0 12px;color:#334155;font-size:14px;line-height:1.6;">Dear ${data.memberName},</p>
     <p style="margin:0 0 12px;color:#334155;font-size:14px;line-height:1.6;">
-      We have received your temporary service suspension request (<strong>${data.requestNumber}</strong>). Our care coordination team will review your request shortly.
+      ${
+        isAdminManual
+          ? `An Out of Station temporary service suspension request (<strong>${data.requestNumber}</strong>) has been registered on your behalf by ${data.createdByName || "Sunshine Eldercare Care Desk"} and is currently awaiting approval.`
+          : `We have received your temporary service suspension request (<strong>${data.requestNumber}</strong>). Our care coordination team will review your request shortly.`
+      }
       Once approved, all approved pause days will be added to your membership validity automatically.
     </p>
     ${detailsTableHtml([
@@ -173,11 +180,11 @@ export async function notifyOutOfStationSubmitted(
     <p style="margin:12px 0 0;color:#64748b;font-size:13px;">For urgent assistance, call ${OFFICIAL_COMPANY_PHONE} or email ${OFFICIAL_COMPANY_CONTACT_EMAIL}.</p>
   `);
 
-  const memberText = `Dear ${data.memberName},\n\nYour Out of Station request ${data.requestNumber} (${depDisp} to ${retDisp}, ${data.pauseDays} days) has been received and is Pending Approval.\n\nSunshine Eldercare`;
+  const memberText = `Dear ${data.memberName},\n\nYour Out of Station request ${data.requestNumber} (${depDisp} to ${retDisp}, ${data.pauseDays} days) has been ${isAdminManual ? "registered by Sunshine Eldercare Care Desk" : "received"} and is Pending Approval.\n\nSunshine Eldercare`;
 
   const adminHtml = baseLayout(`
     <h2 style="margin:0 0 14px;color:#091329;font-size:20px;">New Out of Station Request: ${data.requestNumber}</h2>
-    <p style="margin:0 0 12px;color:#334155;font-size:14px;">A member has submitted a temporary Out of Station suspension request requiring review in the Admin Portal.</p>
+    <p style="margin:0 0 12px;color:#334155;font-size:14px;">${isAdminManual ? `Created manually by ${data.createdByName || "Administrator"} on behalf of a member.` : "A member has submitted a temporary Out of Station suspension request requiring review in the Admin Portal."}</p>
     ${detailsTableHtml([
       ["Request ID", data.requestNumber],
       ["Member", `${data.memberName} (${data.memberId || "—"})`],
@@ -185,6 +192,7 @@ export async function notifyOutOfStationSubmitted(
       ["Expected Return", retDisp],
       ["Requested Pause Days", `${data.pauseDays} day(s)`],
       ["Destination / Pickup Info", data.pickupOrDestination || "—"],
+      ...(isAdminManual ? [["Source", "Admin Manual Entry"] as [string, string]] : []),
     ])}
   `);
 

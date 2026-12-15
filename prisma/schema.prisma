@@ -1974,6 +1974,12 @@ model OutOfStationRequest {
   // Lifecycle Status: PENDING_APPROVAL | APPROVED_OUT_OF_STATION | RETURN_NOTIFIED | SERVICES_RESUMED | REJECTED | CANCELLED
   status String @default("PENDING_APPROVAL")
 
+  // Origin & Creation Tracking (MEMBER_APP | ADMIN_MANUAL)
+  source        String  @default("MEMBER_APP") // MEMBER_APP | ADMIN_MANUAL
+  creationMode  String? // MEMBER_SELF | PENDING_APPROVAL | CREATE_AND_APPROVE
+  createdById   String?
+  createdByName String?
+
   // Return Confirmation Details
   returnNotifiedAt        DateTime?
   returnInstructions      String?   @db.Text
@@ -2002,6 +2008,7 @@ model OutOfStationRequest {
   @@index([subscriptionId, status])
   @@index([status, approvedReturnDate])
   @@index([requestedDepartureDate, requestedReturnDate])
+  @@index([source])
 }
 
 model OutOfStationHistory {

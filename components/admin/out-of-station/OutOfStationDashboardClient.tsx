@@ -19,12 +19,18 @@ import {
   History,
   Ban,
   X,
+  Plus,
+  ShieldCheck,
+  Phone,
+  Loader2,
 } from "lucide-react";
 import {
   adminApproveOutOfStationAction,
   adminModifyOutOfStationDatesAction,
   adminRejectOutOfStationAction,
   adminCancelOutOfStationAction,
+  adminCreateOutOfStationAction,
+  searchMembersForOutOfStationAction,
   adminApproveServiceResumptionAction,
   adminReviewEscortAction,
   adminAssignEscortEmployeeAction,
@@ -164,6 +170,127 @@ export function OutOfStationDashboardClient({
   const [escortNextStatus, setEscortNextStatus] = useState("COMPLETED");
   const [escortCompletionNotes, setEscortCompletionNotes] = useState("");
 
+  // Admin Manual Creation Modal State
+  const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [memberSearchTerm, setMemberSearchTerm] = useState("");
+  const [memberResults, setMemberResults] = useState<any[]>([]);
+  const [searchingMembers, setSearchingMembers] = useState(false);
+  const [selectedMember, setSelectedMember] = useState<any | null>(null);
+  const [createDepDate, setCreateDepDate] = useState("");
+  const [createRetDate, setCreateRetDate] = useState("");
+  const [createDestination, setCreateDestination] = useState("");
+  const [createTravelReason, setCreateTravelReason] = useState("");
+  const [createEmergencyPhone, setCreateEmergencyPhone] = useState("");
+  const [createRemarks, setCreateRemarks] = useState("");
+  const [createMode, setCreateMode] = useState<"PENDING" | "CREATE_AND_APPROVE">("PENDING");
+  const [confirmDirectApproval, setConfirmDirectApproval] = useState(false);
+  const [createModalError, setCreateModalError] = useState<string | null>(null);
+
+  const runMemberSearch = async (query: string) => {
+    setSearchingMembers(true);
+    try {
+      const list = await searchMembersForOutOfStationAction(query);
+      setMemberResults(Array.isArray(list) ? list : []);
+    } catch {
+      setMemberResults([]);
+    } finally {
+      setSearchingMembers(false);
+    }
+  };
+
+  const openCreateModal = () => {
+    setMemberSearchTerm("");
+    setSelectedMember(null);
+    setCreateDepDate("");
+    setCreateRetDate("");
+    setCreateDestination("");
+    setCreateTravelReason("");
+    setCreateEmergencyPhone("");
+    setCreateRemarks("");
+    setCreateMode("PENDING");
+    setConfirmDirectApproval(false);
+    setCreateModalError(null);
+    setCreateModalOpen(true);
+    runMemberSearch("");
+  };
+
+  React.useEffect(() => {
+    if (!createModalOpen) return;
+    const timer = setTimeout(() => {
+      runMemberSearch(memberSearchTerm);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [memberSearchTerm, createModalOpen]);
+
+  const createPreviewDays = useMemo(
+    () => calcDaysPreview(createDepDate, createRetDate),
+    [createDepDate, createRetDate]
+  );
+
+  const projectedNewExpiry = useMemo(() => {
+    if (!selectedMember?.subscription?.endDate || !createPreviewDays) return null;
+    const base = new Date(selectedMember.subscription.endDate);
+    if (Number.isNaN(base.getTime())) return null;
+    const next = new Date(
+      Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate() + createPreviewDays)
+    );
+    return next.toISOString();
+  }, [selectedMember, createPreviewDays]);
+
+  const handleAdminManualCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCreateModalError(null);
+    if (!selectedMember) {
+      setCreateModalError("Please search and select an eligible active member.");
+      return;
+    }
+    if (!createDepDate || !createRetDate) {
+      setCreateModalError("Departure date and expected return date are required.");
+      return;
+    }
+    if (!createPreviewDays) {
+      setCreateModalError("Expected return date cannot precede departure date.");
+      return;
+    }
+    if (createMode === "CREATE_AND_APPROVE" && !confirmDirectApproval) {
+      setCreateModalError("Please check the explicit confirmation box before creating and approving immediately.");
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const res = await adminCreateOutOfStationAction({
+        memberUserId: selectedMember.id,
+        departureDate: createDepDate,
+        returnDate: createRetDate,
+        mode: createMode,
+        confirmDirectApproval: createMode === "CREATE_AND_APPROVE" ? confirmDirectApproval : false,
+        pickupOrDestination: createDestination || undefined,
+        travelReason: createTravelReason || undefined,
+        emergencyContactWhileAway: createEmergencyPhone || undefined,
+        adminRemarks: createRemarks || undefined,
+      });
+
+      if (!res?.success) {
+        setCreateModalError(res?.error || "Failed to create Out of Station request.");
+      } else {
+        setCreateModalOpen(false);
+        setFeedback({
+          type: "success",
+          text:
+            res.mode === "CREATE_AND_APPROVE"
+              ? `Created and approved ${res.request?.requestNumber} for ${selectedMember.displayName}. Services suspended (${res.suspendedVisitsCount ?? 0} conflicting visit(s) paused) and membership validity updated.`
+              : `Created pending Out of Station request ${res.request?.requestNumber} for ${selectedMember.displayName}.`,
+        });
+        router.refresh();
+      }
+    } catch (err: any) {
+      setCreateModalError(err?.message || "Unexpected error while creating request.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const filteredRequests = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return requests.filter((r) => {
@@ -279,13 +406,24 @@ export function OutOfStationDashboardClient({
             Review service pause requests, manage validity extensions, verify returns, and dispatch Home Escort staff.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => router.refresh()}
-          className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 self-start sm:self-auto"
-        >
-          <RefreshCw className="h-3.5 w-3.5" /> Refresh Data
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+          {canManage && (
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#091329] hover:bg-[#162850] rounded-lg shadow-xs transition-colors"
+            >
+              <Plus className="h-3.5 w-3.5 text-[#B08A4A]" /> Create Out of Station Request
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => router.refresh()}
+            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
+          >
+            <RefreshCw className="h-3.5 w-3.5" /> Refresh Data
+          </button>
+        </div>
       </div>
 
       {/* Feedback Banner */}
@@ -453,6 +591,11 @@ export function OutOfStationDashboardClient({
                       <tr key={r.id} className="hover:bg-slate-50/70">
                         <td className="py-3 px-4 font-mono font-semibold text-[#091329]">
                           {r.requestNumber}
+                          {r.source === "ADMIN_MANUAL" && (
+                            <span className="block text-[10px] font-sans font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 mt-0.5 w-fit">
+                              Admin Manual
+                            </span>
+                          )}
                         </td>
                         <td className="py-3 px-4 font-mono text-slate-600">{memberId}</td>
                         <td className="py-3 px-4 font-medium text-slate-900">
@@ -761,7 +904,16 @@ export function OutOfStationDashboardClient({
                 </div>
                 <div>
                   <span className="text-slate-500 block">Destination / Pickup</span>
-                  <strong>{detailReq.pickupOrDestination}</strong>
+                  <strong>{detailReq.pickupOrDestination || "—"}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">Source / Created By</span>
+                  <strong>
+                    {detailReq.source === "ADMIN_MANUAL"
+                      ? `Admin Manual (${detailReq.createdByName || "Admin Desk"})`
+                      : "Member App"}
+                    {detailReq.creationMode ? ` • ${detailReq.creationMode.replace(/_/g, " ")}` : ""}
+                  </strong>
                 </div>
                 <div>
                   <span className="text-slate-500 block">Travel Reason / Away Phone</span>
@@ -1461,6 +1613,399 @@ export function OutOfStationDashboardClient({
                 </button>
                 <button type="submit" disabled={busy} className="px-4 py-2 rounded-lg bg-emerald-600 text-white font-semibold disabled:opacity-50">
                   {busy ? "Updating..." : "Update Status"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ADMIN MANUAL OUT OF STATION REQUEST CREATION MODAL */}
+      {createModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-2xl w-full shadow-xl overflow-hidden my-8">
+            <div className="bg-[#091329] px-5 py-4 text-white flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold flex items-center gap-2">
+                  <Plane className="h-4 w-4 text-[#B08A4A]" />
+                  Create Out of Station Request (Admin Manual)
+                </h3>
+                <p className="text-xs text-slate-300 mt-0.5">
+                  Create a temporary suspension request on behalf of an eligible active member.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCreateModalOpen(false)}
+                className="p-1 hover:bg-white/10 rounded"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleAdminManualCreate}
+              className="p-5 space-y-5 max-h-[82vh] overflow-y-auto text-xs"
+            >
+              {createModalError && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-rose-900 flex items-start gap-2">
+                  <AlertCircle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
+                  <span>{createModalError}</span>
+                </div>
+              )}
+
+              {/* STEP 1: MEMBER SEARCH & SELECTION */}
+              <div className="space-y-3">
+                <label className="block font-bold text-[#091329] text-sm">
+                  1. Select Eligible Member <span className="text-rose-600">*</span>
+                </label>
+
+                {selectedMember ? (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 space-y-2">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-bold text-[#091329] bg-white px-2 py-0.5 rounded border border-emerald-200">
+                            {selectedMember.memberId || "NO-MID"}
+                          </span>
+                          <span className="text-sm font-bold text-slate-900">
+                            {selectedMember.displayName}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                            {selectedMember.subscription?.status}
+                          </span>
+                        </div>
+                        <p className="text-slate-600 mt-1 flex flex-wrap items-center gap-3">
+                          {selectedMember.mobileNumber && (
+                            <span className="inline-flex items-center gap-1">
+                              <Phone className="h-3 w-3" /> {selectedMember.mobileNumber}
+                            </span>
+                          )}
+                          <span>
+                            Plan:{" "}
+                            <strong>
+                              {selectedMember.subscription?.planName}{" "}
+                              {selectedMember.subscription?.variantType
+                                ? `(${selectedMember.subscription.variantType})`
+                                : ""}
+                            </strong>
+                          </span>
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedMember(null);
+                          setCreateModalError(null);
+                        }}
+                        className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold hover:bg-slate-50"
+                      >
+                        Change Member
+                      </button>
+                    </div>
+
+                    <div className="grid sm:grid-cols-2 gap-2 pt-2 border-t border-emerald-200/70">
+                      <div>
+                        <span className="text-slate-500 block">Current Effective Expiry Date</span>
+                        <strong className="text-[#091329] text-sm">
+                          {fmtDate(selectedMember.subscription?.endDate)}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">Original Baseline Expiry</span>
+                        <strong className="text-slate-700">
+                          {fmtDate(selectedMember.subscription?.originalEndDate)}
+                        </strong>
+                      </div>
+                    </div>
+
+                    {selectedMember.activeOrPendingOosCount > 0 && (
+                      <p className="text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5 font-medium">
+                        Note: This member currently has {selectedMember.activeOrPendingOosCount} pending/active Out of Station request(s). Overlapping dates will be blocked automatically.
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    <div className="relative">
+                      <Search className="h-4 w-4 text-slate-400 absolute left-3 top-2.5" />
+                      <input
+                        type="text"
+                        value={memberSearchTerm}
+                        onChange={(e) => setMemberSearchTerm(e.target.value)}
+                        placeholder="Search by Member ID (e.g., SECD1017SOYA), Name, or Mobile Number..."
+                        className="w-full pl-9 pr-9 py-2 rounded-lg border border-slate-300 text-xs focus:border-[#091329] focus:outline-none"
+                      />
+                      {searchingMembers && (
+                        <Loader2 className="h-4 w-4 text-slate-400 animate-spin absolute right-3 top-2.5" />
+                      )}
+                    </div>
+
+                    <div className="max-h-52 overflow-y-auto rounded-xl border border-slate-200 divide-y divide-slate-100 bg-slate-50/40">
+                      {memberResults.length === 0 ? (
+                        <div className="p-4 text-center text-slate-500">
+                          {searchingMembers
+                            ? "Searching active members..."
+                            : "No matching active members found."}
+                        </div>
+                      ) : (
+                        memberResults.map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            disabled={!m.isEligible}
+                            onClick={() => {
+                              setSelectedMember(m);
+                              setCreateEmergencyPhone(m.mobileNumber || "");
+                              setCreateModalError(null);
+                            }}
+                            className={`w-full text-left p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 transition-colors ${
+                              m.isEligible
+                                ? "hover:bg-sky-50/80 cursor-pointer bg-white"
+                                : "bg-slate-100/80 opacity-60 cursor-not-allowed"
+                            }`}
+                          >
+                            <div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-mono font-bold text-[#091329]">
+                                  {m.memberId || "—"}
+                                </span>
+                                <span className="font-semibold text-slate-900">
+                                  {m.displayName}
+                                </span>
+                                {m.mobileNumber && (
+                                  <span className="text-slate-500">• {m.mobileNumber}</span>
+                                )}
+                              </div>
+                              <p className="text-[11px] text-slate-500 mt-0.5">
+                                {m.isEligible
+                                  ? `${m.subscription?.planName} (${m.subscription?.variantType || "—"}) • Effective Expiry: ${fmtDate(m.subscription?.endDate)}`
+                                  : m.ineligibleReason}
+                              </p>
+                            </div>
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border shrink-0 self-start sm:self-center ${
+                                m.isEligible
+                                  ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                                  : "bg-slate-200 text-slate-600 border-slate-300"
+                              }`}
+                            >
+                              {m.isEligible ? "Select" : "Ineligible"}
+                            </span>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* STEP 2: REQUEST DETAILS */}
+              <div className="space-y-3 pt-2 border-t border-slate-200">
+                <label className="block font-bold text-[#091329] text-sm">
+                  2. Suspension Dates &amp; Details
+                </label>
+
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Departure Date <span className="text-rose-600">*</span>
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={createDepDate}
+                      onChange={(e) => setCreateDepDate(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Expected Return Date <span className="text-rose-600">*</span>
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      min={createDepDate || undefined}
+                      value={createRetDate}
+                      onChange={(e) => setCreateRetDate(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                    />
+                  </div>
+                </div>
+
+                {createPreviewDays !== null && (
+                  <div className="rounded-lg bg-sky-50 border border-sky-200 p-3 text-sky-950 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <span>
+                      Inclusive pause duration: <strong>{createPreviewDays} calendar day(s)</strong>
+                    </span>
+                    {selectedMember?.subscription?.endDate && createMode === "CREATE_AND_APPROVE" && projectedNewExpiry && (
+                      <span className="text-emerald-800 font-semibold">
+                        Projected Revised Expiry: {fmtDate(selectedMember.subscription.endDate)} &rarr;{" "}
+                        {fmtDate(projectedNewExpiry)}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Reason for Travel (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={createTravelReason}
+                      onChange={(e) => setCreateTravelReason(e.target.value)}
+                      placeholder="Family visit, medical travel, etc."
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Emergency Contact While Away (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={createEmergencyPhone}
+                      onChange={(e) => setCreateEmergencyPhone(e.target.value)}
+                      placeholder="+91..."
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Destination / Location Notes (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={createDestination}
+                    onChange={(e) => setCreateDestination(e.target.value)}
+                    placeholder="Optional destination or coordinator note"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Additional Administrative Remarks (Optional)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={createRemarks}
+                    onChange={(e) => setCreateRemarks(e.target.value)}
+                    placeholder="Phone call confirmation details, sponsor instructions, or operational notes..."
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                  />
+                </div>
+              </div>
+
+              {/* STEP 3: CREATION MODE */}
+              <div className="space-y-3 pt-2 border-t border-slate-200">
+                <label className="block font-bold text-[#091329] text-sm">
+                  3. Creation Mode <span className="text-rose-600">*</span>
+                </label>
+
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <label
+                    className={`rounded-xl border p-3.5 cursor-pointer transition-colors ${
+                      createMode === "PENDING"
+                        ? "border-[#091329] bg-slate-50 ring-1 ring-[#091329]"
+                        : "border-slate-200 hover:bg-slate-50"
+                    }`}
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <input
+                        type="radio"
+                        name="oosCreateMode"
+                        checked={createMode === "PENDING"}
+                        onChange={() => {
+                          setCreateMode("PENDING");
+                          setConfirmDirectApproval(false);
+                        }}
+                        className="mt-0.5"
+                      />
+                      <div>
+                        <span className="font-bold text-slate-900 block">
+                          Option A: Create as Pending Approval
+                        </span>
+                        <span className="text-[11px] text-slate-600 block mt-1">
+                          Creates the request without suspending services or extending validity yet. Can be reviewed later.
+                        </span>
+                      </div>
+                    </div>
+                  </label>
+
+                  <label
+                    className={`rounded-xl border p-3.5 cursor-pointer transition-colors ${
+                      createMode === "CREATE_AND_APPROVE"
+                        ? "border-emerald-700 bg-emerald-50/50 ring-1 ring-emerald-700"
+                        : "border-slate-200 hover:bg-slate-50"
+                    }`}
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <input
+                        type="radio"
+                        name="oosCreateMode"
+                        checked={createMode === "CREATE_AND_APPROVE"}
+                        onChange={() => setCreateMode("CREATE_AND_APPROVE")}
+                        className="mt-0.5"
+                      />
+                      <div>
+                        <span className="font-bold text-slate-900 block">
+                          Option B: Create and Approve
+                        </span>
+                        <span className="text-[11px] text-slate-600 block mt-1">
+                          Atomically creates, approves, pauses scheduled visits, extends membership validity, and notifies member.
+                        </span>
+                      </div>
+                    </div>
+                  </label>
+                </div>
+
+                {createMode === "CREATE_AND_APPROVE" && (
+                  <label className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 p-3.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={confirmDirectApproval}
+                      onChange={(e) => setConfirmDirectApproval(e.target.checked)}
+                      className="mt-0.5"
+                    />
+                    <span className="text-amber-950">
+                      <strong className="block">Explicit Confirmation Required</strong>
+                      I confirm creating and immediately approving this Out of Station request
+                      {createPreviewDays ? ` (${createPreviewDays} calendar day(s))` : ""}, suspending routine scheduled visits during the approved period, and extending the member&apos;s effective expiry date accordingly.
+                    </span>
+                  </label>
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setCreateModalOpen(false)}
+                  className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 font-semibold hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    busy ||
+                    !selectedMember ||
+                    !createPreviewDays ||
+                    (createMode === "CREATE_AND_APPROVE" && !confirmDirectApproval)
+                  }
+                  className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-[#091329] hover:bg-[#162850] text-white font-semibold disabled:opacity-50"
+                >
+                  <ShieldCheck className="h-4 w-4 text-[#B08A4A]" />
+                  {busy
+                    ? "Processing..."
+                    : createMode === "CREATE_AND_APPROVE"
+                    ? "Confirm, Create & Approve"
+                    : "Create Pending Request"}
                 </button>
               </div>
             </form>
