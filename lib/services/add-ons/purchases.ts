@@ -214,7 +214,9 @@ export async function createAddOnPurchaseOrderCore(
         },
       });
 
-      if (!user || user.status !== "ACTIVE") {
+      const allowedStatuses =
+        source === "SIGNUP" ? ["ACTIVE", "PENDING_VERIFICATION"] : ["ACTIVE"];
+      if (!user || !allowedStatuses.includes(user.status)) {
         return { success: false as const, error: "Active member account not found." };
       }
 
@@ -405,6 +407,229 @@ export async function createAddOnPurchaseOrderCore(
       error: err?.message || "Failed to initiate add-on purchase.",
     };
   }
+}
+
+/**
+ * Attaches Add-On line items & PENDING_PAYMENT AddOnPurchase records onto an
+ * existing membership/renewal checkout invoice idempotently without modifying the
+ * underlying CarePlan pricing or line items.
+ */
+export async function attachRenewalAddOnsToInvoiceCore(
+  params: {
+    invoiceId: string;
+    userId: string;
+    renewalRequestId: string;
+    subscriptionId?: string | null;
+    actorUserId?: string | null;
+    items: Array<{
+      addOnIdOrSlug: string;
+      durationMonths?: number | null;
+      quantity?: number | null;
+    }>;
+  },
+  database: any = defaultDb
+): Promise<{
+  success: boolean;
+  attachedCount: number;
+  addOnsSubtotal: number;
+  addOnsTax: number;
+  addOnsTotal: number;
+}> {
+  const cleanItems = (params.items || []).filter((i) => i && i.addOnIdOrSlug);
+  if (cleanItems.length === 0) {
+    return { success: true, attachedCount: 0, addOnsSubtotal: 0, addOnsTax: 0, addOnsTotal: 0 };
+  }
+
+  await ensureAddOnCatalogSeeded(database);
+
+  const quotedItems: Array<{
+    addOn: any;
+    option: any;
+    quantity: number;
+    quote: AddOnPriceCalculation;
+    idempotencyKey: string;
+  }> = [];
+
+  for (const item of cleanItems) {
+    const qRes = await previewAddOnQuoteCore(
+      {
+        addOnIdOrSlug: item.addOnIdOrSlug,
+        durationMonths: item.durationMonths ?? undefined,
+        quantity: item.quantity ?? 1,
+      },
+      database
+    );
+    if (!qRes.success) {
+      throw new Error(qRes.error);
+    }
+    quotedItems.push({
+      addOn: qRes.addOn,
+      option: qRes.option,
+      quantity: qRes.quantity,
+      quote: qRes.quote,
+      idempotencyKey: `renewal-addon-${params.renewalRequestId}-${qRes.addOn.id}`,
+    });
+  }
+
+  return database.$transaction(async (tx: any) => {
+    const invoice = await tx.invoice.findUnique({
+      where: { id: params.invoiceId },
+      include: { lineItems: true, addOnPurchases: true },
+    });
+    if (!invoice) {
+      throw new Error("Invoice not found while attaching renewal add-ons.");
+    }
+
+    const user = await tx.user.findUnique({
+      where: { id: params.userId },
+      include: { memberProfile: true },
+    });
+
+    const existingKeys = new Set(
+      (invoice.addOnPurchases || [])
+        .map((p: any) => p.idempotencyKey)
+        .filter(Boolean)
+    );
+
+    let attachedCount = 0;
+    let addOnsSubtotal = 0;
+    let addOnsTax = 0;
+    let addOnsTotal = 0;
+    let anyGstInvoice = Boolean(invoice.isGstTaxInvoice);
+    let gstinSnapshot: string | null = invoice.gstinSnapshot || null;
+
+    for (const qItem of quotedItems) {
+      if (existingKeys.has(qItem.idempotencyKey)) {
+        continue;
+      }
+
+      const alreadyCreatedElsewhere = await tx.addOnPurchase.findUnique({
+        where: { idempotencyKey: qItem.idempotencyKey },
+      });
+      if (alreadyCreatedElsewhere) {
+        continue;
+      }
+
+      const { addOn, option, quantity, quote, idempotencyKey } = qItem;
+      const purchaseNumber = await allocateAddOnPurchaseNumber(tx);
+      const unitHours = option.hoursIncluded ?? addOn.defaultHours ?? null;
+      const totalHoursPurchased =
+        unitHours !== null ? roundCurrency(Number(unitHours) * quantity) : null;
+
+      const labelSuffix =
+        addOn.billingModel === "RECURRING_DURATION"
+          ? `${option.durationMonths} Month${option.durationMonths > 1 ? "s" : ""}`
+          : addOn.billingModel === "ADHOC_HOURLY"
+          ? `${quantity} Hour${quantity > 1 ? "s" : ""}`
+          : `${totalHoursPurchased || 10} Hours Package`;
+
+      await tx.invoiceLineItem.create({
+        data: {
+          invoiceId: invoice.id,
+          description: `Add-on Service: ${addOn.name} (${labelSuffix})`,
+          planName: addOn.name,
+          variantType: addOn.billingModel,
+          durationMonths:
+            addOn.billingModel === "RECURRING_DURATION" ? option.durationMonths : null,
+          discountNote:
+            totalHoursPurchased !== null
+              ? `Service Hours Included: ${totalHoursPurchased} hrs`
+              : null,
+          quantity,
+          unitPrice: new Prisma.Decimal(roundCurrency(quote.baseAmount / quantity)),
+          discount: new Prisma.Decimal(0),
+          taxClassification: quote.taxTreatment,
+          taxRateApplied: new Prisma.Decimal(quote.taxRate),
+          taxAmount: new Prisma.Decimal(quote.taxAmount),
+          lineTotal: new Prisma.Decimal(quote.totalAmount),
+        },
+      });
+
+      const createdPurchase = await tx.addOnPurchase.create({
+        data: {
+          purchaseNumber,
+          userId: params.userId,
+          memberProfileId: user?.memberProfile?.id || null,
+          subscriptionId: params.subscriptionId || null,
+          renewalRequestId: params.renewalRequestId,
+          addOnId: addOn.id,
+          durationOptionId: option.id,
+          addOnNameSnapshot: addOn.name,
+          billingModel: addOn.billingModel,
+          durationMonths:
+            addOn.billingModel === "RECURRING_DURATION" ? option.durationMonths : null,
+          quantity,
+          unitHours,
+          totalHoursPurchased,
+          hoursUsed: 0,
+          hoursRemaining: totalHoursPurchased,
+          baseAmount: new Prisma.Decimal(quote.baseAmount),
+          taxRate: new Prisma.Decimal(quote.taxRate),
+          taxAmount: new Prisma.Decimal(quote.taxAmount),
+          totalAmount: new Prisma.Decimal(quote.totalAmount),
+          gstRegisteredAtPurchase: quote.gstRegistered,
+          gstinSnapshot: quote.gstinSnapshot,
+          taxTreatmentSnapshot: quote.taxTreatment,
+          status: "PENDING_PAYMENT",
+          paymentStatus: "UNPAID",
+          source: "RENEWAL",
+          invoiceId: invoice.id,
+          idempotencyKey,
+          createdById: params.actorUserId || params.userId,
+        },
+      });
+
+      if (typeof tx.renewalRequestAddOn?.updateMany === "function") {
+        await tx.renewalRequestAddOn.updateMany({
+          where: { renewalRequestId: params.renewalRequestId, addOnId: addOn.id },
+          data: { purchaseId: createdPurchase.id },
+        });
+      }
+
+      if (quote.isGstTaxInvoice && quote.gstinSnapshot) {
+        anyGstInvoice = true;
+        gstinSnapshot = quote.gstinSnapshot;
+      }
+
+      attachedCount += 1;
+      addOnsSubtotal = roundCurrency(addOnsSubtotal + quote.baseAmount);
+      addOnsTax = roundCurrency(addOnsTax + quote.taxAmount);
+      addOnsTotal = roundCurrency(addOnsTotal + quote.totalAmount);
+    }
+
+    if (attachedCount > 0) {
+      const nextSubtotal =
+        invoice.subtotal !== null && invoice.subtotal !== undefined
+          ? roundCurrency(Number(invoice.subtotal) + addOnsSubtotal)
+          : null;
+      const nextTax =
+        invoice.taxAmount !== null && invoice.taxAmount !== undefined
+          ? roundCurrency(Number(invoice.taxAmount) + addOnsTax)
+          : addOnsTax > 0
+          ? addOnsTax
+          : null;
+      const nextTotal = roundCurrency(Number(invoice.total) + addOnsTotal);
+
+      await tx.invoice.update({
+        where: { id: invoice.id },
+        data: {
+          subtotal: nextSubtotal !== null ? new Prisma.Decimal(nextSubtotal) : undefined,
+          taxAmount: nextTax !== null ? new Prisma.Decimal(nextTax) : undefined,
+          total: new Prisma.Decimal(nextTotal),
+          isGstTaxInvoice: anyGstInvoice,
+          gstinSnapshot,
+        },
+      });
+    }
+
+    return {
+      success: true,
+      attachedCount,
+      addOnsSubtotal,
+      addOnsTax,
+      addOnsTotal,
+    };
+  });
 }
 
 /**

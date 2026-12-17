@@ -18,6 +18,12 @@ interface ExistingRenewalSummary {
   calculatedEndDate: string
 }
 
+interface RenewalAddOnSelectionInit {
+  addOnId: string
+  durationMonths?: number | null
+  quantity?: number
+}
+
 interface RenewalWorkflowProps {
   plans: any[]
   addOns: any[]
@@ -25,6 +31,7 @@ interface RenewalWorkflowProps {
   initialVariantType?: string
   initialDurationMonths?: number
   initialAddOnIds?: string[]
+  initialAddOnSelections?: RenewalAddOnSelectionInit[]
   currentSubscriptionId?: string | null
   existingRenewal?: ExistingRenewalSummary | null
 }
@@ -57,6 +64,7 @@ export default function RenewalWorkflow({
   initialVariantType = "SINGLE",
   initialDurationMonths = 1,
   initialAddOnIds = [],
+  initialAddOnSelections = [],
   currentSubscriptionId = null,
   existingRenewal = null,
 }: RenewalWorkflowProps) {
@@ -75,7 +83,30 @@ export default function RenewalWorkflow({
   const [durationMonths, setDurationMonths] = useState<number>(
     [1, 3, 6, 12].includes(initialDurationMonths) ? initialDurationMonths : 1
   )
-  const [selectedAddOnIds, setSelectedAddOnIds] = useState<string[]>(initialAddOnIds)
+  const [selectedAddOnIds, setSelectedAddOnIds] = useState<string[]>(() =>
+    initialAddOnSelections.length > 0
+      ? initialAddOnSelections.map((s) => s.addOnId)
+      : initialAddOnIds
+  )
+  const [addOnDurations, setAddOnDurations] = useState<Record<string, number>>(() => {
+    const map: Record<string, number> = {}
+    for (const a of addOns) {
+      if (a.billingModel === "RECURRING_DURATION" && a.durationOptions?.length > 0) {
+        map[a.id] = a.durationOptions[0].durationMonths || 1
+      }
+    }
+    for (const s of initialAddOnSelections) {
+      if (s.durationMonths) map[s.addOnId] = s.durationMonths
+    }
+    return map
+  })
+  const [addOnQuantities, setAddOnQuantities] = useState<Record<string, number>>(() => {
+    const map: Record<string, number> = {}
+    for (const s of initialAddOnSelections) {
+      if (s.quantity && s.quantity > 1) map[s.addOnId] = s.quantity
+    }
+    return map
+  })
   const [startDateStr, setStartDateStr] = useState<string>(() => getISTTomorrowDateKey())
 
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -104,9 +135,26 @@ export default function RenewalWorkflow({
     : new Date(`${getISTTomorrowDateKey()}T00:00:00.000Z`)
   const endDate = calculateEndDate(startDate, durationMonths)
 
+  const getSelectedAddOnPrice = (addon: any) => {
+    if (!addon) return 0
+    if (addon.billingModel === "RECURRING_DURATION" && addon.durationOptions?.length > 0) {
+      const targetDur = addOnDurations[addon.id] || addon.durationOptions[0]?.durationMonths || 1
+      const opt =
+        addon.durationOptions.find((o: any) => o.durationMonths === targetDur) ||
+        addon.durationOptions[0]
+      return Number(opt?.totalPrice ?? addon.price ?? 0)
+    }
+    if (addon.billingModel === "ADHOC_HOURLY") {
+      const qty = Math.max(1, addOnQuantities[addon.id] || 1)
+      const opt = addon.durationOptions?.[0]
+      return Number(opt?.totalPrice ?? addon.price ?? 0) * qty
+    }
+    return Number(addon.durationOptions?.[0]?.totalPrice ?? addon.price ?? 0)
+  }
+
   const selectedAddOnTotal = selectedAddOnIds.reduce((sum, id) => {
     const a = addOns.find((x) => x.id === id)
-    return sum + Number(a?.price || 0)
+    return sum + getSelectedAddOnPrice(a)
   }, 0)
 
   const handleNext = () => {
@@ -144,6 +192,16 @@ export default function RenewalWorkflow({
         formData.append("subscriptionId", currentSubscriptionId)
       }
       selectedAddOnIds.forEach((id) => formData.append("addOns", id))
+      formData.append(
+        "addOnSelections",
+        JSON.stringify(
+          selectedAddOnIds.map((id) => ({
+            addOnId: id,
+            durationMonths: addOnDurations[id] || null,
+            quantity: addOnQuantities[id] || 1,
+          }))
+        )
+      )
 
       const res = await submitRenewalRequest(formData)
 
@@ -410,20 +468,68 @@ export default function RenewalWorkflow({
           </Link>
         </div>
         <div className="grid gap-4">
-          {addOns.map((a) => (
-            <label key={a.id} className={`p-4 border rounded-lg cursor-pointer transition-colors ${selectedAddOnIds.includes(a.id) ? "border-amber-500 bg-amber-50/50" : "border-slate-200 hover:border-amber-300"}`}>
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-start gap-3">
-                  <input type="checkbox" checked={selectedAddOnIds.includes(a.id)} onChange={() => toggleAddOn(a.id)} className="mt-1 h-4 w-4 text-amber-600 focus:ring-amber-600 rounded" />
-                  <div>
-                    <span className="font-semibold text-slate-900 block">{a.name}</span>
-                    {a.description && <span className="text-xs text-slate-500 block mt-0.5">{a.description}</span>}
+          {addOns.map((a) => {
+            const isChecked = selectedAddOnIds.includes(a.id)
+            const currentDur = addOnDurations[a.id] || a.durationOptions?.[0]?.durationMonths || 1
+            const currentQty = Math.max(1, addOnQuantities[a.id] || 1)
+            return (
+              <div
+                key={a.id}
+                className={`p-4 border rounded-lg transition-colors ${isChecked ? "border-amber-500 bg-amber-50/50" : "border-slate-200 hover:border-amber-300"}`}
+              >
+                <label className="flex items-center justify-between gap-3 cursor-pointer">
+                  <div className="flex items-start gap-3">
+                    <input type="checkbox" checked={isChecked} onChange={() => toggleAddOn(a.id)} className="mt-1 h-4 w-4 text-amber-600 focus:ring-amber-600 rounded" />
+                    <div>
+                      <span className="font-semibold text-slate-900 block">{a.name}</span>
+                      {a.description && <span className="text-xs text-slate-500 block mt-0.5">{a.description}</span>}
+                    </div>
                   </div>
-                </div>
-                <span className="text-sm font-medium text-emerald-700 shrink-0">From ₹{Number(a.price).toLocaleString("en-IN")}</span>
+                  <span className="text-sm font-medium text-emerald-700 shrink-0">
+                    ₹{getSelectedAddOnPrice(a).toLocaleString("en-IN")}
+                  </span>
+                </label>
+
+                {isChecked && a.billingModel === "RECURRING_DURATION" && a.durationOptions?.length > 0 && (
+                  <div className="mt-3 pl-7 flex flex-wrap gap-2">
+                    {a.durationOptions.map((o: any) => (
+                      <button
+                        key={o.id}
+                        type="button"
+                        onClick={() => setAddOnDurations((prev) => ({ ...prev, [a.id]: o.durationMonths }))}
+                        className={`px-2.5 py-1 rounded text-xs font-medium border ${
+                          currentDur === o.durationMonths
+                            ? "bg-amber-600 text-white border-amber-600"
+                            : "bg-white text-slate-700 border-slate-300"
+                        }`}
+                      >
+                        {o.label} — ₹{Number(o.totalPrice).toLocaleString("en-IN")}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {isChecked && a.billingModel === "ADHOC_HOURLY" && (
+                  <div className="mt-3 pl-7 flex items-center gap-2 text-xs">
+                    <span className="text-slate-600 font-medium">Hours:</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={50}
+                      value={currentQty}
+                      onChange={(e) =>
+                        setAddOnQuantities((prev) => ({
+                          ...prev,
+                          [a.id]: Math.max(1, Math.min(50, Number(e.target.value) || 1)),
+                        }))
+                      }
+                      className="w-20 rounded border border-slate-300 px-2 py-1 text-xs font-semibold bg-white"
+                    />
+                  </div>
+                )}
               </div>
-            </label>
-          ))}
+            )
+          })}
         </div>
         <div className="mt-6 flex justify-between">
           <button type="button" onClick={handleBack} className="text-slate-600 px-4 py-2 hover:bg-slate-100 rounded-md transition-colors">Back</button>
@@ -518,10 +624,16 @@ export default function RenewalWorkflow({
             <ul className="pl-4">
               {selectedAddOnIds.map((id) => {
                 const a = addOns.find((x) => x.id === id)
+                const subDetail =
+                  a?.billingModel === "RECURRING_DURATION"
+                    ? ` (${addOnDurations[id] || a?.durationOptions?.[0]?.durationMonths || 1} Month(s))`
+                    : a?.billingModel === "ADHOC_HOURLY"
+                    ? ` (${addOnQuantities[id] || 1} Hour(s))`
+                    : ""
                 return (
                   <li key={id} className="text-slate-900 text-sm font-semibold mb-1 flex justify-between">
-                    <span>{a?.name}</span>
-                    <span>₹{a?.price}</span>
+                    <span>{a?.name}{subDetail}</span>
+                    <span>₹{getSelectedAddOnPrice(a).toLocaleString("en-IN")}</span>
                   </li>
                 )
               })}

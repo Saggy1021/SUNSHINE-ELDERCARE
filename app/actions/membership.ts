@@ -105,6 +105,16 @@ export async function submitRenewalRequest(
     const subscriptionIdRaw = formData.get("subscriptionId")
     const subscriptionId = typeof subscriptionIdRaw === "string" ? subscriptionIdRaw.trim() || null : null
     const addOnIds = formData.getAll("addOns").map((v) => String(v))
+    const addOnSelectionsRaw = formData.get("addOnSelections")
+    let addOnSelections: Array<{ addOnId: string; durationMonths?: number | null; quantity?: number | null }> = []
+    if (typeof addOnSelectionsRaw === "string" && addOnSelectionsRaw.trim()) {
+      try {
+        const parsed = JSON.parse(addOnSelectionsRaw)
+        if (Array.isArray(parsed)) addOnSelections = parsed
+      } catch {
+        addOnSelections = []
+      }
+    }
 
     const result = await RenewalSubmissionService.submitRenewalRequest({
       userId: session.user.id,
@@ -113,6 +123,7 @@ export async function submitRenewalRequest(
       durationMonths,
       requestedStartDate,
       addOnIds,
+      addOnSelections,
       subscriptionId,
     })
 

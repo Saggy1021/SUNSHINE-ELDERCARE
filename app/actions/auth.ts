@@ -178,9 +178,10 @@ export async function registerUser(formData: FormData) {
       }
     })
 
-    // Optional Add-on Service pre-selections (kept as PENDING_PAYMENT until paid)
+    // Optional Add-on Service pre-selections (skipped if carried forward to /dashboard/renew to avoid duplicates)
     const optionalAddOnsRaw = formData.get('optionalAddOns')
-    if (typeof optionalAddOnsRaw === 'string' && optionalAddOnsRaw.trim()) {
+    const carriedRenewFlow = formData.get('carriedRenewFlow') === '1'
+    if (!carriedRenewFlow && typeof optionalAddOnsRaw === 'string' && optionalAddOnsRaw.trim()) {
       try {
         const selections = JSON.parse(optionalAddOnsRaw)
         if (Array.isArray(selections) && selections.length > 0) {
@@ -194,6 +195,7 @@ export async function registerUser(formData: FormData) {
                 durationMonths: sel.durationMonths ? Number(sel.durationMonths) : undefined,
                 quantity: sel.quantity ? Number(sel.quantity) : 1,
                 source: 'SIGNUP',
+                idempotencyKey: `signup-${user.id}-${String(sel.addOnId)}`,
                 actorUserId: user.id,
               },
               db

@@ -166,6 +166,26 @@ export async function initiateRenewalCheckout(renewalRequestId: string) {
     );
   }
 
+  // Attach any selected RenewalRequestAddOn items onto the checkout invoice idempotently
+  if (renewal.addOns && renewal.addOns.length > 0 && invoice) {
+    const { attachRenewalAddOnsToInvoiceCore } = await import('@/lib/services/add-ons/purchases')
+    await attachRenewalAddOnsToInvoiceCore(
+      {
+        invoiceId: invoice.id,
+        userId: session.user.id,
+        renewalRequestId: renewal.id,
+        subscriptionId: renewal.currentSubscriptionId || null,
+        actorUserId: session.user.id,
+        items: renewal.addOns.map((ra: any) => ({
+          addOnIdOrSlug: ra.addOnId,
+          durationMonths: ra.durationMonths ?? null,
+          quantity: ra.quantity ?? 1,
+        })),
+      },
+      db
+    )
+  }
+
   redirect(`/checkout/${invoice.id}?renewal=${renewalRequestId}`)
 }
 

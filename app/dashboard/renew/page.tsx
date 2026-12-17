@@ -5,6 +5,7 @@ import {
   getUserSubscription,
 } from "@/app/actions/membership"
 import RenewalWorkflow from "@/components/yoga/member/renewal-workflow"
+import { decodeAddOnConfigParam } from "@/lib/services/add-ons/selection-helpers"
 
 interface RenewMembershipPageProps {
   searchParams?: Promise<{
@@ -12,6 +13,7 @@ interface RenewMembershipPageProps {
     variant?: string
     duration?: string
     addOns?: string
+    addOnConfig?: string
     subscriptionId?: string
   }>
 }
@@ -39,9 +41,8 @@ export default async function RenewMembershipPage({ searchParams }: RenewMembers
   const initialVariant = requestedVariant === "COUPLE" ? "COUPLE" : "SINGLE"
   const parsedDuration = params.duration ? parseInt(params.duration, 10) : 1
   const initialDuration = [1, 3, 6, 12].includes(parsedDuration) ? parsedDuration : 1
-  const initialAddOnIds = params.addOns
-    ? params.addOns.split(",").map((s) => s.trim()).filter(Boolean)
-    : []
+  const initialAddOnSelections = decodeAddOnConfigParam(params.addOnConfig, params.addOns)
+  const initialAddOnIds = initialAddOnSelections.map((s) => s.addOnId)
 
   const serializedExistingRenewal = renewalState?.renewal
     ? {
@@ -77,6 +78,7 @@ export default async function RenewMembershipPage({ searchParams }: RenewMembers
         initialVariantType={initialVariant}
         initialDurationMonths={initialDuration}
         initialAddOnIds={initialAddOnIds}
+        initialAddOnSelections={initialAddOnSelections}
         currentSubscriptionId={currentSub?.id || null}
         existingRenewal={serializedExistingRenewal}
       />

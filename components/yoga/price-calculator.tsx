@@ -1,76 +1,183 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import { getCarePlanPrice } from '@/app/actions/care-plans'
+import { useState, useEffect, useRef } from 'react'
+import {
+  calculatePublicPlanAndAddOnsAction,
+  type PublicSelectedAddOnInput,
+} from '@/app/actions/care-plans'
 import type { CarePlanCatalogEntry, CarePlanLookupResult } from '@/lib/services/care-plans'
+import { encodeAddOnConfigParam, type SelectedPublicAddOn } from '@/lib/services/add-ons/selection-helpers'
 import Link from 'next/link'
-import { ArrowLeft, CheckCircle } from 'lucide-react'
-
+import { CheckCircle, Sparkles, X } from 'lucide-react'
 import { useRouter } from 'next/navigation'
+
+export interface PublicAddOnItemSummary {
+  addOnId: string
+  slug: string | null
+  name: string
+  billingModel: string
+  durationMonths: number | null
+  quantity: number
+  hoursIncluded: number | null
+  baseAmount: number
+  taxRate: number
+  taxAmount: number
+  totalAmount: number
+  isGstTaxInvoice: boolean
+}
 
 interface PriceCalculatorProps {
   plan: CarePlanCatalogEntry
   isAuthenticated?: boolean
   addOns?: any[]
+  selectedAddOnSelections?: SelectedPublicAddOn[]
+  onRemoveAddOn?: (addOnId: string) => void
+  onChangeVariant?: (variant: 'SINGLE' | 'COUPLE') => void
 }
 
 function formatINR(amount: number): string {
-  return `₹${amount.toLocaleString('en-IN')}`
+  return `₹${Number(amount || 0).toLocaleString('en-IN', {
+    minimumFractionDigits: amount % 1 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  })}`
 }
 
-export function PriceCalculator({ plan, isAuthenticated, addOns = [] }: PriceCalculatorProps) {
+export function PriceCalculator({
+  plan,
+  isAuthenticated,
+  addOns = [],
+  selectedAddOnSelections,
+  onRemoveAddOn,
+  onChangeVariant,
+}: PriceCalculatorProps) {
   const router = useRouter()
   const [variantType, setVariantType] = useState<'SINGLE' | 'COUPLE'>('SINGLE')
   const [months, setMonths] = useState<number>(1)
-  const [selectedAddOns, setSelectedAddOns] = useState<string[]>([])
+  const [localAddOns, setLocalAddOns] = useState<SelectedPublicAddOn[]>([])
   const [result, setResult] = useState<CarePlanLookupResult | null>(null)
+  const [addOnBreakdown, setAddOnBreakdown] = useState<PublicAddOnItemSummary[]>([])
+  const [addOnsBaseTotal, setAddOnsBaseTotal] = useState(0)
+  const [addOnsTaxTotal, setAddOnsTaxTotal] = useState(0)
+  const [addOnsGrandTotal, setAddOnsGrandTotal] = useState(0)
+  const [combinedTotal, setCombinedTotal] = useState<number | null>(null)
+  const [gstRegistered, setGstRegistered] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const activeSelections = selectedAddOnSelections ?? localAddOns
+  const reqCounterRef = useRef(0)
 
   const selectedVariant = plan.variants.find((v) => v.variantType === variantType)
   const availableDurations = selectedVariant?.durations.map((d) => d.months) ?? [1]
 
-  const handleCalculate = async () => {
+  const selectionSignature = JSON.stringify(
+    activeSelections.map((s) => ({
+      id: s.addOnId,
+      d: s.durationMonths ?? 0,
+      q: s.quantity ?? 1,
+    }))
+  )
+
+  const runServerCalculation = async (
+    targetVariant: 'SINGLE' | 'COUPLE',
+    targetMonths: number,
+    selections: SelectedPublicAddOn[]
+  ) => {
+    const reqId = ++reqCounterRef.current
     setLoading(true)
     setError(null)
-    setResult(null)
 
-    const formData = new FormData()
-    formData.set('planSlug', plan.slug)
-    formData.set('variantType', variantType)
-    formData.set('months', String(months))
-    selectedAddOns.forEach(id => formData.append('addOns', id))
+    try {
+      const inputs: PublicSelectedAddOnInput[] = selections.map((s) => ({
+        addOnIdOrSlug: s.addOnId,
+        durationMonths: s.durationMonths ?? null,
+        quantity: s.quantity ?? 1,
+      }))
 
-    const response = await getCarePlanPrice(formData)
+      const response = await calculatePublicPlanAndAddOnsAction({
+        planSlug: plan.slug,
+        variantType: targetVariant,
+        months: targetMonths,
+        addOns: inputs,
+      })
 
-    if (response.success && response.data) {
-      setResult(response.data)
-    } else {
-      setError(response.error ?? 'Unable to retrieve pricing.')
+      if (reqId !== reqCounterRef.current) return
+
+      if (response.success) {
+        setResult(response.plan)
+        setAddOnBreakdown(response.addOns)
+        setAddOnsBaseTotal(response.addOnsBaseTotal)
+        setAddOnsTaxTotal(response.addOnsTaxTotal)
+        setAddOnsGrandTotal(response.addOnsGrandTotal)
+        setCombinedTotal(response.combinedTotal)
+        setGstRegistered(response.taxConfig.gstRegistered)
+      } else {
+        setError(response.error ?? 'Unable to retrieve pricing.')
+      }
+    } catch {
+      if (reqId === reqCounterRef.current) {
+        setError('Unable to retrieve pricing information.')
+      }
+    } finally {
+      if (reqId === reqCounterRef.current) {
+        setLoading(false)
+      }
     }
-    setLoading(false)
   }
+
+  // Immediately recalculate authoritative server pricing when plan type, duration, or add-ons change
+  useEffect(() => {
+    runServerCalculation(variantType, months, activeSelections)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plan.slug, variantType, months, selectionSignature])
 
   const getRenewUrl = () => {
     const params = new URLSearchParams()
     params.set('plan', plan.slug)
     params.set('variant', variantType)
     params.set('duration', String(months))
-    if (selectedAddOns.length > 0) {
-      params.set('addOns', selectedAddOns.join(','))
+    if (activeSelections.length > 0) {
+      params.set('addOns', activeSelections.map((s) => s.addOnId).join(','))
+      const encoded = encodeAddOnConfigParam(activeSelections)
+      if (encoded) params.set('addOnConfig', encoded)
     }
     return `/dashboard/renew?${params.toString()}`
   }
 
-  const handleSubscribe = async () => {
+  const getSignupUrl = () => {
+    const renewUrl = getRenewUrl()
+    const params = new URLSearchParams()
+    params.set('callbackUrl', renewUrl)
+    params.set('plan', plan.slug)
+    params.set('variant', variantType)
+    params.set('duration', String(months))
+    if (activeSelections.length > 0) {
+      params.set('addOns', activeSelections.map((s) => s.addOnId).join(','))
+      const encoded = encodeAddOnConfigParam(activeSelections)
+      if (encoded) params.set('addOnConfig', encoded)
+    }
+    return `/signup?${params.toString()}`
+  }
+
+  const handleSubscribe = () => {
     if (!isAuthenticated) return
     router.push(getRenewUrl())
   }
 
+  const handleRemove = (addOnId: string) => {
+    if (onRemoveAddOn) {
+      onRemoveAddOn(addOnId)
+    } else {
+      setLocalAddOns((prev) => prev.filter((x) => x.addOnId !== addOnId))
+    }
+  }
+
   return (
-    <div className="rounded-2xl border border-gold/30 bg-card p-8 shadow-lg">
+    <div id="price-calculator" className="rounded-2xl border border-gold/30 bg-card p-8 shadow-lg sticky top-28">
       <h2 className="font-display text-xl font-bold text-foreground">Price Calculator</h2>
-      <p className="mt-1 text-sm text-foreground/60">Select your options to view the exact documented price.</p>
+      <p className="mt-1 text-sm text-foreground/60">
+        Select your options and optional add-ons for an authoritative live quote.
+      </p>
 
       <div className="mt-6 space-y-5">
         {/* Variant Selection */}
@@ -82,14 +189,15 @@ export function PriceCalculator({ plan, isAuthenticated, addOns = [] }: PriceCal
               return (
                 <button
                   key={v}
+                  type="button"
                   disabled={!available}
                   onClick={() => {
                     setVariantType(v)
-                    setResult(null)
+                    onChangeVariant?.(v)
                   }}
                   className={`flex-1 rounded-xl border px-4 py-3 text-sm font-medium transition-all ${
                     variantType === v
-                      ? 'border-gold bg-gold/10 text-gold'
+                      ? 'border-gold bg-gold/10 text-gold font-semibold'
                       : 'border-border text-foreground/60 hover:border-gold/50'
                   } disabled:opacity-40 disabled:cursor-not-allowed`}
                 >
@@ -109,11 +217,9 @@ export function PriceCalculator({ plan, isAuthenticated, addOns = [] }: PriceCal
               return (
                 <button
                   key={m}
+                  type="button"
                   disabled={!available}
-                  onClick={() => {
-                    setMonths(m)
-                    setResult(null)
-                  }}
+                  onClick={() => setMonths(m)}
                   className={`rounded-xl border px-3 py-2.5 text-xs font-medium transition-all ${
                     months === m
                       ? 'border-gold bg-gold/10 text-gold font-semibold'
@@ -127,13 +233,13 @@ export function PriceCalculator({ plan, isAuthenticated, addOns = [] }: PriceCal
           </div>
         </div>
 
-        {/* Add-ons Selection */}
-        {addOns.length > 0 && (
+        {/* Fallback compact add-ons list if used standalone without external section */}
+        {!selectedAddOnSelections && addOns.length > 0 && (
           <div>
             <label className="block text-sm font-semibold text-foreground/80 mb-2">Optional Add-ons</label>
             <div className="space-y-2">
               {addOns.map((addon) => {
-                const isSelected = selectedAddOns.includes(addon.id)
+                const isSelected = localAddOns.some((s) => s.addOnId === addon.id)
                 return (
                   <label
                     key={addon.id}
@@ -147,11 +253,10 @@ export function PriceCalculator({ plan, isAuthenticated, addOns = [] }: PriceCal
                         checked={isSelected}
                         onChange={(e) => {
                           if (e.target.checked) {
-                            setSelectedAddOns([...selectedAddOns, addon.id])
+                            setLocalAddOns([...localAddOns, { addOnId: addon.id, durationMonths: 1, quantity: 1 }])
                           } else {
-                            setSelectedAddOns(selectedAddOns.filter(id => id !== addon.id))
+                            setLocalAddOns(localAddOns.filter((s) => s.addOnId !== addon.id))
                           }
-                          setResult(null)
                         }}
                         className="rounded border-border text-gold focus:ring-gold"
                       />
@@ -161,7 +266,7 @@ export function PriceCalculator({ plan, isAuthenticated, addOns = [] }: PriceCal
                       </div>
                     </div>
                     <span className="text-xs font-semibold text-gold">
-                      +₹{Number(addon.price).toLocaleString('en-IN')}/mo
+                      From ₹{Number(addon.price).toLocaleString('en-IN')}
                     </span>
                   </label>
                 )
@@ -170,13 +275,14 @@ export function PriceCalculator({ plan, isAuthenticated, addOns = [] }: PriceCal
           </div>
         )}
 
-        {/* Calculate Button */}
+        {/* Explicit Recalculate button preserved cleanly */}
         <button
-          onClick={handleCalculate}
+          type="button"
+          onClick={() => runServerCalculation(variantType, months, activeSelections)}
           disabled={loading}
-          className="w-full rounded-xl border border-gold/40 bg-gold/10 px-4 py-3 text-sm font-semibold text-gold transition-colors hover:bg-gold/20 disabled:opacity-50"
+          className="w-full rounded-xl border border-gold/40 bg-gold/10 px-4 py-2.5 text-xs font-semibold text-gold transition-colors hover:bg-gold/20 disabled:opacity-50"
         >
-          {loading ? 'Calculating...' : 'Calculate Exact Total'}
+          {loading ? 'Updating Live Quote...' : 'Refresh Server Quote'}
         </button>
 
         {error && (
@@ -184,16 +290,20 @@ export function PriceCalculator({ plan, isAuthenticated, addOns = [] }: PriceCal
         )}
       </div>
 
-      {/* Result Display */}
+      {/* Live Result Display */}
       {result && (
         <div className="mt-6 rounded-xl border border-gold/30 bg-gold/5 p-6 space-y-4">
           <div className="flex items-baseline justify-between border-b border-gold/20 pb-4">
             <div>
-              <p className="font-display text-2xl font-bold text-foreground">
-                {formatINR(result.documentedTotal)}
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-gold">
+                Combined Total Payable
               </p>
-              <p className="text-xs text-foreground/60">
+              <p className="font-display text-3xl font-bold text-foreground mt-0.5">
+                {formatINR(combinedTotal ?? result.documentedTotal)}
+              </p>
+              <p className="text-xs text-foreground/60 mt-1">
                 {result.variantType === 'SINGLE' ? 'Single' : 'Couple'} · {result.months === 1 ? '1 Month' : `${result.months} Months`}
+                {addOnBreakdown.length > 0 && ` + ${addOnBreakdown.length} Add-On${addOnBreakdown.length > 1 ? 's' : ''}`}
               </p>
             </div>
             {result.hasDiscount && (
@@ -203,19 +313,90 @@ export function PriceCalculator({ plan, isAuthenticated, addOns = [] }: PriceCal
             )}
           </div>
 
-          <div className="space-y-1 text-xs text-foreground/60">
+          {/* Membership Pricing Breakdown (unchanged) */}
+          <div className="space-y-1.5 text-xs text-foreground/70">
+            <p className="font-semibold text-foreground text-xs uppercase tracking-wider">Membership Plan</p>
             <div className="flex justify-between">
-              <span>Base Amount</span>
+              <span>Membership Base Price</span>
               <span>{formatINR(result.monthlyBasePrice * result.months)}</span>
             </div>
             <div className="flex justify-between">
               <span>Inclusive of all applicable taxes/charges</span>
               <span>{formatINR(result.monthlyGst * result.months)}</span>
             </div>
-            <div className="flex justify-between font-semibold text-foreground pt-1 border-t border-gold/20">
-              <span>Total Payable</span>
+            <div className="flex justify-between font-semibold text-foreground">
+              <span>Membership Total</span>
               <span>{formatINR(result.documentedTotal)}</span>
             </div>
+          </div>
+
+          {/* Selected Add-Ons Itemized Breakdown */}
+          {addOnBreakdown.length > 0 && (
+            <div className="space-y-2 pt-3 border-t border-gold/20 text-xs">
+              <p className="font-semibold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                <Sparkles className="h-3.5 w-3.5 text-gold" />
+                Selected Add-Ons ({addOnBreakdown.length})
+              </p>
+              <div className="space-y-2">
+                {addOnBreakdown.map((item) => (
+                  <div
+                    key={item.addOnId}
+                    className="rounded-lg border border-gold/25 bg-card/80 px-3 py-2 space-y-1"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="font-semibold text-foreground">{item.name}</span>
+                        <span className="block text-[11px] text-foreground/60">
+                          {item.billingModel === 'RECURRING_DURATION'
+                            ? `${item.durationMonths} Month${(item.durationMonths || 1) > 1 ? 's' : ''}`
+                            : item.billingModel === 'ADHOC_HOURLY'
+                            ? `${item.quantity} Hour${item.quantity > 1 ? 's' : ''}`
+                            : `${item.hoursIncluded || 10} Hours Package`}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-bold text-foreground">{formatINR(item.totalAmount)}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemove(item.addOnId)}
+                          aria-label={`Remove ${item.name}`}
+                          className="p-0.5 rounded hover:bg-rose-500/10 text-foreground/40 hover:text-rose-600"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="flex justify-between text-[11px] text-foreground/55">
+                      <span>Base: {formatINR(item.baseAmount)}</span>
+                      <span>
+                        {gstRegistered && item.taxAmount > 0
+                          ? `GST (${item.taxRate}%): ${formatINR(item.taxAmount)}`
+                          : 'GST: ₹0 (Non-GST Billing)'}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="space-y-1 pt-1 text-foreground/70">
+                <div className="flex justify-between">
+                  <span>Add-Ons Base Subtotal</span>
+                  <span>{formatINR(addOnsBaseTotal)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Add-Ons Applicable GST</span>
+                  <span>{formatINR(addOnsTaxTotal)}</span>
+                </div>
+                <div className="flex justify-between font-semibold text-foreground">
+                  <span>Add-Ons Total</span>
+                  <span>{formatINR(addOnsGrandTotal)}</span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="flex justify-between font-bold text-sm text-foreground pt-2 border-t border-gold/30">
+            <span>Total Payable</span>
+            <span>{formatINR(combinedTotal ?? result.documentedTotal)}</span>
           </div>
 
           {/* Included Services for this variant */}
@@ -233,20 +414,30 @@ export function PriceCalculator({ plan, isAuthenticated, addOns = [] }: PriceCal
             ))}
           </ul>
 
+          {/* Final Subscription / Checkout CTA */}
           {isAuthenticated ? (
             <button
+              type="button"
               onClick={handleSubscribe}
-              className="mt-6 block w-full rounded-xl bg-gold px-6 py-3 text-center text-sm font-semibold text-brown transition-opacity hover:opacity-90"
+              className="mt-4 block w-full rounded-xl bg-gold px-6 py-3.5 text-center text-sm font-semibold text-brown transition-opacity hover:opacity-90 shadow-sm"
             >
               Subscribe Now
             </button>
           ) : (
-            <Link
-              href={`/login?callbackUrl=${encodeURIComponent(getRenewUrl())}`}
-              className="mt-6 block w-full rounded-xl bg-gold px-6 py-3 text-center text-sm font-semibold text-brown transition-opacity hover:opacity-90"
-            >
-              Subscribe Now
-            </Link>
+            <div className="mt-4 space-y-2.5">
+              <Link
+                href={getSignupUrl()}
+                className="block w-full rounded-xl bg-gold px-6 py-3.5 text-center text-sm font-semibold text-brown transition-opacity hover:opacity-90 shadow-sm"
+              >
+                Subscribe Now
+              </Link>
+              <Link
+                href={`/login?callbackUrl=${encodeURIComponent(getRenewUrl())}`}
+                className="block w-full rounded-xl border border-gold/40 bg-card px-4 py-2.5 text-center text-xs font-semibold text-foreground/80 hover:border-gold hover:text-gold transition-colors"
+              >
+                Already a Member? Sign In &amp; Continue
+              </Link>
+            </div>
           )}
         </div>
       )}

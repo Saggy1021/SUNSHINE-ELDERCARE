@@ -5,6 +5,11 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { registerUser } from '@/app/actions/auth'
 import { signIn } from 'next-auth/react'
 import Link from 'next/link'
+import {
+  decodeAddOnConfigParam,
+  encodeAddOnConfigParam,
+  extractSubscriptionParamsFromCallback,
+} from '@/lib/services/add-ons/selection-helpers'
 
 export function SignupForm({ addOns = [] }: { addOns?: any[] }) {
   const router = useRouter()
@@ -12,9 +17,6 @@ export function SignupForm({ addOns = [] }: { addOns?: any[] }) {
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [sameAsSponsor, setSameAsSponsor] = useState(false)
-  const [selectedAddOns, setSelectedAddOns] = useState<string[]>([])
-  const [addOnDurations, setAddOnDurations] = useState<Record<string, number>>({})
-  const [addOnQuantities, setAddOnQuantities] = useState<Record<string, number>>({})
 
   // Validate callback url to prevent open redirects (including protocol-relative and backslash bypasses)
   const rawCallback = searchParams.get('callbackUrl')
@@ -23,7 +25,68 @@ export function SignupForm({ addOns = [] }: { addOns?: any[] }) {
     !rawCallback.startsWith('//') && 
     !rawCallback.startsWith('/\\')
   
-  const callbackUrl = isValidCallback ? rawCallback : '/dashboard'
+  const baseCallbackUrl = isValidCallback ? rawCallback : '/dashboard'
+  const callbackCtx = extractSubscriptionParamsFromCallback(baseCallbackUrl)
+  const directSelections = decodeAddOnConfigParam(
+    searchParams.get('addOnConfig'),
+    searchParams.get('addOns')
+  )
+  const initialSelections =
+    callbackCtx.selections.length > 0 ? callbackCtx.selections : directSelections
+
+  const carriedPlanSlug = callbackCtx.planSlug || searchParams.get('plan')
+  const carriedVariant = callbackCtx.variant || searchParams.get('variant')?.toUpperCase() || null
+  const carriedDuration =
+    callbackCtx.duration ||
+    (searchParams.get('duration') ? parseInt(searchParams.get('duration')!, 10) : null)
+
+  const [selectedAddOns, setSelectedAddOns] = useState<string[]>(() =>
+    initialSelections.map((s) => s.addOnId)
+  )
+  const [addOnDurations, setAddOnDurations] = useState<Record<string, number>>(() => {
+    const init: Record<string, number> = {}
+    for (const s of initialSelections) {
+      if (s.durationMonths) init[s.addOnId] = s.durationMonths
+    }
+    return init
+  })
+  const [addOnQuantities, setAddOnQuantities] = useState<Record<string, number>>(() => {
+    const init: Record<string, number> = {}
+    for (const s of initialSelections) {
+      if (s.quantity && s.quantity > 1) init[s.addOnId] = s.quantity
+    }
+    return init
+  })
+
+  const buildEffectiveCallbackUrl = () => {
+    if (!callbackCtx.isRenewalFlow && !carriedPlanSlug) return baseCallbackUrl
+    const target = callbackCtx.isRenewalFlow
+      ? new URL(baseCallbackUrl, 'https://www.sunshineeldercare.in')
+      : new URL('/dashboard/renew', 'https://www.sunshineeldercare.in')
+
+    if (!callbackCtx.isRenewalFlow && carriedPlanSlug) {
+      target.searchParams.set('plan', carriedPlanSlug)
+      if (carriedVariant) target.searchParams.set('variant', carriedVariant)
+      if (carriedDuration) target.searchParams.set('duration', String(carriedDuration))
+    }
+
+    if (selectedAddOns.length > 0) {
+      target.searchParams.set('addOns', selectedAddOns.join(','))
+      const encoded = encodeAddOnConfigParam(
+        selectedAddOns.map((id) => ({
+          addOnId: id,
+          durationMonths: addOnDurations[id] || null,
+          quantity: addOnQuantities[id] || 1,
+        }))
+      )
+      if (encoded) target.searchParams.set('addOnConfig', encoded)
+    } else {
+      target.searchParams.delete('addOns')
+      target.searchParams.delete('addOnConfig')
+    }
+
+    return `${target.pathname}${target.search}`
+  }
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -42,6 +105,9 @@ export function SignupForm({ addOns = [] }: { addOns?: any[] }) {
       formData.set('emergencyContactEmail', formData.get('sponsorEmail') as string || '')
     }
 
+    const effectiveCallbackUrl = buildEffectiveCallbackUrl()
+    const isRenewContinuation = effectiveCallbackUrl.startsWith('/dashboard/renew')
+
     if (selectedAddOns.length > 0) {
       formData.set(
         'optionalAddOns',
@@ -54,6 +120,9 @@ export function SignupForm({ addOns = [] }: { addOns?: any[] }) {
         )
       )
     }
+    if (isRenewContinuation) {
+      formData.set('carriedRenewFlow', '1')
+    }
 
     try {
       const result = await registerUser(formData)
@@ -64,8 +133,8 @@ export function SignupForm({ addOns = [] }: { addOns?: any[] }) {
         return
       }
 
-      // Redirect to OTP verification page
-      router.push(`/verify-email?email=${encodeURIComponent(email)}&callbackUrl=${encodeURIComponent(callbackUrl)}`)
+      // Redirect to OTP verification page preserving full membership + add-on selection callback
+      router.push(`/verify-email?email=${encodeURIComponent(email)}&callbackUrl=${encodeURIComponent(effectiveCallbackUrl)}`)
     } catch (err) {
       setError("An unexpected error occurred.")
       setLoading(false)
@@ -74,6 +143,19 @@ export function SignupForm({ addOns = [] }: { addOns?: any[] }) {
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-6 w-full">
+      {carriedPlanSlug && (
+        <div className="rounded-xl border border-gold/40 bg-gold/10 p-4 text-sm space-y-1">
+          <p className="font-semibold text-foreground">
+            Selected Membership Ready for Checkout After Registration
+          </p>
+          <p className="text-xs text-foreground/75 capitalize">
+            Plan: <strong>{carriedPlanSlug.replaceAll('-', ' ')}</strong>
+            {carriedVariant ? ` · ${carriedVariant.toLowerCase()}` : ''}
+            {carriedDuration ? ` · ${carriedDuration} Month${carriedDuration > 1 ? 's' : ''}` : ''}
+            {selectedAddOns.length > 0 ? ` · ${selectedAddOns.length} Optional Add-On(s) selected below` : ''}
+          </p>
+        </div>
+      )}
       {error && (
         <div className="rounded-md bg-red-500/10 p-3 text-sm text-red-600 border border-red-500/20">
           {error}

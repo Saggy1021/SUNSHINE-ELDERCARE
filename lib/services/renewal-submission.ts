@@ -134,15 +134,41 @@ export class RenewalSubmissionService {
     durationMonths: number;
     requestedStartDate: string | Date;
     addOnIds?: string[];
+    addOnSelections?: Array<{
+      addOnId: string;
+      durationMonths?: number | null;
+      quantity?: number | null;
+    }>;
     subscriptionId?: string | null;
   }): Promise<SubmitRenewalResult> {
     try {
       const carePlanId = String(input.carePlanId || "").trim();
       const variantType = String(input.variantType || "").trim().toUpperCase();
       const durationMonths = Number(input.durationMonths);
-      const uniqueAddOnIds = Array.from(
-        new Set((input.addOnIds || []).map((id) => String(id).trim()).filter(Boolean))
-      );
+      const selectionMap = new Map<
+        string,
+        { addOnId: string; durationMonths: number | null; quantity: number }
+      >();
+      for (const id of input.addOnIds || []) {
+        const cleanId = String(id).trim();
+        if (cleanId) {
+          selectionMap.set(cleanId, { addOnId: cleanId, durationMonths: null, quantity: 1 });
+        }
+      }
+      for (const sel of input.addOnSelections || []) {
+        const cleanId = String(sel?.addOnId || "").trim();
+        if (cleanId) {
+          selectionMap.set(cleanId, {
+            addOnId: cleanId,
+            durationMonths:
+              sel.durationMonths !== null && sel.durationMonths !== undefined && Number(sel.durationMonths) > 0
+                ? Math.floor(Number(sel.durationMonths))
+                : null,
+            quantity: Math.max(1, Math.floor(Number(sel.quantity || 1))),
+          });
+        }
+      }
+      const uniqueAddOnIds = Array.from(selectionMap.keys());
 
       if (!carePlanId) {
         return {
@@ -288,17 +314,60 @@ export class RenewalSubmissionService {
 
         let addOnsTotal = 0;
         let dbAddOns: any[] = [];
+        const resolvedAddOnData: Array<{
+          addOnId: string;
+          durationMonths: number | null;
+          quantity: number;
+        }> = [];
+
         if (uniqueAddOnIds.length > 0) {
           dbAddOns = await tx.addOn.findMany({
             where: { id: { in: uniqueAddOnIds }, active: true },
+            include: {
+              durationOptions: { where: { active: true } },
+            },
           });
           if (dbAddOns.length !== uniqueAddOnIds.length) {
             return { invalidAddOns: true as const };
           }
-          addOnsTotal = dbAddOns.reduce(
-            (sum: number, a: any) => sum + Number(a.price || 0),
-            0
+          const { getCompanyTaxConfig, calculateAddOnLineAmounts, roundCurrency } = await import(
+            "@/lib/services/add-ons/tax-config"
           );
+          const taxConfig = await getCompanyTaxConfig(tx);
+
+          for (const a of dbAddOns) {
+            const sel = selectionMap.get(a.id);
+            const qty =
+              a.billingModel === "ADHOC_HOURLY" ? Math.max(1, sel?.quantity || 1) : 1;
+            const targetDur =
+              a.billingModel === "RECURRING_DURATION" ? sel?.durationMonths || 1 : 0;
+            const opt = (a.durationOptions || []).find(
+              (o: any) => o.durationMonths === targetDur
+            );
+            if (opt) {
+              const quote = calculateAddOnLineAmounts({
+                billingModel: a.billingModel || "RECURRING_DURATION",
+                taxMode: a.taxMode || "STANDARD_GST",
+                unitBaseAmount: Number(opt.baseAmount),
+                unitTotalAmount: Number(opt.totalAmount),
+                quantity: qty,
+                taxConfig,
+              });
+              addOnsTotal = roundCurrency(addOnsTotal + quote.totalAmount);
+              resolvedAddOnData.push({
+                addOnId: a.id,
+                durationMonths: a.billingModel === "RECURRING_DURATION" ? opt.durationMonths : null,
+                quantity: qty,
+              });
+            } else {
+              addOnsTotal += Number(a.price || 0) * qty;
+              resolvedAddOnData.push({
+                addOnId: a.id,
+                durationMonths: sel?.durationMonths ?? null,
+                quantity: qty,
+              });
+            }
+          }
         }
 
         const eligibleCurrentSubId =
@@ -325,11 +394,13 @@ export class RenewalSubmissionService {
           },
         });
 
-        if (dbAddOns.length > 0) {
+        if (resolvedAddOnData.length > 0) {
           await tx.renewalRequestAddOn.createMany({
-            data: dbAddOns.map((a: any) => ({
+            data: resolvedAddOnData.map((item) => ({
               renewalRequestId: created.id,
-              addOnId: a.id,
+              addOnId: item.addOnId,
+              durationMonths: item.durationMonths,
+              quantity: item.quantity,
             })),
           });
         }

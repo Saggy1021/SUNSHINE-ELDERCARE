@@ -100,11 +100,25 @@ export default async function InvoiceReviewPage({ params, searchParams }: Props)
               </div>
 
               <div className="p-6 sm:p-8 space-y-6">
-                <div>
-                  <h3 className="font-semibold text-lg border-b border-border pb-2 mb-4">
-                    {invoice.addOnPurchases?.length ? 'Add-On Service Details' : 'Package Details'}
-                  </h3>
-                  {invoice.addOnPurchases?.length ? (
+                {(!invoice.addOnPurchases?.length || Boolean(invoice.planId)) && (
+                  <div>
+                    <h3 className="font-semibold text-lg border-b border-border pb-2 mb-4">Package Details</h3>
+                    <div className="grid grid-cols-2 gap-y-4 text-sm">
+                      <div className="text-foreground/60">Plan Name</div>
+                      <div className="font-medium text-right">{item?.planName || '—'}</div>
+                      
+                      <div className="text-foreground/60">Variant</div>
+                      <div className="font-medium text-right capitalize">{item?.variantType?.toLowerCase() || '—'}</div>
+                      
+                      <div className="text-foreground/60">Duration</div>
+                      <div className="font-medium text-right">{item?.durationMonths} Month{item?.durationMonths !== 1 ? 's' : ''}</div>
+                    </div>
+                  </div>
+                )}
+
+                {Boolean(invoice.addOnPurchases?.length) && (
+                  <div>
+                    <h3 className="font-semibold text-lg border-b border-border pb-2 mb-4">Add-On Service Details</h3>
                     <div className="space-y-3 text-sm">
                       {invoice.addOnPurchases.map((addon) => (
                         <div key={addon.id} className="grid grid-cols-2 gap-y-2 pb-3 border-b border-border/50 last:border-b-0 last:pb-0">
@@ -134,26 +148,31 @@ export default async function InvoiceReviewPage({ params, searchParams }: Props)
                               <div className="font-medium text-right">{addon.quantity}</div>
                             </>
                           ) : null}
+
+                          <div className="text-foreground/60">Add-On Total</div>
+                          <div className="font-medium text-right">
+                            {formatINR(addon.totalAmount)}
+                            {Number(addon.taxAmount) > 0 ? ` (incl. ${formatINR(addon.taxAmount)} GST)` : ''}
+                          </div>
                         </div>
                       ))}
                     </div>
-                  ) : (
-                    <div className="grid grid-cols-2 gap-y-4 text-sm">
-                      <div className="text-foreground/60">Plan Name</div>
-                      <div className="font-medium text-right">{item?.planName || '—'}</div>
-                      
-                      <div className="text-foreground/60">Variant</div>
-                      <div className="font-medium text-right capitalize">{item?.variantType?.toLowerCase() || '—'}</div>
-                      
-                      <div className="text-foreground/60">Duration</div>
-                      <div className="font-medium text-right">{item?.durationMonths} Month{item?.durationMonths !== 1 ? 's' : ''}</div>
-                    </div>
-                  )}
-                </div>
+                  </div>
+                )}
 
                 <div>
                   <h3 className="font-semibold text-lg border-b border-border pb-2 mb-4">Pricing</h3>
                   <div className="space-y-3 text-sm">
+                    {invoice.lineItems.length > 1 && (
+                      <div className="space-y-2 pb-3 border-b border-border/60">
+                        {invoice.lineItems.map((li) => (
+                          <div key={li.id} className="flex justify-between gap-2 text-xs">
+                            <span className="text-foreground/75">{li.description}</span>
+                            <span className="font-medium shrink-0">{formatINR(li.lineTotal)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                     {invoice.subtotal !== null && invoice.taxAmount !== null && (
                       <>
                         <div className="flex justify-between">

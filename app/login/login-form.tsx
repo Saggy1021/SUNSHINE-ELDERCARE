@@ -417,7 +417,10 @@ export function LoginForm() {
 
       <div className="mt-2 text-center text-sm text-foreground/70">
         Don't have an account?{' '}
-        <Link href="/signup" className="font-medium text-primary hover:underline">
+        <Link
+          href={rawCallback ? `/signup?callbackUrl=${encodeURIComponent(callbackUrl)}` : '/signup'}
+          className="font-medium text-primary hover:underline"
+        >
           Sign up
         </Link>
       </div>
