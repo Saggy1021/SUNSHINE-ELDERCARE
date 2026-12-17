@@ -5,8 +5,8 @@ import Link from "next/link";
 import {
   BirthdayCalendarPayload,
   BirthdayEntry,
-  BirthdayCalendarService,
-} from "@/lib/services/birthday-calendar";
+  BirthdayCalendarHelpers,
+} from "@/lib/services/birthday-calendar-helpers";
 import {
   Cake,
   Calendar,
@@ -64,7 +64,7 @@ export function BirthdayCalendarView({
 
   // Filter entries in real-time based on search query
   const filteredEntries = useMemo(() => {
-    return BirthdayCalendarService.filterBirthdayEntries(
+    return BirthdayCalendarHelpers.filterBirthdayEntries(
       initialData.allBirthdays,
       searchQuery
     );
@@ -87,7 +87,7 @@ export function BirthdayCalendarView({
 
   // Month birthdays for the currently viewed month
   const monthBirthdays = useMemo(() => {
-    return BirthdayCalendarService.getBirthdaysForMonth(
+    return BirthdayCalendarHelpers.getBirthdaysForMonth(
       filteredEntries,
       selectedMonth
     );
@@ -95,7 +95,7 @@ export function BirthdayCalendarView({
 
   // 12-month overview for Full Year view
   const yearCalendarData = useMemo(() => {
-    return BirthdayCalendarService.getYearCalendarData(filteredEntries);
+    return BirthdayCalendarHelpers.getYearCalendarData(filteredEntries);
   }, [filteredEntries]);
 
   // Month navigation handlers

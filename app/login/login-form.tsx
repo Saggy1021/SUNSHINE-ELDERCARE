@@ -51,7 +51,7 @@ export function LoginForm() {
     !rawCallback.startsWith('//') && 
     !rawCallback.startsWith('/\\')
   
-  const callbackUrl = isValidCallback ? rawCallback : '/dashboard'
+  const callbackUrl = isValidCallback ? rawCallback : '/api/auth/landing'
   const isPending = state !== 'idle'
 
   // Handle cooldown timer

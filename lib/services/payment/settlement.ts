@@ -210,6 +210,7 @@ export async function settleSuccessfulPayment(
       customerPhone: string | null;
       issueDate: Date;
       planId: string | null;
+      source?: string | null;
       isGstTaxInvoice?: boolean;
     } | null = null;
 
@@ -226,6 +227,7 @@ export async function settleSuccessfulPayment(
           "customerPhone",
           "issueDate",
           "planId",
+          source,
           "isGstTaxInvoice"
         FROM "Invoice"
         WHERE id = ${targetInvoiceId}
@@ -532,44 +534,9 @@ export async function settleSuccessfulPayment(
         legacyPlanId = legacyPlan?.id || null;
       }
 
-      // Expire prior active subscription to prevent overlapping active memberships
-      await tx.subscription.updateMany({
-        where: {
-          userId: payment.userId,
-          status: 'ACTIVE',
-        },
-        data: {
-          status: 'EXPIRED',
-          endDate: now,
-        },
-      });
-
-      // Check if there is an existing PENDING subscription created for this user (e.g. via admin onboarding)
-      const pendingSub = typeof tx.subscription?.findFirst === 'function'
-        ? await tx.subscription.findFirst({
-            where: {
-              userId: payment.userId,
-              status: 'PENDING',
-              OR: [
-                carePlan?.id ? { carePlanId: carePlan.id } : undefined,
-                legacyPlanId ? { planId: legacyPlanId } : undefined,
-              ].filter(Boolean) as any,
-            },
-            orderBy: { createdAt: 'desc' },
-          })
-        : null;
-
+      const requiresAdminApproval = lockedInvoice.source === 'PUBLIC_CHECKOUT';
       let activeSubId: string;
-      if (pendingSub && pendingSub.status === 'PENDING') {
-        const isFuture = Boolean(pendingSub.startDate && pendingSub.startDate > now);
-        const updatedSub = await tx.subscription.update({
-          where: { id: pendingSub.id },
-          data: {
-            status: isFuture ? 'SCHEDULED' : 'ACTIVE',
-          },
-        });
-        activeSubId = updatedSub.id;
-      } else {
+      if (requiresAdminApproval) {
         const newSub = await tx.subscription.create({
           data: {
             userId: payment.userId,
@@ -577,12 +544,68 @@ export async function settleSuccessfulPayment(
             planId: legacyPlanId,
             variantType: purchaseVariantType,
             durationMonths,
-            startDate: now,
-            endDate: calculatedEndDate,
-            status: 'ACTIVE',
+            startDate: null,
+            endDate: null,
+            status: 'PENDING',
+            approvalStatus: 'PENDING_APPROVAL',
+            requiresAdminReview: true,
+            checkoutOrderRef: officialInvoiceNumber,
           },
         });
         activeSubId = newSub.id;
+      } else {
+        // Expire prior active subscription to prevent overlapping active memberships
+        await tx.subscription.updateMany({
+          where: {
+            userId: payment.userId,
+            status: 'ACTIVE',
+          },
+          data: {
+            status: 'EXPIRED',
+            endDate: now,
+          },
+        });
+
+        // Check if there is an existing PENDING subscription created for this user (e.g. via admin onboarding)
+        const pendingSub = typeof tx.subscription?.findFirst === 'function'
+          ? await tx.subscription.findFirst({
+              where: {
+                userId: payment.userId,
+                status: 'PENDING',
+                OR: [
+                  carePlan?.id ? { carePlanId: carePlan.id } : undefined,
+                  legacyPlanId ? { planId: legacyPlanId } : undefined,
+                ].filter(Boolean) as any,
+              },
+              orderBy: { createdAt: 'desc' },
+            })
+          : null;
+
+        if (pendingSub && pendingSub.status === 'PENDING') {
+          const isFuture = Boolean(pendingSub.startDate && pendingSub.startDate > now);
+          const updatedSub = await tx.subscription.update({
+            where: { id: pendingSub.id },
+            data: {
+              status: isFuture ? 'SCHEDULED' : 'ACTIVE',
+              approvalStatus: 'APPROVED',
+            },
+          });
+          activeSubId = updatedSub.id;
+        } else {
+          const newSub = await tx.subscription.create({
+            data: {
+              userId: payment.userId,
+              carePlanId: carePlan?.id || null,
+              planId: legacyPlanId,
+              variantType: purchaseVariantType,
+              durationMonths,
+              startDate: now,
+              endDate: calculatedEndDate,
+              status: 'ACTIVE',
+            },
+          });
+          activeSubId = newSub.id;
+        }
       }
       createdSubscriptionId = activeSubId;
 
@@ -605,10 +628,11 @@ export async function settleSuccessfulPayment(
       });
     }
 
-    // 5. Activate any standalone/bundled AddOnPurchase linked to this Invoice (never extends Subscription.endDate)
+    // 5. Activate (or mark PENDING_APPROVAL for admin review) any standalone/bundled AddOnPurchase linked to this Invoice
     await activateAddOnPurchasesForInvoiceInTx(tx, {
       invoiceId: lockedInvoice.id,
       paymentId: payment.id,
+      subscriptionId: createdSubscriptionId || undefined,
       now,
       actorUserId: auditActorUserId,
     });

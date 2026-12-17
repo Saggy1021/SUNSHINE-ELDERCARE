@@ -31,9 +31,9 @@ export async function processOfflinePayment(
     reference
   )
 
-  // Redirect to success page or dashboard
+  // Redirect to dedicated payment confirmation page
   revalidatePath("/dashboard")
-  redirect("/dashboard?payment=submitted")
+  redirect(`/checkout/${encodeURIComponent(invoiceId)}/confirmation?mode=offline`)
 }
 
 // Admin Server Actions for Payment Verification

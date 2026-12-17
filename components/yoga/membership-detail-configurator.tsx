@@ -5,7 +5,7 @@ import { CheckCircle, Clock, Minus, Plus, Sparkles, Check } from 'lucide-react'
 import type { CarePlanCatalogEntry } from '@/lib/services/care-plans'
 import { PLAN_IMAGES } from '@/lib/constants/care-plans'
 import { PriceCalculator } from '@/components/yoga/price-calculator'
-import type { SelectedPublicAddOn } from '@/lib/services/add-ons/selection-helpers'
+import { encodeAddOnConfigParam, decodeAddOnConfigParam, type SelectedPublicAddOn } from '@/lib/services/add-ons/selection-helpers'
 
 export interface PublicAddOnCatalogOption {
   id: string
@@ -36,6 +36,10 @@ interface MembershipDetailConfiguratorProps {
   gstRegistered: boolean
   gstRatePercent: number
   isAuthenticated: boolean
+  initialVariant?: 'SINGLE' | 'COUPLE'
+  initialDuration?: number
+  initialAddOnConfig?: string | null
+  initialAddOnsRaw?: string | null
 }
 
 function formatINR(amount: number) {
@@ -51,8 +55,29 @@ export function MembershipDetailConfigurator({
   gstRegistered,
   gstRatePercent,
   isAuthenticated,
+  initialVariant,
+  initialDuration,
+  initialAddOnConfig,
+  initialAddOnsRaw,
 }: MembershipDetailConfiguratorProps) {
-  const [selectedAddOns, setSelectedAddOns] = useState<SelectedPublicAddOn[]>([])
+  const parsedInitialSelections = decodeAddOnConfigParam(initialAddOnConfig, initialAddOnsRaw)
+  const resolvedInitialSelections: SelectedPublicAddOn[] = parsedInitialSelections
+    .map((sel) => {
+      const matched = addOns.find((a) => a.id === sel.addOnId || a.slug === sel.addOnId)
+      if (!matched) return null
+      return {
+        addOnId: matched.id,
+        slug: matched.slug || undefined,
+        durationMonths:
+          matched.billingModel === 'RECURRING_DURATION'
+            ? sel.durationMonths || matched.options[0]?.durationMonths || 1
+            : null,
+        quantity: matched.billingModel === 'ADHOC_HOURLY' ? Math.max(1, sel.quantity || 1) : 1,
+      }
+    })
+    .filter(Boolean) as SelectedPublicAddOn[]
+
+  const [selectedAddOns, setSelectedAddOns] = useState<SelectedPublicAddOn[]>(resolvedInitialSelections)
   const [durationChoiceById, setDurationChoiceById] = useState<Record<string, number>>(() => {
     const init: Record<string, number> = {}
     for (const a of addOns) {
@@ -60,9 +85,18 @@ export function MembershipDetailConfigurator({
         init[a.id] = a.options[0].durationMonths || 1
       }
     }
+    for (const sel of resolvedInitialSelections) {
+      if (sel.durationMonths) init[sel.addOnId] = sel.durationMonths
+    }
     return init
   })
-  const [quantityById, setQuantityById] = useState<Record<string, number>>({})
+  const [quantityById, setQuantityById] = useState<Record<string, number>>(() => {
+    const init: Record<string, number> = {}
+    for (const sel of resolvedInitialSelections) {
+      if (sel.quantity && sel.quantity > 1) init[sel.addOnId] = sel.quantity
+    }
+    return init
+  })
 
   const singleVariant = plan.variants.find((v) => v.variantType === 'SINGLE')
   const coupleVariant = plan.variants.find((v) => v.variantType === 'COUPLE')
@@ -412,6 +446,8 @@ export function MembershipDetailConfigurator({
           plan={plan}
           isAuthenticated={isAuthenticated}
           addOns={addOns}
+          initialVariant={initialVariant}
+          initialDuration={initialDuration}
           selectedAddOnSelections={selectedAddOns}
           onRemoveAddOn={(id) =>
             setSelectedAddOns((prev) => prev.filter((item) => item.addOnId !== id))

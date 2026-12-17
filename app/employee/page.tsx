@@ -40,7 +40,8 @@ export default async function EmployeeSchedulePage() {
           }
         }
       },
-      orderBy: { visit: { scheduledStart: 'asc' } }
+      orderBy: { visit: { scheduledStart: 'desc' } },
+      take: 100,
     }),
     employee.status === "ACTIVE"
       ? getEmployeeEscortAssignmentsCore(employee.id, db)

@@ -5,7 +5,6 @@ import Link from "next/link"
 import { Shield, Clock, CalendarDays, CheckCircle2, Receipt, AlertCircle, Fingerprint, Plane, PackagePlus } from "lucide-react"
 import { initiateRenewalCheckout } from "@/app/actions/checkout"
 import { getMemberOutOfStationStateCore } from "@/lib/services/out-of-station"
-import { getMemberAddOnsStateCore } from "@/lib/services/add-ons/purchases"
 import { formatDisplayDate, parseCalendarDateKey } from "@/lib/services/out-of-station/date-utils"
 
 export default async function DashboardPage({
@@ -13,23 +12,48 @@ export default async function DashboardPage({
 }: {
   searchParams?: Promise<{ renewal?: string }>
 }) {
-  const params = (await searchParams) || {}
-  const session = await auth()
-  const subscription = await getUserSubscription()
-  const renewalState = await getUserRenewalState()
-  
-  let memberProfile = null;
-  let oosState: Awaited<ReturnType<typeof getMemberOutOfStationStateCore>> | null = null;
-  let addOnsState: Awaited<ReturnType<typeof getMemberAddOnsStateCore>> | null = null;
-  if (session?.user?.id) {
-    [memberProfile, oosState, addOnsState] = await Promise.all([
-      db.memberProfile.findUnique({
-        where: { userId: session.user.id }
-      }),
-      getMemberOutOfStationStateCore(session.user.id, db),
-      getMemberAddOnsStateCore(session.user.id, db),
-    ])
-  }
+  const [params, session] = await Promise.all([
+    searchParams ? searchParams.then((v) => v || {}).catch(() => ({} as { renewal?: string })) : Promise.resolve({} as { renewal?: string }),
+    auth(),
+  ])
+
+  const userId = session?.user?.id
+  const [
+    subscription,
+    renewalState,
+    memberProfile,
+    oosState,
+    memberAddOnPurchases,
+  ] = userId
+    ? await Promise.all([
+        getUserSubscription(),
+        getUserRenewalState(),
+        db.memberProfile.findUnique({ where: { userId }, select: { memberId: true } }),
+        getMemberOutOfStationStateCore(userId, db).catch(() => null),
+        db.addOnPurchase.findMany({
+          where: { userId },
+          orderBy: { createdAt: "desc" },
+          take: 20,
+          select: {
+            id: true,
+            purchaseNumber: true,
+            addOnNameSnapshot: true,
+            billingModel: true,
+            status: true,
+            paymentStatus: true,
+            approvalStatus: true,
+            expiresAt: true,
+            totalHoursPurchased: true,
+            hoursRemaining: true,
+          },
+        }),
+      ])
+    : [null, null, null, null, []]
+
+  const activeAddOns = memberAddOnPurchases.filter((p) => p.status === "ACTIVE")
+  const pendingApprovalAddOns = memberAddOnPurchases.filter(
+    (p) => p.paymentStatus === "PAID" && (p.status === "PENDING_APPROVAL" || p.approvalStatus === "PENDING_APPROVAL")
+  )
 
   return (
     <div className="space-y-6">
@@ -134,7 +158,9 @@ export default async function DashboardPage({
                 subscription.status === 'EXPIRED' ? 'bg-red-500/20 text-red-300 border border-red-500/30' :
                 'bg-slate-500/20 text-slate-300 border border-slate-500/30'}`}
             >
-              {subscription.status}
+              {subscription.status === "PENDING" && subscription.approvalStatus === "PENDING_APPROVAL"
+                ? "PAID · PENDING APPROVAL"
+                : subscription.status}
             </span>
           </div>
 
@@ -194,6 +220,15 @@ export default async function DashboardPage({
             )}
           </div>
           
+          {subscription.status === "PENDING" && subscription.approvalStatus === "PENDING_APPROVAL" && (
+            <div className="bg-amber-50 px-6 py-4 border-t border-amber-200 text-xs text-amber-900 flex items-center gap-2">
+              <Clock className="h-4 w-4 text-amber-700 shrink-0" />
+              <span>
+                Your payment has been received. Our care coordination team is reviewing and activating your membership shortly.
+              </span>
+            </div>
+          )}
+
           {subscription.status === 'EXPIRED' && !renewalState && (
             <div className="bg-red-500/10 px-6 py-4 border-t border-red-500/20 flex justify-between items-center">
               <p className="text-sm text-red-800 dark:text-red-300 font-medium">Your membership has expired.</p>
@@ -234,7 +269,7 @@ export default async function DashboardPage({
           <div className="flex items-center gap-2">
             <PackagePlus className="h-5 w-5 text-[#B08A4A]" />
             <h2 className="text-base font-semibold text-[#091329] dark:text-white">
-              Active Add-On Services ({addOnsState?.activeAddOns?.length || 0})
+              Add-On Services ({activeAddOns.length} Active{pendingApprovalAddOns.length > 0 ? ` · ${pendingApprovalAddOns.length} Pending Approval` : ""})
             </h2>
           </div>
           <Link
@@ -244,13 +279,24 @@ export default async function DashboardPage({
             Browse / Purchase Add-Ons →
           </Link>
         </div>
-        {!addOnsState?.activeAddOns?.length ? (
+        {activeAddOns.length === 0 && pendingApprovalAddOns.length === 0 ? (
           <p className="text-xs text-muted-foreground">
             No active add-on services. You can add OHA Lite, OHA, 10-Hour OHA, or Adhoc OHA hours anytime.
           </p>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {addOnsState.activeAddOns.map((a: any) => (
+            {pendingApprovalAddOns.map((a) => (
+              <div key={a.id} className="rounded-lg border border-amber-200 bg-amber-50/60 p-3 text-xs space-y-1">
+                <div className="flex justify-between font-semibold text-amber-950">
+                  <span>{a.addOnNameSnapshot}</span>
+                  <span className="font-mono text-amber-800">{a.purchaseNumber}</span>
+                </div>
+                <p className="text-amber-900 font-medium">
+                  Payment Verified · Pending Admin Approval
+                </p>
+              </div>
+            ))}
+            {activeAddOns.map((a) => (
               <div key={a.id} className="rounded-lg border border-emerald-200 bg-emerald-50/40 p-3 text-xs space-y-1">
                 <div className="flex justify-between font-semibold text-slate-900">
                   <span>{a.addOnNameSnapshot}</span>

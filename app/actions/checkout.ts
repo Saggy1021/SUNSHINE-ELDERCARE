@@ -331,5 +331,61 @@ export async function verifyRazorpayCheckoutAction(input: {
     return { success: false, error: result.error || 'Settlement failed.' }
   }
 
-  return { success: true, alreadyVerified: result.alreadyVerified }
+  return { success: true, alreadyVerified: result.alreadyVerified, invoiceId }
+}
+
+/**
+ * Authoritative server action for Step 4 of continuous Public Checkout (/checkout).
+ * Creates an atomic, idempotent Invoice + CarePlan line item + distinct AddOnPurchase rows
+ * from server-side catalog prices, returning invoiceId + Razorpay-ready parameters.
+ */
+export async function createCombinedCheckoutOrderAction(input: {
+  planSlug: string
+  variantType: 'SINGLE' | 'COUPLE'
+  months: number
+  addOns?: Array<{ addOnIdOrSlug: string; durationMonths?: number | null; quantity?: number | null }>
+  idempotencyKey?: string | null
+  correlationId?: string | null
+}) {
+  const session = await auth()
+  if (!session?.user?.id) {
+    return { success: false as const, error: 'Please sign in or create an account to confirm your order.' }
+  }
+
+  try {
+    await RateLimitService.checkLimit('FINANCIAL')
+  } catch {
+    return { success: false as const, error: 'Too many requests. Please wait a moment and try again.' }
+  }
+
+  const { createCombinedCheckoutOrderCore } = await import('@/lib/services/checkout/public-checkout')
+  const orderRes = await createCombinedCheckoutOrderCore(
+    {
+      userId: session.user.id,
+      planSlug: input.planSlug,
+      variantType: input.variantType,
+      months: Number(input.months),
+      addOns: input.addOns || [],
+      idempotencyKey: input.idempotencyKey || null,
+      correlationId: input.correlationId || null,
+    },
+    db
+  )
+
+  if (!orderRes.success || !orderRes.invoice) {
+    return {
+      success: false as const,
+      error: orderRes.error || 'Failed to prepare checkout order.',
+      correlationId: orderRes.correlationId,
+    }
+  }
+
+  return {
+    success: true as const,
+    invoiceId: orderRes.invoice.id as string,
+    referenceNumber: orderRes.invoice.referenceNumber as string,
+    alreadyPaid: Boolean(orderRes.alreadyPaid),
+    total: Number(orderRes.invoice.total || 0),
+    correlationId: orderRes.correlationId,
+  }
 }

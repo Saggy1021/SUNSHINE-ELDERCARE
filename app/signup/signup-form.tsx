@@ -59,12 +59,14 @@ export function SignupForm({ addOns = [] }: { addOns?: any[] }) {
   })
 
   const buildEffectiveCallbackUrl = () => {
-    if (!callbackCtx.isRenewalFlow && !carriedPlanSlug) return baseCallbackUrl
-    const target = callbackCtx.isRenewalFlow
+    const hasPackageSelectionFlow = callbackCtx.isCheckoutFlow || callbackCtx.isRenewalFlow
+    if (!hasPackageSelectionFlow && !carriedPlanSlug) return baseCallbackUrl
+    const targetPath = callbackCtx.isRenewalFlow ? '/dashboard/renew' : '/checkout'
+    const target = hasPackageSelectionFlow
       ? new URL(baseCallbackUrl, 'https://www.sunshineeldercare.in')
-      : new URL('/dashboard/renew', 'https://www.sunshineeldercare.in')
+      : new URL(targetPath, 'https://www.sunshineeldercare.in')
 
-    if (!callbackCtx.isRenewalFlow && carriedPlanSlug) {
+    if (!hasPackageSelectionFlow && carriedPlanSlug) {
       target.searchParams.set('plan', carriedPlanSlug)
       if (carriedVariant) target.searchParams.set('variant', carriedVariant)
       if (carriedDuration) target.searchParams.set('duration', String(carriedDuration))
@@ -106,7 +108,9 @@ export function SignupForm({ addOns = [] }: { addOns?: any[] }) {
     }
 
     const effectiveCallbackUrl = buildEffectiveCallbackUrl()
-    const isRenewContinuation = effectiveCallbackUrl.startsWith('/dashboard/renew')
+    const isRenewContinuation =
+      effectiveCallbackUrl.startsWith('/dashboard/renew') ||
+      effectiveCallbackUrl.startsWith('/checkout')
 
     if (selectedAddOns.length > 0) {
       formData.set(

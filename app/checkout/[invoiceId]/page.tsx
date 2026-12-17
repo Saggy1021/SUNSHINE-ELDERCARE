@@ -59,9 +59,9 @@ export default async function InvoiceReviewPage({ params, searchParams }: Props)
     notFound()
   }
 
-  // Redirect if already paid
-  if (invoice.status === 'PAID') {
-    redirect('/dashboard') // Or success page
+  // Redirect if already paid to dedicated confirmation page
+  if (invoice.status === 'PAID' || invoice.paymentStatus === 'PAID') {
+    redirect(`/checkout/${encodeURIComponent(invoiceId)}/confirmation`)
   }
 
   const item = invoice.lineItems[0]

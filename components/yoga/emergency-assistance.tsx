@@ -4,7 +4,13 @@ import { ShieldAlert, MapPin, Ambulance, Hospital } from 'lucide-react'
 export function EmergencyAssistance() {
   return (
     <section id="emergency-assistance" className="relative overflow-hidden bg-primary py-24 sm:py-32 text-primary-foreground">
-      <div className="absolute inset-0 opacity-10 bg-[url('/images/pattern-bg.png')] bg-repeat" />
+      <div
+        className="absolute inset-0 opacity-10"
+        style={{
+          backgroundImage: 'radial-gradient(circle at 1px 1px, currentColor 1px, transparent 0)',
+          backgroundSize: '24px 24px',
+        }}
+      />
       
       <div className="relative mx-auto max-w-7xl px-5 sm:px-8">
         <div className="grid gap-12 lg:grid-cols-2 lg:gap-16 items-center">

@@ -38,8 +38,8 @@ import { VisitStatusIndicator } from "./VisitStatusIndicator";
 import {
   BirthdayCalendarPayload,
   BirthdayEntry,
-  BirthdayCalendarService,
-} from "@/lib/services/birthday-calendar";
+  BirthdayCalendarHelpers,
+} from "@/lib/services/birthday-calendar-helpers";
 import {
   ScheduleVisitDTO,
   CareScheduleFormData,
@@ -470,7 +470,7 @@ export function VisitScheduleCalendar({
     const entries = [...(birthdaysByDateKey.get(`${mStr}-${dStr}`) || [])];
 
     // If non-leap year and date is Feb 28, include leap day (Feb 29) birthdays
-    if (!BirthdayCalendarService.isLeapYear(parts.year) && parts.month === 2 && parts.day === 28) {
+    if (!BirthdayCalendarHelpers.isLeapYear(parts.year) && parts.month === 2 && parts.day === 28) {
       const leapEntries = birthdaysByDateKey.get("02-29") || [];
       entries.push(...leapEntries);
     }

@@ -95,7 +95,7 @@ export function RazorpayCheckoutButton({
             });
 
             if (verifyRes.success) {
-              window.location.href = '/dashboard?payment=verified';
+              window.location.href = `/checkout/${encodeURIComponent(invoiceId)}/confirmation`;
             } else {
               setError(verifyRes.error || 'Payment verification failed.');
               setVerifying(false);

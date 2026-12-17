@@ -67,6 +67,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
 
   const navItems = [
     { name: "Dashboard", href: "/admin", icon: <Activity className="h-4 w-4" /> },
+    { name: "Orders & Approvals", href: "/admin/orders", icon: <Package className="h-4 w-4" /> },
     { name: "Members", href: "/admin/members", icon: <Users className="h-4 w-4" /> },
     { name: "Events", href: "/admin/events", icon: <CalendarDays className="h-4 w-4" /> },
     { name: "Renewals", href: "/admin/renewals", icon: <RefreshCw className="h-4 w-4" /> },

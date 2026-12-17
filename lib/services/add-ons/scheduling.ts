@@ -72,6 +72,13 @@ export async function scheduleAddOnVisitCore(
     };
   }
 
+  if (purchase.approvalStatus && purchase.approvalStatus !== "APPROVED") {
+    return {
+      success: false,
+      error: "Add-on service must be approved by an administrator before scheduling or assigning staff.",
+    };
+  }
+
   if (purchase.expiresAt && new Date(purchase.expiresAt) < input.scheduledStart) {
     return {
       success: false,
@@ -212,6 +219,11 @@ export async function scheduleAddOnVisitCore(
           },
         });
       }
+
+      await tx.addOnPurchase.update({
+        where: { id: purchase.id },
+        data: { fulfillmentStatus: "SCHEDULED" },
+      });
 
       await tx.auditLog.create({
         data: {

@@ -126,14 +126,15 @@ model VerificationToken {
 // --- Care Plan Catalog (Source of Truth: Sunshine Elder Care Package) ---
 
 model CarePlan {
-  id              String            @id @default(cuid())
-  slug            String            @unique // e.g. shield-shine, semi-shield-shine, life-line-care
-  name            String // exact name from source document
-  active          Boolean           @default(true)
-  sortOrder       Int               @default(0)
-  variants        CarePlanVariant[]
-  subscriptions   Subscription[]
-  renewalRequests RenewalRequest[]
+  id               String            @id @default(cuid())
+  slug             String            @unique // e.g. shield-shine, semi-shield-shine, life-line-care
+  name             String // exact name from source document
+  active           Boolean           @default(true)
+  requiresApproval Boolean           @default(true)
+  sortOrder        Int               @default(0)
+  variants         CarePlanVariant[]
+  subscriptions    Subscription[]
+  renewalRequests  RenewalRequest[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -204,8 +205,9 @@ model AddOn {
   billingModel      String  @default("RECURRING_DURATION") // RECURRING_DURATION | HOUR_PACKAGE | ADHOC_HOURLY | ONE_TIME
   taxMode           String  @default("STANDARD_GST") // STANDARD_GST | EXEMPT | ZERO_RATED
   taxClassification String?
-  defaultHours      Float?
-  requiresScheduling Boolean @default(true)
+  defaultHours        Float?
+  requiresScheduling  Boolean @default(true)
+  requiresApproval    Boolean @default(false)
   allowMultipleActive Boolean @default(true)
   sortOrder         Int     @default(0)
   active            Boolean @default(true)
@@ -309,8 +311,12 @@ model Invoice {
   total     Decimal
   currency  String   @default("INR")
 
-  status        String @default("DRAFT") // DRAFT, ISSUED, PAID, VOID
-  paymentStatus String @default("UNPAID") // UNPAID, PAID, FAILED
+  status           String @default("DRAFT") // DRAFT, ISSUED, PAID, VOID
+  paymentStatus    String @default("UNPAID") // UNPAID, PAID, FAILED
+  source           String @default("STANDARD") // PUBLIC_CHECKOUT, RENEWAL_CHECKOUT, ADDON_CHECKOUT, ADMIN_MANUAL, STANDARD
+  carePlanSlug     String?
+  variantType      String?
+  durationMonths   Int?
 
   issueDate DateTime  @default(now())
   dueDate   DateTime?
@@ -369,8 +375,15 @@ model Subscription {
   endDate         DateTime?
   originalEndDate DateTime? // Preserved baseline expiry before Out of Station validity extensions
 
-  status           String    @default("PENDING") // PENDING, APPROVED, SCHEDULED, ACTIVE, EXPIRING, EXPIRED, SUSPENDED, CANCELLED
-  providerSubId    String?   @unique // Provider-independent external reference
+  status              String    @default("PENDING") // PENDING, APPROVED, SCHEDULED, ACTIVE, EXPIRING, EXPIRED, SUSPENDED, CANCELLED
+  approvalStatus      String    @default("APPROVED") // PENDING_APPROVAL, APPROVED, REJECTED
+  requiresAdminReview Boolean   @default(false)
+  approvedById        String?
+  approvedAt          DateTime?
+  approvalNotes       String?   @db.Text
+  rejectedReason      String?   @db.Text
+  checkoutOrderRef    String?
+  providerSubId       String?   @unique // Provider-independent external reference
   currentPeriodEnd DateTime?
 
   user       User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -2180,9 +2193,15 @@ model AddOnPurchase {
   taxTreatmentSnapshot    String  @default("NON_GST_SERVICE_INVOICE") // GST_TAX_INVOICE | NON_GST_SERVICE_INVOICE
 
   // Lifecycle & Settlement
-  status         String    @default("PENDING_PAYMENT") // PENDING_PAYMENT | ACTIVE | EXPIRED | DEPLETED | CANCELLED | REFUNDED
-  paymentStatus  String    @default("UNPAID") // UNPAID | VERIFICATION_PENDING | PAID | FAILED | REFUNDED
-  source         String    @default("MEMBER_PORTAL") // MEMBER_PORTAL | SIGNUP | RENEWAL | ADMIN_MANUAL
+  status              String    @default("PENDING_PAYMENT") // PENDING_PAYMENT | PENDING_APPROVAL | ACTIVE | EXPIRED | DEPLETED | CANCELLED | REFUNDED | REJECTED
+  paymentStatus       String    @default("UNPAID") // UNPAID | VERIFICATION_PENDING | PAID | FAILED | REFUNDED
+  approvalStatus      String    @default("APPROVED") // PENDING_APPROVAL | APPROVED | REJECTED
+  requiresAdminReview Boolean   @default(false)
+  approvedById        String?
+  approvedAt          DateTime?
+  rejectionReason     String?   @db.Text
+  fulfillmentStatus   String    @default("NOT_SCHEDULED") // NOT_SCHEDULED | SCHEDULED | IN_PROGRESS | COMPLETED
+  source              String    @default("MEMBER_PORTAL") // MEMBER_PORTAL | SIGNUP | RENEWAL | PUBLIC_CHECKOUT | ADMIN_MANUAL
   invoiceId      String?
   idempotencyKey String?   @unique
   purchasedAt    DateTime  @default(now())

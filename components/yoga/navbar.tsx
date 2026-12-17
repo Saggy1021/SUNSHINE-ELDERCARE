@@ -24,14 +24,16 @@ export function Navbar({ isAuthenticated = false }: { isAuthenticated?: boolean 
 
   // Portal routes have their own workspace navigation header; do not render public marketing navbar
   const isPortal = pathname?.startsWith('/admin') || pathname?.startsWith('/dashboard') || pathname?.startsWith('/employee')
-  if (isPortal) return null
 
   useEffect(() => {
+    if (isPortal) return
     const onScroll = () => setScrolled(window.scrollY > 40)
     onScroll()
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => window.removeEventListener('scroll', onScroll)
-  }, [])
+  }, [isPortal])
+
+  if (isPortal) return null
 
   return (
     <header

@@ -1,0 +1,527 @@
+import { db as defaultDb } from "@/lib/db";
+import { calculateEndDate } from "@/lib/services/dates";
+import { logger } from "@/lib/logger";
+
+export interface UnifiedAdminOrderRow {
+  invoiceId: string;
+  orderRef: string;
+  source: string;
+  userId: string;
+  memberId: string | null;
+  memberName: string;
+  memberEmail: string;
+  memberPhone: string | null;
+  membershipPackage: string | null;
+  membershipVariant: string | null;
+  membershipDurationMonths: number | null;
+  subscriptionId: string | null;
+  totalAmount: number;
+  paymentStatus: string;
+  membershipApprovalStatus: string; // PENDING_APPROVAL | APPROVED | REJECTED | N/A
+  addOnApprovalStatus: string; // PENDING_APPROVAL | PARTIAL | APPROVED | REJECTED | N/A
+  serviceActivationStatus: string; // ACTIVE | PENDING | SCHEDULED | REJECTED | INACTIVE
+  assignedEmployees: string[];
+  serviceFulfillmentStatus: string; // NOT_SCHEDULED | SCHEDULED | IN_PROGRESS | COMPLETED
+  submittedAt: string;
+  paidAt: string | null;
+  addOns: Array<{
+    id: string;
+    purchaseNumber: string;
+    name: string;
+    billingModel: string;
+    durationMonths: number | null;
+    quantity: number;
+    totalHoursPurchased: number | null;
+    hoursRemaining: number | null;
+    totalAmount: number;
+    status: string;
+    paymentStatus: string;
+    approvalStatus: string;
+    fulfillmentStatus: string;
+    approvedAt: string | null;
+  }>;
+}
+
+function resolveMemberName(user: any): string {
+  const mp = user?.memberProfile;
+  if (mp?.firstName) {
+    return [mp.salutation, mp.firstName, mp.lastName].filter(Boolean).join(" ").trim();
+  }
+  return user?.name || user?.email || "Member";
+}
+
+/**
+ * Queries unified public/member orders (Invoices linked to memberships and/or add-ons)
+ * with strictly separated Payment, Membership Approval, Add-On Approval, Service Activation,
+ * Employee Assignment, and Service Fulfilment statuses.
+ */
+export async function getAdminUnifiedOrdersCore(
+  database: any = defaultDb,
+  limit: number = 100
+): Promise<UnifiedAdminOrderRow[]> {
+  const invoices = await database.invoice.findMany({
+    where: {
+      OR: [
+        { source: "PUBLIC_CHECKOUT" },
+        { planId: { not: null } },
+        { addOnPurchases: { some: {} } },
+      ],
+    },
+    include: {
+      lineItems: true,
+      user: {
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          memberProfile: {
+            select: {
+              memberId: true,
+              salutation: true,
+              firstName: true,
+              lastName: true,
+              mobileNumber: true,
+            },
+          },
+          subscriptions: {
+            orderBy: { createdAt: "desc" },
+            take: 10,
+            include: { carePlan: { select: { name: true, slug: true } } },
+          },
+        },
+      },
+      addOnPurchases: {
+        orderBy: { createdAt: "asc" },
+        include: {
+          careVisits: {
+            select: {
+              status: true,
+              assignedEmp: { select: { firstName: true, lastName: true } },
+            },
+          },
+        },
+      },
+      payments: {
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: { status: true, paymentMethod: true, reference: true },
+      },
+    },
+    orderBy: { createdAt: "desc" },
+    take: limit,
+  });
+
+  const rows: UnifiedAdminOrderRow[] = [];
+
+  for (const inv of invoices) {
+    const orderRef = inv.invoiceNumber || inv.referenceNumber;
+    const latestPay = inv.payments?.[0];
+    const paymentStatus =
+      inv.paymentStatus === "PAID" || inv.status === "PAID" || latestPay?.status === "VERIFIED"
+        ? "PAID"
+        : latestPay?.status === "VERIFICATION_PENDING"
+        ? "VERIFICATION_PENDING"
+        : inv.paymentStatus || "UNPAID";
+
+    const careLine = inv.lineItems?.find(
+      (li: any) =>
+        li.taxClassification === "CARE_PLAN_GST" ||
+        (inv.planId && !String(li.description || "").startsWith("Add-on Service:"))
+    );
+
+    const matchingSub =
+      (inv.user?.subscriptions || []).find(
+        (s: any) =>
+          s.checkoutOrderRef === orderRef ||
+          (inv.planId &&
+            (s.carePlan?.slug === inv.planId || s.planId === inv.planId || s.carePlanId === inv.planId))
+      ) || null;
+
+    let membershipApprovalStatus = "N/A";
+    let serviceActivationStatus = "INACTIVE";
+
+    if (careLine || inv.planId) {
+      if (matchingSub) {
+        membershipApprovalStatus = matchingSub.approvalStatus || (matchingSub.status === "ACTIVE" ? "APPROVED" : "PENDING_APPROVAL");
+        serviceActivationStatus = matchingSub.status;
+      } else {
+        membershipApprovalStatus = paymentStatus === "PAID" ? "PENDING_APPROVAL" : "AWAITING_PAYMENT";
+        serviceActivationStatus = "INACTIVE";
+      }
+    }
+
+    const addOns = (inv.addOnPurchases || []).map((a: any) => ({
+      id: a.id,
+      purchaseNumber: a.purchaseNumber,
+      name: a.addOnNameSnapshot,
+      billingModel: a.billingModel,
+      durationMonths: a.durationMonths ?? null,
+      quantity: a.quantity ?? 1,
+      totalHoursPurchased: a.totalHoursPurchased ?? null,
+      hoursRemaining: a.hoursRemaining ?? null,
+      totalAmount: Number(a.totalAmount || 0),
+      status: a.status,
+      paymentStatus: a.paymentStatus,
+      approvalStatus: a.approvalStatus || "APPROVED",
+      fulfillmentStatus: a.fulfillmentStatus || "NOT_SCHEDULED",
+      approvedAt: a.approvedAt ? new Date(a.approvedAt).toISOString() : null,
+    }));
+
+    let addOnApprovalStatus = "N/A";
+    if (addOns.length > 0) {
+      const pendingCount = addOns.filter((a: any) => a.approvalStatus === "PENDING_APPROVAL").length;
+      const approvedCount = addOns.filter((a: any) => a.approvalStatus === "APPROVED").length;
+      const rejectedCount = addOns.filter((a: any) => a.approvalStatus === "REJECTED").length;
+      if (pendingCount === addOns.length) addOnApprovalStatus = "PENDING_APPROVAL";
+      else if (approvedCount === addOns.length) addOnApprovalStatus = "APPROVED";
+      else if (rejectedCount === addOns.length) addOnApprovalStatus = "REJECTED";
+      else addOnApprovalStatus = pendingCount > 0 ? "PARTIAL_PENDING" : "MIXED";
+    }
+
+    if (!careLine && !inv.planId && addOns.length > 0) {
+      const activeAddOn = addOns.some((a: any) => a.status === "ACTIVE");
+      serviceActivationStatus = activeAddOn
+        ? "ACTIVE"
+        : addOns.some((a: any) => a.status === "PENDING_APPROVAL")
+        ? "PENDING_APPROVAL"
+        : "INACTIVE";
+    }
+
+    const assignedSet = new Set<string>();
+    let fulfillment = "NOT_SCHEDULED";
+    for (const a of inv.addOnPurchases || []) {
+      for (const v of a.careVisits || []) {
+        if (v.assignedEmp) {
+          assignedSet.add(`${v.assignedEmp.firstName} ${v.assignedEmp.lastName}`.trim());
+        }
+        if (v.status === "COMPLETED") fulfillment = "COMPLETED";
+        else if (v.status === "IN_PROGRESS" && fulfillment !== "COMPLETED") fulfillment = "IN_PROGRESS";
+        else if (fulfillment === "NOT_SCHEDULED") fulfillment = "SCHEDULED";
+      }
+      if (a.fulfillmentStatus && a.fulfillmentStatus !== "NOT_SCHEDULED" && fulfillment === "NOT_SCHEDULED") {
+        fulfillment = a.fulfillmentStatus;
+      }
+    }
+
+    rows.push({
+      invoiceId: inv.id,
+      orderRef,
+      source: inv.source || "STANDARD",
+      userId: inv.userId,
+      memberId: inv.user?.memberProfile?.memberId || null,
+      memberName: resolveMemberName(inv.user),
+      memberEmail: inv.user?.email || inv.customerEmail || "",
+      memberPhone: inv.user?.memberProfile?.mobileNumber || inv.customerPhone || null,
+      membershipPackage: careLine?.planName || matchingSub?.carePlan?.name || inv.planId || null,
+      membershipVariant: careLine?.variantType || matchingSub?.variantType || inv.variantType || null,
+      membershipDurationMonths:
+        careLine?.durationMonths || matchingSub?.durationMonths || inv.durationMonths || null,
+      subscriptionId: matchingSub?.id || null,
+      totalAmount: Number(inv.total || 0),
+      paymentStatus,
+      membershipApprovalStatus,
+      addOnApprovalStatus,
+      serviceActivationStatus,
+      assignedEmployees: Array.from(assignedSet),
+      serviceFulfillmentStatus: fulfillment,
+      submittedAt: new Date(inv.createdAt).toISOString(),
+      paidAt: inv.paidDate ? new Date(inv.paidDate).toISOString() : null,
+      addOns,
+    });
+  }
+
+  return rows;
+}
+
+/**
+ * Approves and activates a paid membership Subscription that was held in PENDING_APPROVAL.
+ * Strictly requires verified payment when linked to a checkoutOrderRef invoice.
+ */
+export async function adminApproveSubscriptionOrderCore(
+  subscriptionId: string,
+  adminUserId: string,
+  notes?: string | null,
+  database: any = defaultDb
+) {
+  const now = new Date();
+  const sub = await database.subscription.findUnique({
+    where: { id: subscriptionId },
+    include: {
+      carePlan: { select: { name: true } },
+      user: { select: { id: true, email: true, name: true } },
+    },
+  });
+
+  if (!sub) {
+    return { success: false, error: "Membership subscription record not found." };
+  }
+
+  if (sub.approvalStatus === "APPROVED" && sub.status === "ACTIVE") {
+    return { success: true, alreadyApproved: true, subscription: sub };
+  }
+
+  if (sub.checkoutOrderRef) {
+    const inv = await database.invoice.findFirst({
+      where: {
+        OR: [{ invoiceNumber: sub.checkoutOrderRef }, { referenceNumber: sub.checkoutOrderRef }],
+      },
+      select: { id: true, paymentStatus: true },
+    });
+    if (inv && inv.paymentStatus !== "PAID") {
+      return {
+        success: false,
+        error: "Cannot approve membership before payment verification completes.",
+      };
+    }
+  }
+
+  const startDate = sub.startDate || now;
+  const endDate =
+    sub.endDate || calculateEndDate(startDate, Number(sub.durationMonths || 1));
+
+  const updated = await database.$transaction(async (tx: any) => {
+    // Expire any older ACTIVE membership for this member only upon explicit approval
+    await tx.subscription.updateMany({
+      where: {
+        userId: sub.userId,
+        id: { not: sub.id },
+        status: "ACTIVE",
+      },
+      data: { status: "EXPIRED", endDate: now },
+    });
+
+    const nextSub = await tx.subscription.update({
+      where: { id: sub.id },
+      data: {
+        status: startDate > now ? "SCHEDULED" : "ACTIVE",
+        approvalStatus: "APPROVED",
+        requiresAdminReview: false,
+        approvedById: adminUserId,
+        approvedAt: now,
+        approvalNotes: notes?.trim() || null,
+        startDate,
+        endDate,
+      },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        actorUserId: adminUserId,
+        action: "MEMBERSHIP_ORDER_APPROVED",
+        entityType: "Subscription",
+        entityId: sub.id,
+        metadata: {
+          userId: sub.userId,
+          checkoutOrderRef: sub.checkoutOrderRef,
+          startDate: startDate.toISOString(),
+          endDate: endDate.toISOString(),
+          notes: notes?.trim() || null,
+        },
+      },
+    });
+
+    return nextSub;
+  });
+
+  logger.info("MEMBERSHIP_ORDER_APPROVED", {
+    subscriptionId: sub.id,
+    userId: sub.userId,
+    adminUserId,
+  });
+
+  return { success: true, alreadyApproved: false, subscription: updated };
+}
+
+export async function adminRejectSubscriptionOrderCore(
+  subscriptionId: string,
+  adminUserId: string,
+  reason: string,
+  database: any = defaultDb
+) {
+  const cleanReason = String(reason || "").trim();
+  if (!cleanReason) {
+    return { success: false, error: "A rejection reason is mandatory." };
+  }
+
+  const sub = await database.subscription.findUnique({ where: { id: subscriptionId } });
+  if (!sub) {
+    return { success: false, error: "Membership subscription record not found." };
+  }
+
+  const now = new Date();
+  const updated = await database.$transaction(async (tx: any) => {
+    const nextSub = await tx.subscription.update({
+      where: { id: sub.id },
+      data: {
+        status: "CANCELLED",
+        approvalStatus: "REJECTED",
+        approvedById: adminUserId,
+        approvedAt: now,
+        rejectedReason: cleanReason,
+      },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        actorUserId: adminUserId,
+        action: "MEMBERSHIP_ORDER_REJECTED",
+        entityType: "Subscription",
+        entityId: sub.id,
+        metadata: {
+          userId: sub.userId,
+          reason: cleanReason,
+        },
+      },
+    });
+
+    return nextSub;
+  });
+
+  return { success: true, subscription: updated };
+}
+
+export async function adminApproveAddOnPurchaseCore(
+  purchaseId: string,
+  adminUserId: string,
+  notes?: string | null,
+  database: any = defaultDb
+) {
+  const now = new Date();
+  const purchase = await database.addOnPurchase.findUnique({
+    where: { id: purchaseId },
+    include: { addOn: true },
+  });
+
+  if (!purchase) {
+    return { success: false, error: "Add-on purchase record not found." };
+  }
+
+  if (purchase.paymentStatus !== "PAID") {
+    return {
+      success: false,
+      error: "Cannot approve add-on service before payment is verified as PAID.",
+    };
+  }
+
+  if (purchase.approvalStatus === "APPROVED" && purchase.status === "ACTIVE") {
+    return { success: true, alreadyApproved: true, purchase };
+  }
+
+  const expiresAt =
+    purchase.billingModel === "RECURRING_DURATION" && purchase.durationMonths
+      ? calculateEndDate(now, purchase.durationMonths)
+      : purchase.expiresAt;
+
+  const updated = await database.$transaction(async (tx: any) => {
+    const activeSub =
+      !purchase.subscriptionId
+        ? await tx.subscription.findFirst({
+            where: { userId: purchase.userId, status: { in: ["ACTIVE", "SCHEDULED", "PENDING"] } },
+            orderBy: { createdAt: "desc" },
+            select: { id: true },
+          })
+        : null;
+
+    const resolvedSubId = purchase.subscriptionId || activeSub?.id || null;
+
+    const nextPurchase = await tx.addOnPurchase.update({
+      where: { id: purchase.id },
+      data: {
+        status: "ACTIVE",
+        approvalStatus: "APPROVED",
+        requiresAdminReview: false,
+        approvedById: adminUserId,
+        approvedAt: now,
+        activatedAt: purchase.activatedAt || now,
+        expiresAt,
+        ...(resolvedSubId && !purchase.subscriptionId ? { subscriptionId: resolvedSubId } : {}),
+        ...(notes?.trim() ? { notes: notes.trim() } : {}),
+      },
+    });
+
+    if (resolvedSubId && typeof tx.subscriptionAddOn?.findFirst === "function") {
+      const existingLink = await tx.subscriptionAddOn.findFirst({
+        where: { subscriptionId: resolvedSubId, addOnId: purchase.addOnId },
+      });
+      if (!existingLink) {
+        await tx.subscriptionAddOn
+          .create({ data: { subscriptionId: resolvedSubId, addOnId: purchase.addOnId } })
+          .catch(() => {});
+      }
+    }
+
+    await tx.auditLog.create({
+      data: {
+        actorUserId: adminUserId,
+        action: "ADDON_ORDER_APPROVED",
+        entityType: "AddOnPurchase",
+        entityId: purchase.id,
+        metadata: {
+          purchaseNumber: purchase.purchaseNumber,
+          userId: purchase.userId,
+          expiresAt: expiresAt ? expiresAt.toISOString() : null,
+          notes: notes?.trim() || null,
+        },
+      },
+    });
+
+    return nextPurchase;
+  });
+
+  logger.info("ADDON_ORDER_APPROVED", {
+    purchaseId: purchase.id,
+    purchaseNumber: purchase.purchaseNumber,
+    adminUserId,
+  });
+
+  return { success: true, alreadyApproved: false, purchase: updated };
+}
+
+export async function adminRejectAddOnPurchaseCore(
+  purchaseId: string,
+  adminUserId: string,
+  reason: string,
+  database: any = defaultDb
+) {
+  const cleanReason = String(reason || "").trim();
+  if (!cleanReason) {
+    return { success: false, error: "A rejection reason is mandatory." };
+  }
+
+  const purchase = await database.addOnPurchase.findUnique({ where: { id: purchaseId } });
+  if (!purchase) {
+    return { success: false, error: "Add-on purchase record not found." };
+  }
+
+  const now = new Date();
+  const updated = await database.$transaction(async (tx: any) => {
+    const nextPurchase = await tx.addOnPurchase.update({
+      where: { id: purchase.id },
+      data: {
+        status: "REJECTED",
+        approvalStatus: "REJECTED",
+        approvedById: adminUserId,
+        approvedAt: now,
+        rejectionReason: cleanReason,
+      },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        actorUserId: adminUserId,
+        action: "ADDON_ORDER_REJECTED",
+        entityType: "AddOnPurchase",
+        entityId: purchase.id,
+        metadata: {
+          purchaseNumber: purchase.purchaseNumber,
+          userId: purchase.userId,
+          reason: cleanReason,
+        },
+      },
+    });
+
+    return nextPurchase;
+  });
+
+  return { success: true, purchase: updated };
+}

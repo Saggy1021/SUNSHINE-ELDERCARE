@@ -61,6 +61,12 @@ export type CarePlanLookupRequest = z.infer<typeof carePlanLookupSchema>
 // ---------------------------------------------------------------------------
 
 export class CarePricingService {
+  private catalogCache: { data: CarePlanCatalogEntry[]; expiresAt: number } | null = null
+
+  invalidateCatalogCache() {
+    this.catalogCache = null
+  }
+
   /**
    * Returns the full active catalog of care plans with all variants and durations.
    * Safe for public consumption — no auth required.
@@ -68,6 +74,11 @@ export class CarePricingService {
    * Defence-in-depth: Explicitly excludes the retired demo service (slug: 'internal-razorpay-demo').
    */
   async getCatalog(): Promise<CarePlanCatalogEntry[]> {
+    const now = Date.now()
+    if (process.env.NODE_ENV === 'production' && this.catalogCache && now < this.catalogCache.expiresAt) {
+      return this.catalogCache.data
+    }
+
     const plans = await db.carePlan.findMany({
       where: {
         active: true,
@@ -85,7 +96,7 @@ export class CarePricingService {
       },
     })
 
-    return plans.map((plan) => ({
+    const mapped = plans.map((plan) => ({
       id: plan.id,
       slug: plan.slug,
       name: plan.name,
@@ -109,6 +120,12 @@ export class CarePricingService {
         })),
       })),
     }))
+
+    if (process.env.NODE_ENV === 'production') {
+      this.catalogCache = { data: mapped, expiresAt: now + 30_000 }
+    }
+
+    return mapped
   }
 
   /**

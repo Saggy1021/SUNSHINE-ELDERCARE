@@ -15,6 +15,7 @@ export const dynamic = 'force-dynamic'
 
 interface Props {
   params: Promise<{ slug: string }>
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -28,10 +29,18 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   }
 }
 
-export default async function CarePlanDetailPage({ params }: Props) {
-  const { slug } = await params
+export default async function CarePlanDetailPage({ params, searchParams }: Props) {
+  const [{ slug }, query] = await Promise.all([params, searchParams])
   const session = await auth()
   const isAuthenticated = !!session?.user?.id
+
+  const initialVariantRaw = typeof query.variant === 'string' ? query.variant.toUpperCase() : undefined
+  const initialVariant: 'SINGLE' | 'COUPLE' | undefined =
+    initialVariantRaw === 'COUPLE' ? 'COUPLE' : initialVariantRaw === 'SINGLE' ? 'SINGLE' : undefined
+  const initialDurationParsed = typeof query.duration === 'string' ? parseInt(query.duration, 10) : NaN
+  const initialDuration = [1, 3, 6, 12].includes(initialDurationParsed) ? initialDurationParsed : undefined
+  const initialAddOnConfig = typeof query.addOnConfig === 'string' ? query.addOnConfig : null
+  const initialAddOnsRaw = typeof query.addOns === 'string' ? query.addOns : null
 
   const [catalog, addOnCatalogRes] = await Promise.all([
     carePricingService.getCatalog(),
@@ -83,6 +92,10 @@ export default async function CarePlanDetailPage({ params }: Props) {
             gstRegistered={addOnCatalogRes.taxConfig.gstRegistered}
             gstRatePercent={addOnCatalogRes.taxConfig.gstRatePercent}
             isAuthenticated={isAuthenticated}
+            initialVariant={initialVariant}
+            initialDuration={initialDuration}
+            initialAddOnConfig={initialAddOnConfig}
+            initialAddOnsRaw={initialAddOnsRaw}
           />
         </div>
       </section>

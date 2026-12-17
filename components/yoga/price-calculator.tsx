@@ -30,6 +30,8 @@ interface PriceCalculatorProps {
   plan: CarePlanCatalogEntry
   isAuthenticated?: boolean
   addOns?: any[]
+  initialVariant?: 'SINGLE' | 'COUPLE'
+  initialDuration?: number
   selectedAddOnSelections?: SelectedPublicAddOn[]
   onRemoveAddOn?: (addOnId: string) => void
   onChangeVariant?: (variant: 'SINGLE' | 'COUPLE') => void
@@ -46,17 +48,25 @@ export function PriceCalculator({
   plan,
   isAuthenticated,
   addOns = [],
+  initialVariant,
+  initialDuration,
   selectedAddOnSelections,
   onRemoveAddOn,
   onChangeVariant,
 }: PriceCalculatorProps) {
   const router = useRouter()
   const initialVariantEntry =
-    plan.variants.find((v) => v.variantType === 'SINGLE') ?? plan.variants[0]
+    (initialVariant ? plan.variants.find((v) => v.variantType === initialVariant) : undefined) ??
+    plan.variants.find((v) => v.variantType === 'SINGLE') ??
+    plan.variants[0]
   const initialVariantType: 'SINGLE' | 'COUPLE' =
     initialVariantEntry?.variantType === 'COUPLE' ? 'COUPLE' : 'SINGLE'
   const initialDurationEntry =
-    initialVariantEntry?.durations.find((d) => d.months === 1) ?? initialVariantEntry?.durations[0]
+    (initialDuration
+      ? initialVariantEntry?.durations.find((d) => d.months === initialDuration)
+      : undefined) ??
+    initialVariantEntry?.durations.find((d) => d.months === 1) ??
+    initialVariantEntry?.durations[0]
   const initialMonths = initialDurationEntry?.months ?? 1
 
   const initialLookupResult: CarePlanLookupResult | null =
@@ -158,7 +168,7 @@ export function PriceCalculator({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [plan.slug, variantType, months, selectionSignature])
 
-  const getRenewUrl = () => {
+  const getCheckoutUrl = () => {
     const params = new URLSearchParams()
     params.set('plan', plan.slug)
     params.set('variant', variantType)
@@ -168,27 +178,11 @@ export function PriceCalculator({
       const encoded = encodeAddOnConfigParam(activeSelections)
       if (encoded) params.set('addOnConfig', encoded)
     }
-    return `/dashboard/renew?${params.toString()}`
-  }
-
-  const getSignupUrl = () => {
-    const renewUrl = getRenewUrl()
-    const params = new URLSearchParams()
-    params.set('callbackUrl', renewUrl)
-    params.set('plan', plan.slug)
-    params.set('variant', variantType)
-    params.set('duration', String(months))
-    if (activeSelections.length > 0) {
-      params.set('addOns', activeSelections.map((s) => s.addOnId).join(','))
-      const encoded = encodeAddOnConfigParam(activeSelections)
-      if (encoded) params.set('addOnConfig', encoded)
-    }
-    return `/signup?${params.toString()}`
+    return `/checkout?${params.toString()}`
   }
 
   const handleSubscribe = () => {
-    if (!isAuthenticated) return
-    router.push(getRenewUrl())
+    router.push(getCheckoutUrl())
   }
 
   const handleRemove = (addOnId: string) => {
@@ -441,31 +435,27 @@ export function PriceCalculator({
             ))}
           </ul>
 
-          {/* Final Subscription / Checkout CTA */}
-          {isAuthenticated ? (
-            <button
-              type="button"
-              onClick={handleSubscribe}
-              className="mt-4 block w-full rounded-xl bg-gold px-6 py-3.5 text-center text-sm font-semibold text-brown transition-opacity hover:opacity-90 shadow-sm"
+          {/* Final Subscription / Checkout CTA — continuous Checkout Summary route for all visitors */}
+          <div className="mt-4 space-y-2.5">
+            <Link
+              href={getCheckoutUrl()}
+              onClick={(e) => {
+                e.preventDefault()
+                handleSubscribe()
+              }}
+              className="block w-full rounded-xl bg-gold px-6 py-3.5 text-center text-sm font-semibold text-brown transition-opacity hover:opacity-90 shadow-sm"
             >
-              Subscribe Now
-            </button>
-          ) : (
-            <div className="mt-4 space-y-2.5">
+              Subscribe Now &amp; Review Order
+            </Link>
+            {!isAuthenticated && (
               <Link
-                href={getSignupUrl()}
-                className="block w-full rounded-xl bg-gold px-6 py-3.5 text-center text-sm font-semibold text-brown transition-opacity hover:opacity-90 shadow-sm"
-              >
-                Subscribe Now
-              </Link>
-              <Link
-                href={`/login?callbackUrl=${encodeURIComponent(getRenewUrl())}`}
+                href={`/login?callbackUrl=${encodeURIComponent(getCheckoutUrl())}`}
                 className="block w-full rounded-xl border border-gold/40 bg-card px-4 py-2.5 text-center text-xs font-semibold text-foreground/80 hover:border-gold hover:text-gold transition-colors"
               >
                 Already a Member? Sign In &amp; Continue
               </Link>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       )}
     </div>

@@ -418,7 +418,10 @@ export async function attachRenewalAddOnsToInvoiceCore(
   params: {
     invoiceId: string;
     userId: string;
-    renewalRequestId: string;
+    renewalRequestId?: string | null;
+    scopeKey?: string | null;
+    source?: "RENEWAL" | "PUBLIC_CHECKOUT";
+    requiresAdminReview?: boolean;
     subscriptionId?: string | null;
     actorUserId?: string | null;
     items: Array<{
@@ -441,6 +444,9 @@ export async function attachRenewalAddOnsToInvoiceCore(
   }
 
   await ensureAddOnCatalogSeeded(database);
+
+  const scopeToken = params.scopeKey || params.renewalRequestId || params.invoiceId;
+  const orderSource = params.source || "RENEWAL";
 
   const quotedItems: Array<{
     addOn: any;
@@ -467,7 +473,7 @@ export async function attachRenewalAddOnsToInvoiceCore(
       option: qRes.option,
       quantity: qRes.quantity,
       quote: qRes.quote,
-      idempotencyKey: `renewal-addon-${params.renewalRequestId}-${qRes.addOn.id}`,
+      idempotencyKey: `order-addon-${scopeToken}-${qRes.addOn.id}`,
     });
   }
 
@@ -545,13 +551,18 @@ export async function attachRenewalAddOnsToInvoiceCore(
         },
       });
 
+      const needsAdminReview =
+        params.requiresAdminReview !== undefined
+          ? Boolean(params.requiresAdminReview)
+          : orderSource === "PUBLIC_CHECKOUT" || Boolean(addOn.requiresApproval);
+
       const createdPurchase = await tx.addOnPurchase.create({
         data: {
           purchaseNumber,
           userId: params.userId,
           memberProfileId: user?.memberProfile?.id || null,
           subscriptionId: params.subscriptionId || null,
-          renewalRequestId: params.renewalRequestId,
+          renewalRequestId: params.renewalRequestId || null,
           addOnId: addOn.id,
           durationOptionId: option.id,
           addOnNameSnapshot: addOn.name,
@@ -572,14 +583,17 @@ export async function attachRenewalAddOnsToInvoiceCore(
           taxTreatmentSnapshot: quote.taxTreatment,
           status: "PENDING_PAYMENT",
           paymentStatus: "UNPAID",
-          source: "RENEWAL",
+          approvalStatus: needsAdminReview ? "PENDING_APPROVAL" : "APPROVED",
+          requiresAdminReview: needsAdminReview,
+          fulfillmentStatus: "NOT_SCHEDULED",
+          source: orderSource,
           invoiceId: invoice.id,
           idempotencyKey,
           createdById: params.actorUserId || params.userId,
         },
       });
 
-      if (typeof tx.renewalRequestAddOn?.updateMany === "function") {
+      if (params.renewalRequestId && typeof tx.renewalRequestAddOn?.updateMany === "function") {
         await tx.renewalRequestAddOn.updateMany({
           where: { renewalRequestId: params.renewalRequestId, addOnId: addOn.id },
           data: { purchaseId: createdPurchase.id },
@@ -642,6 +656,7 @@ export async function activateAddOnPurchasesForInvoiceInTx(
   params: {
     invoiceId: string;
     paymentId?: string;
+    subscriptionId?: string | null;
     now: Date;
     actorUserId: string | null;
   }
@@ -650,28 +665,40 @@ export async function activateAddOnPurchasesForInvoiceInTx(
 
   const linkedPurchases = await tx.addOnPurchase.findMany({
     where: { invoiceId: params.invoiceId },
+    include: { addOn: { select: { requiresApproval: true } } },
   });
 
   const activated: any[] = [];
 
   for (const purchase of linkedPurchases || []) {
-    if (purchase.status === "ACTIVE" && purchase.paymentStatus === "PAID") {
+    if (purchase.paymentStatus === "PAID" && (purchase.status === "ACTIVE" || purchase.status === "PENDING_APPROVAL")) {
       activated.push(purchase);
       continue;
     }
 
+    const awaitsAdminApproval =
+      Boolean(purchase.requiresAdminReview) ||
+      Boolean(purchase.addOn?.requiresApproval) ||
+      purchase.approvalStatus === "PENDING_APPROVAL";
+
     let expiresAt: Date | null = null;
-    if (purchase.billingModel === "RECURRING_DURATION" && purchase.durationMonths) {
+    if (!awaitsAdminApproval && purchase.billingModel === "RECURRING_DURATION" && purchase.durationMonths) {
       expiresAt = calculateEndDate(params.now, purchase.durationMonths);
     }
+
+    const resolvedSubscriptionId = purchase.subscriptionId || params.subscriptionId || null;
 
     const updated = await tx.addOnPurchase.update({
       where: { id: purchase.id },
       data: {
-        status: "ACTIVE",
+        status: awaitsAdminApproval ? "PENDING_APPROVAL" : "ACTIVE",
         paymentStatus: "PAID",
-        activatedAt: params.now,
+        approvalStatus: awaitsAdminApproval ? "PENDING_APPROVAL" : "APPROVED",
+        activatedAt: awaitsAdminApproval ? null : params.now,
         expiresAt,
+        ...(resolvedSubscriptionId && !purchase.subscriptionId
+          ? { subscriptionId: resolvedSubscriptionId }
+          : {}),
         hoursRemaining:
           purchase.totalHoursPurchased !== null && purchase.totalHoursPurchased !== undefined
             ? purchase.totalHoursPurchased
@@ -686,18 +713,18 @@ export async function activateAddOnPurchasesForInvoiceInTx(
       }).catch(() => {});
     }
 
-    // Link optional SubscriptionAddOn association without altering Subscription dates
-    if (purchase.subscriptionId && typeof tx.subscriptionAddOn?.findFirst === "function") {
+    // Link optional SubscriptionAddOn association only after approval & activation
+    if (!awaitsAdminApproval && resolvedSubscriptionId && typeof tx.subscriptionAddOn?.findFirst === "function") {
       const existingLink = await tx.subscriptionAddOn.findFirst({
         where: {
-          subscriptionId: purchase.subscriptionId,
+          subscriptionId: resolvedSubscriptionId,
           addOnId: purchase.addOnId,
         },
       });
       if (!existingLink) {
         await tx.subscriptionAddOn.create({
           data: {
-            subscriptionId: purchase.subscriptionId,
+            subscriptionId: resolvedSubscriptionId,
             addOnId: purchase.addOnId,
           },
         }).catch(() => {});
@@ -707,14 +734,15 @@ export async function activateAddOnPurchasesForInvoiceInTx(
     await tx.auditLog.create({
       data: {
         actorUserId: params.actorUserId,
-        action: "ADDON_PURCHASE_ACTIVATED",
+        action: awaitsAdminApproval ? "ADDON_PURCHASE_AWAITING_APPROVAL" : "ADDON_PURCHASE_ACTIVATED",
         entityType: "AddOnPurchase",
         entityId: purchase.id,
         metadata: {
           purchaseNumber: purchase.purchaseNumber,
           invoiceId: params.invoiceId,
           paymentId: params.paymentId || null,
-          activatedAt: params.now.toISOString(),
+          awaitsAdminApproval,
+          activatedAt: awaitsAdminApproval ? null : params.now.toISOString(),
           expiresAt: expiresAt ? expiresAt.toISOString() : null,
           totalHoursPurchased: purchase.totalHoursPurchased,
         },

@@ -166,6 +166,8 @@ export async function submitOfflinePayment(
     }
   } else if (invoice.addOnPurchases && invoice.addOnPurchases.length > 0) {
     addOnPurchaseId = invoice.addOnPurchases[0].id;
+  } else if (invoice.source === 'PUBLIC_CHECKOUT' && invoice.planId) {
+    // Public CarePlan checkout without add-ons is valid offline payment context
   } else {
     throw new Error("Invalid payment context: renewal request or add-on purchase required.")
   }

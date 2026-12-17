@@ -70,6 +70,7 @@ export function extractSubscriptionParamsFromCallback(
   callbackUrl?: string | null
 ): {
   isRenewalFlow: boolean;
+  isCheckoutFlow: boolean;
   planSlug: string | null;
   variant: "SINGLE" | "COUPLE" | null;
   duration: number | null;
@@ -79,6 +80,7 @@ export function extractSubscriptionParamsFromCallback(
 } {
   const empty = {
     isRenewalFlow: false,
+    isCheckoutFlow: false,
     planSlug: null,
     variant: null,
     duration: null,
@@ -92,6 +94,7 @@ export function extractSubscriptionParamsFromCallback(
   try {
     const u = new URL(callbackUrl, "https://www.sunshineeldercare.in");
     const isRenewalFlow = u.pathname.startsWith("/dashboard/renew");
+    const isCheckoutFlow = u.pathname.startsWith("/checkout");
     const planSlug = u.searchParams.get("plan");
     const vRaw = u.searchParams.get("variant")?.toUpperCase();
     const variant = vRaw === "COUPLE" ? "COUPLE" : vRaw === "SINGLE" ? "SINGLE" : null;
@@ -104,6 +107,7 @@ export function extractSubscriptionParamsFromCallback(
     const selections = decodeAddOnConfigParam(addOnConfigRaw, addOnIdsRaw);
     return {
       isRenewalFlow,
+      isCheckoutFlow,
       planSlug,
       variant,
       duration,
