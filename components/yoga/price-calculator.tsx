@@ -51,15 +51,42 @@ export function PriceCalculator({
   onChangeVariant,
 }: PriceCalculatorProps) {
   const router = useRouter()
-  const [variantType, setVariantType] = useState<'SINGLE' | 'COUPLE'>('SINGLE')
-  const [months, setMonths] = useState<number>(1)
+  const initialVariantEntry =
+    plan.variants.find((v) => v.variantType === 'SINGLE') ?? plan.variants[0]
+  const initialVariantType: 'SINGLE' | 'COUPLE' =
+    initialVariantEntry?.variantType === 'COUPLE' ? 'COUPLE' : 'SINGLE'
+  const initialDurationEntry =
+    initialVariantEntry?.durations.find((d) => d.months === 1) ?? initialVariantEntry?.durations[0]
+  const initialMonths = initialDurationEntry?.months ?? 1
+
+  const initialLookupResult: CarePlanLookupResult | null =
+    initialVariantEntry && initialDurationEntry
+      ? {
+          planSlug: plan.slug,
+          planName: plan.name,
+          variantType: initialVariantType,
+          months: initialDurationEntry.months,
+          monthlyBasePrice: initialVariantEntry.monthlyBasePrice,
+          monthlyGst: initialVariantEntry.monthlyGst,
+          monthlyTotal: initialVariantEntry.monthlyTotal,
+          documentedTotal: initialDurationEntry.documentedTotal,
+          hasDiscount: initialDurationEntry.hasDiscount,
+          discountNote: initialDurationEntry.discountNote,
+          services: initialVariantEntry.services,
+        }
+      : null
+
+  const [variantType, setVariantType] = useState<'SINGLE' | 'COUPLE'>(initialVariantType)
+  const [months, setMonths] = useState<number>(initialMonths)
   const [localAddOns, setLocalAddOns] = useState<SelectedPublicAddOn[]>([])
-  const [result, setResult] = useState<CarePlanLookupResult | null>(null)
+  const [result, setResult] = useState<CarePlanLookupResult | null>(initialLookupResult)
   const [addOnBreakdown, setAddOnBreakdown] = useState<PublicAddOnItemSummary[]>([])
   const [addOnsBaseTotal, setAddOnsBaseTotal] = useState(0)
   const [addOnsTaxTotal, setAddOnsTaxTotal] = useState(0)
   const [addOnsGrandTotal, setAddOnsGrandTotal] = useState(0)
-  const [combinedTotal, setCombinedTotal] = useState<number | null>(null)
+  const [combinedTotal, setCombinedTotal] = useState<number | null>(
+    initialLookupResult ? initialLookupResult.documentedTotal : null
+  )
   const [gstRegistered, setGstRegistered] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
