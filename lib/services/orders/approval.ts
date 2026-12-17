@@ -55,6 +55,100 @@ function resolveMemberName(user: any): string {
  * with strictly separated Payment, Membership Approval, Add-On Approval, Service Activation,
  * Employee Assignment, and Service Fulfilment statuses.
  */
+export interface AdminApplicationRow {
+  id: string;
+  applicationNumber: string;
+  userId: string;
+  applicantName: string;
+  applicantEmail: string;
+  applicantPhone: string | null;
+  memberId: string | null;
+  carePlanSlug: string;
+  planName: string;
+  variantType: string;
+  durationMonths: number;
+  proposedTotal: number;
+  approvedTotal: number | null;
+  status: string;
+  modifiedAfterApproval: boolean;
+  submittedAt: string | null;
+  approvedAt: string | null;
+  paidAt: string | null;
+  invoiceId: string | null;
+  addOns: Array<{
+    id: string;
+    name: string;
+    billingModel: string;
+    durationMonths: number | null;
+    quantity: number;
+    totalHoursPurchased: number | null;
+    totalAmount: number;
+  }>;
+}
+
+export async function getAdminApplicationsListCore(
+  database: any = defaultDb,
+  limit: number = 100
+): Promise<AdminApplicationRow[]> {
+  if (typeof database.membershipApplication?.findMany !== "function") return [];
+
+  const rows = await database.membershipApplication.findMany({
+    include: {
+      user: {
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          memberProfile: {
+            select: {
+              memberId: true,
+              salutation: true,
+              firstName: true,
+              lastName: true,
+              mobileNumber: true,
+            },
+          },
+        },
+      },
+      addOns: true,
+      invoice: { select: { id: true } },
+    },
+    orderBy: { createdAt: "desc" },
+    take: limit,
+  });
+
+  return rows.map((app: any) => ({
+    id: app.id,
+    applicationNumber: app.applicationNumber,
+    userId: app.userId,
+    applicantName: resolveMemberName(app.user),
+    applicantEmail: app.user?.email || "",
+    applicantPhone: app.user?.memberProfile?.mobileNumber || null,
+    memberId: app.user?.memberProfile?.memberId || null,
+    carePlanSlug: app.carePlanSlug,
+    planName: app.planNameSnapshot,
+    variantType: app.variantType,
+    durationMonths: app.durationMonths,
+    proposedTotal: Number(app.proposedTotal || 0),
+    approvedTotal: app.approvedTotal !== null ? Number(app.approvedTotal) : null,
+    status: app.status,
+    modifiedAfterApproval: Boolean(app.modifiedAfterApproval),
+    submittedAt: app.submittedAt ? new Date(app.submittedAt).toISOString() : null,
+    approvedAt: app.approvedAt ? new Date(app.approvedAt).toISOString() : null,
+    paidAt: app.paidAt ? new Date(app.paidAt).toISOString() : null,
+    invoiceId: app.invoice?.id || null,
+    addOns: (app.addOns || []).map((a: any) => ({
+      id: a.id,
+      name: a.addOnNameSnapshot,
+      billingModel: a.billingModel,
+      durationMonths: a.durationMonths ?? null,
+      quantity: a.quantity ?? 1,
+      totalHoursPurchased: a.totalHoursPurchased ?? null,
+      totalAmount: Number(a.totalAmount || 0),
+    })),
+  }));
+}
+
 export async function getAdminUnifiedOrdersCore(
   database: any = defaultDb,
   limit: number = 100

@@ -353,7 +353,7 @@ export async function getAdminDashboardMetrics() {
 }
 
 export async function getNeedsAttentionQueueCore(database: any = db) {
-  const [pendingRenewals, newInquiries, unresolvedFeedback, pendingPayments, pendingOrderApprovals] = await Promise.all([
+  const [pendingRenewals, newInquiries, unresolvedFeedback, pendingPayments, pendingOrderApprovals, pendingApplications] = await Promise.all([
     database.renewalRequest.findMany({
       where: {
         status: "SUBMITTED",
@@ -408,9 +408,24 @@ export async function getNeedsAttentionQueueCore(database: any = db) {
           },
         })
       : Promise.resolve(0),
+    typeof database.membershipApplication?.count === "function"
+      ? database.membershipApplication.count({
+          where: {
+            status: {
+              in: [
+                "SUBMITTED",
+                "UNDER_REVIEW",
+                "ADDITIONAL_INFO_REQUIRED",
+                "MODIFIED_PENDING_ACKNOWLEDGEMENT",
+              ],
+            },
+            user: { email: { notIn: DASHBOARD_EXCLUDED_EMAILS } },
+          },
+        })
+      : Promise.resolve(0),
   ]);
 
-  return { pendingRenewals, newInquiries, unresolvedFeedback, pendingPayments, pendingOrderApprovals }
+  return { pendingRenewals, newInquiries, unresolvedFeedback, pendingPayments, pendingOrderApprovals, pendingApplications }
 }
 
 export const getNeedsAttentionQueue = cache(async () => {

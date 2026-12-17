@@ -91,16 +91,21 @@ export default async function CheckoutConfirmationPage({ params, searchParams }:
     (li) => li.taxClassification === 'CARE_PLAN_GST' || Boolean(invoice.planId && !li.description.startsWith('Add-on Service:'))
   )
   const latestSub = invoice.user?.subscriptions?.[0] || null
-  const membershipAwaitingApproval = Boolean(
-    latestSub &&
-      latestSub.checkoutOrderRef === (invoice.invoiceNumber || invoice.referenceNumber) &&
-      latestSub.approvalStatus === 'PENDING_APPROVAL'
-  ) || Boolean(
-    invoice.source === 'PUBLIC_CHECKOUT' && invoice.planId && latestSub?.approvalStatus === 'PENDING_APPROVAL'
-  )
-  const addOnsAwaitingApproval = invoice.addOnPurchases.some(
-    (p) => p.approvalStatus === 'PENDING_APPROVAL' || p.status === 'PENDING_APPROVAL'
-  )
+  const isApplicationApprovedOrder = Boolean(invoice.applicationId || invoice.source === 'APPLICATION_APPROVED')
+  const membershipAwaitingApproval = isApplicationApprovedOrder
+    ? false
+    : Boolean(
+        latestSub &&
+          latestSub.checkoutOrderRef === (invoice.invoiceNumber || invoice.referenceNumber) &&
+          latestSub.approvalStatus === 'PENDING_APPROVAL'
+      ) || Boolean(
+        invoice.source === 'PUBLIC_CHECKOUT' && invoice.planId && latestSub?.approvalStatus === 'PENDING_APPROVAL'
+      )
+  const addOnsAwaitingApproval = isApplicationApprovedOrder
+    ? false
+    : invoice.addOnPurchases.some(
+        (p) => p.approvalStatus === 'PENDING_APPROVAL' || p.status === 'PENDING_APPROVAL'
+      )
   const anyApprovalPending = membershipAwaitingApproval || addOnsAwaitingApproval || isOfflinePending
 
   const memberName = invoice.user?.memberProfile?.firstName

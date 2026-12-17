@@ -445,7 +445,7 @@ export function PriceCalculator({
               }}
               className="block w-full rounded-xl bg-gold px-6 py-3.5 text-center text-sm font-semibold text-brown transition-opacity hover:opacity-90 shadow-sm"
             >
-              Subscribe Now &amp; Review Order
+              Apply for Membership
             </Link>
             {!isAuthenticated && (
               <Link

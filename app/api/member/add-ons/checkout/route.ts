@@ -25,11 +25,28 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const activeSub = await db.subscription.findFirst({
-      where: { userId: auth.member.id, status: { in: ["ACTIVE", "EXPIRING", "PAUSED"] } },
-      orderBy: { createdAt: "desc" },
-      select: { id: true },
-    });
+    const [activeSub, memberProfile] = await Promise.all([
+      db.subscription.findFirst({
+        where: { userId: auth.member.id, status: { in: ["ACTIVE", "EXPIRING", "PAUSED", "SCHEDULED"] } },
+        orderBy: { createdAt: "desc" },
+        select: { id: true },
+      }),
+      db.memberProfile.findUnique({
+        where: { userId: auth.member.id },
+        select: { memberId: true },
+      }),
+    ]);
+
+    if (!activeSub && !memberProfile?.memberId) {
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            "Membership application approval and active membership required before add-on checkout.",
+        },
+        { status: 403 }
+      );
+    }
 
     const orderRes = await createAddOnPurchaseOrderCore(
       {

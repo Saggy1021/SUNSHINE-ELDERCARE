@@ -33,12 +33,14 @@ export function NeedsAttentionSkeleton() {
 export async function NeedsAttentionWidget() {
   const queue = await getNeedsAttentionQueue();
   const pendingOrderCount = (queue as any).pendingOrderApprovals || 0;
+  const pendingAppCount = (queue as any).pendingApplications || 0;
   const totalActionItems =
     queue.pendingRenewals.length +
     queue.pendingPayments.length +
     queue.unresolvedFeedback.length +
     queue.newInquiries.length +
-    pendingOrderCount;
+    pendingOrderCount +
+    pendingAppCount;
 
   return (
     <div className="bg-white rounded-xl border border-slate-200/90 shadow-sm overflow-hidden flex flex-col h-full">
@@ -53,6 +55,24 @@ export async function NeedsAttentionWidget() {
       </div>
 
       <div className="p-6 flex-1 space-y-6">
+        {pendingAppCount > 0 && (
+          <div className="rounded-lg border border-amber-300 bg-amber-50 p-3.5 flex items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold text-amber-950">
+                {pendingAppCount} Membership Application(s) Pending Review
+              </p>
+              <p className="text-[11px] text-amber-800 mt-0.5">
+                Admin review &amp; approval required before applicant can pay.
+              </p>
+            </div>
+            <Link
+              href="/admin/orders"
+              className="inline-flex items-center gap-1 rounded-md bg-[#091329] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#162850] shrink-0"
+            >
+              Review <ArrowRight className="h-3 w-3" />
+            </Link>
+          </div>
+        )}
         {pendingOrderCount > 0 && (
           <div className="rounded-lg border border-amber-200 bg-amber-50/80 p-3.5 flex items-center justify-between gap-3">
             <div>

@@ -27,48 +27,16 @@ export async function calculateCheckoutPreview(planId: string, addOnIds: string[
   }
 }
 
-export async function initiateCheckout(planId: string, addOnIds: string[] = []) {
-  const session = await auth()
-  
-  if (!session?.user?.id) {
-    redirect(`/login?callbackUrl=/checkout?planId=${planId}`)
-  }
-
-  await RateLimitService.checkLimit('FINANCIAL')
-
-  // 1. Authoritative Pricing
-  const pricingResult = await pricingService.calculateSubtotal({
-    planId,
-    addOnIds
-  });
-
-  // 2. Authoritative Tax
-  // This will throw TAX_CONFIGURATION_PENDING if no active rule exists.
-  const taxResult = await taxService.calculateTax(pricingResult);
-
-  // 3. Create Immutable Invoice
-  const invoice = await invoiceService.createInvoice(
-    session.user.id,
-    pricingResult,
-    taxResult,
-    planId
-  );
-
-  // 4. Initiate Payment
-  const response = await paymentService.createCheckoutSession({
-    userId: session.user.id,
-    invoiceId: invoice.id,
-    successUrl: `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/dashboard?success=true`,
-    cancelUrl: `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/membership?canceled=true`
-  })
-
-  redirect(response.checkoutUrl)
+export async function initiateCheckout(_planId: string, _addOnIds: string[] = []) {
+  // Blocked direct unapproved checkout — redirect to application workflow
+  redirect('/membership')
 }
 
 export async function initiatePaymentAction(formData: FormData) {
   const session = await auth()
   const invoiceId = formData.get('invoiceId') as string
   const renewalId = formData.get('renewalId') as string
+  const paymentToken = formData.get('paymentToken') as string
   
   if (!session?.user?.id) {
     redirect(`/login?callbackUrl=/checkout/${invoiceId}`)
@@ -80,6 +48,7 @@ export async function initiatePaymentAction(formData: FormData) {
     userId: session.user.id,
     invoiceId: invoiceId,
     renewalRequestId: renewalId || undefined,
+    paymentToken: paymentToken || undefined,
     successUrl: `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/dashboard?success=true`,
     cancelUrl: `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/checkout/${invoiceId}`
   })
@@ -189,7 +158,11 @@ export async function initiateRenewalCheckout(renewalRequestId: string) {
   redirect(`/checkout/${invoice.id}?renewal=${renewalRequestId}`)
 }
 
-export async function createRazorpayOrderAction(invoiceId: string, renewalId?: string) {
+export async function createRazorpayOrderAction(
+  invoiceId: string,
+  renewalId?: string,
+  paymentToken?: string
+) {
   const session = await auth()
   if (!session?.user?.id) {
     return { success: false, error: 'Unauthorized. Please log in.' }
@@ -199,7 +172,10 @@ export async function createRazorpayOrderAction(invoiceId: string, renewalId?: s
 
   const invoice = await db.invoice.findUnique({
     where: { id: invoiceId },
-    include: { user: { include: { memberProfile: true } } }
+    include: {
+      user: { include: { memberProfile: true } },
+      application: true,
+    }
   })
 
   if (!invoice) {
@@ -210,8 +186,12 @@ export async function createRazorpayOrderAction(invoiceId: string, renewalId?: s
     return { success: false, error: 'Unauthorized: Invoice does not belong to the current user.' }
   }
 
-  if (invoice.status === 'PAID') {
+  if (invoice.status === 'PAID' || invoice.paymentStatus === 'PAID') {
     return { success: false, error: 'Invoice is already paid.' }
+  }
+
+  if (invoice.status === 'VOID') {
+    return { success: false, error: 'This invoice has been voided and is no longer payable.' }
   }
 
   try {
@@ -219,6 +199,7 @@ export async function createRazorpayOrderAction(invoiceId: string, renewalId?: s
       userId: session.user.id,
       invoiceId: invoice.id,
       renewalRequestId: renewalId || undefined,
+      paymentToken: paymentToken || undefined,
       successUrl: `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/dashboard?success=true`,
       cancelUrl: `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/checkout/${invoiceId}`
     })
@@ -339,7 +320,7 @@ export async function verifyRazorpayCheckoutAction(input: {
  * Creates an atomic, idempotent Invoice + CarePlan line item + distinct AddOnPurchase rows
  * from server-side catalog prices, returning invoiceId + Razorpay-ready parameters.
  */
-export async function createCombinedCheckoutOrderAction(input: {
+export async function createCombinedCheckoutOrderAction(_input: {
   planSlug: string
   variantType: 'SINGLE' | 'COUPLE'
   months: number
@@ -347,45 +328,9 @@ export async function createCombinedCheckoutOrderAction(input: {
   idempotencyKey?: string | null
   correlationId?: string | null
 }) {
-  const session = await auth()
-  if (!session?.user?.id) {
-    return { success: false as const, error: 'Please sign in or create an account to confirm your order.' }
-  }
-
-  try {
-    await RateLimitService.checkLimit('FINANCIAL')
-  } catch {
-    return { success: false as const, error: 'Too many requests. Please wait a moment and try again.' }
-  }
-
-  const { createCombinedCheckoutOrderCore } = await import('@/lib/services/checkout/public-checkout')
-  const orderRes = await createCombinedCheckoutOrderCore(
-    {
-      userId: session.user.id,
-      planSlug: input.planSlug,
-      variantType: input.variantType,
-      months: Number(input.months),
-      addOns: input.addOns || [],
-      idempotencyKey: input.idempotencyKey || null,
-      correlationId: input.correlationId || null,
-    },
-    db
-  )
-
-  if (!orderRes.success || !orderRes.invoice) {
-    return {
-      success: false as const,
-      error: orderRes.error || 'Failed to prepare checkout order.',
-      correlationId: orderRes.correlationId,
-    }
-  }
-
   return {
-    success: true as const,
-    invoiceId: orderRes.invoice.id as string,
-    referenceNumber: orderRes.invoice.referenceNumber as string,
-    alreadyPaid: Boolean(orderRes.alreadyPaid),
-    total: Number(orderRes.invoice.total || 0),
-    correlationId: orderRes.correlationId,
+    success: false as const,
+    error:
+      'Direct Razorpay checkout for new membership applications is disabled. Submit your membership application for administrator approval first.',
   }
 }

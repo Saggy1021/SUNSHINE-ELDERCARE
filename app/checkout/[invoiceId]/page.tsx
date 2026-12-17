@@ -6,6 +6,10 @@ import { Eyebrow } from '@/components/yoga/ornaments'
 import Link from 'next/link'
 import { initiatePaymentAction } from '@/app/actions/checkout'
 import { RazorpayCheckoutButton } from '@/components/yoga/member/razorpay-checkout-button'
+import {
+  verifyApplicationPaymentEligibility,
+  APPLICATION_STATUS_LABELS,
+} from '@/lib/services/applications'
 
 export const dynamic = 'force-dynamic'
 
@@ -21,18 +25,23 @@ function formatINR(amount: any): string {
 
 export default async function InvoiceReviewPage({ params, searchParams }: Props) {
   const { invoiceId } = await params
-  const { renewal } = await searchParams
+  const { renewal, token } = await searchParams
   const renewalId = typeof renewal === 'string' ? renewal : ''
+  const urlToken = typeof token === 'string' ? token : ''
   const session = await auth()
 
   if (!session?.user?.id) {
-    redirect(`/login?callbackUrl=${encodeURIComponent(`/checkout/${invoiceId}`)}`)
+    const cb = urlToken
+      ? `/checkout/${invoiceId}?token=${encodeURIComponent(urlToken)}`
+      : `/checkout/${invoiceId}`
+    redirect(`/login?callbackUrl=${encodeURIComponent(cb)}`)
   }
 
   const invoice = await db.invoice.findUnique({
     where: { id: invoiceId },
     include: {
       lineItems: true,
+      application: { include: { addOns: true } },
       addOnPurchases: {
         select: {
           id: true,
@@ -64,7 +73,58 @@ export default async function InvoiceReviewPage({ params, searchParams }: Props)
     redirect(`/checkout/${encodeURIComponent(invoiceId)}/confirmation`)
   }
 
+  // MANDATORY APPROVAL CHECK BEFORE SHOWING PAYMENT CONTROLS
+  let applicationApprovalError: string | null = null
+  let effectivePaymentToken: string | undefined = undefined
+
+  if (
+    invoice.applicationId ||
+    invoice.application ||
+    invoice.source === 'APPLICATION_APPROVED' ||
+    invoice.source === 'PUBLIC_CHECKOUT'
+  ) {
+    const tokenToValidate = urlToken || invoice.application?.paymentToken || ''
+    const eligibility = await verifyApplicationPaymentEligibility(
+      {
+        invoice,
+        userId: session.user.id,
+        paymentToken: tokenToValidate,
+        requireTokenMatch: true,
+      },
+      db
+    )
+    if (!eligibility.allowed) {
+      applicationApprovalError = eligibility.error
+    } else {
+      effectivePaymentToken = eligibility.application.paymentToken || undefined
+    }
+  } else if (renewalId || invoice.source === 'RENEWAL_CHECKOUT') {
+    const rId = renewalId || invoice.idempotencyKey || ''
+    const ren = rId ? await db.renewalRequest.findUnique({ where: { id: rId } }) : null
+    if (!ren || ren.status !== 'APPROVED') {
+      applicationApprovalError =
+        'Your renewal request must be approved by an administrator before payment is enabled.'
+    }
+  }
+
   const item = invoice.lineItems[0]
+  const displayAddOns =
+    invoice.addOnPurchases?.length > 0
+      ? invoice.addOnPurchases
+      : (invoice.application?.addOns || []).map((a) => ({
+          id: a.id,
+          purchaseNumber: invoice.application?.applicationNumber || 'PENDING-PAYMENT',
+          addOnNameSnapshot: a.addOnNameSnapshot,
+          billingModel: a.billingModel,
+          durationMonths: a.durationMonths,
+          quantity: a.quantity,
+          totalHoursPurchased: a.totalHoursPurchased,
+          baseAmount: a.baseAmount,
+          taxRate: a.taxRate,
+          taxAmount: a.taxAmount,
+          totalAmount: a.totalAmount,
+          gstRegisteredAtPurchase: a.gstRegisteredAtQuote,
+        }))
 
   return (
     <main className="relative overflow-x-clip min-h-screen pt-24">
@@ -100,7 +160,7 @@ export default async function InvoiceReviewPage({ params, searchParams }: Props)
               </div>
 
               <div className="p-6 sm:p-8 space-y-6">
-                {(!invoice.addOnPurchases?.length || Boolean(invoice.planId)) && (
+                {(!displayAddOns.length || Boolean(invoice.planId)) && (
                   <div>
                     <h3 className="font-semibold text-lg border-b border-border pb-2 mb-4">Package Details</h3>
                     <div className="grid grid-cols-2 gap-y-4 text-sm">
@@ -116,11 +176,11 @@ export default async function InvoiceReviewPage({ params, searchParams }: Props)
                   </div>
                 )}
 
-                {Boolean(invoice.addOnPurchases?.length) && (
+                {Boolean(displayAddOns.length) && (
                   <div>
                     <h3 className="font-semibold text-lg border-b border-border pb-2 mb-4">Add-On Service Details</h3>
                     <div className="space-y-3 text-sm">
-                      {invoice.addOnPurchases.map((addon) => (
+                      {displayAddOns.map((addon) => (
                         <div key={addon.id} className="grid grid-cols-2 gap-y-2 pb-3 border-b border-border/50 last:border-b-0 last:pb-0">
                           <div className="text-foreground/60">Service Name</div>
                           <div className="font-medium text-right">{addon.addOnNameSnapshot}</div>
@@ -210,7 +270,31 @@ export default async function InvoiceReviewPage({ params, searchParams }: Props)
                   </div>
                 </div>
 
-                <div className="pt-6 space-y-4">
+                {applicationApprovalError ? (
+                  <div className="pt-6">
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-amber-950 space-y-3">
+                      <p className="font-bold text-sm">Payment Access Locked — Admin Approval Required</p>
+                      <p className="text-xs leading-relaxed">{applicationApprovalError}</p>
+                      <div className="pt-1 flex flex-wrap gap-2">
+                        {invoice.applicationId && (
+                          <Link
+                            href={`/dashboard/applications/${encodeURIComponent(invoice.applicationId)}`}
+                            className="inline-flex items-center rounded-lg bg-[#091329] px-4 py-2 text-xs font-semibold text-white hover:bg-[#162850]"
+                          >
+                            View Application Status ({APPLICATION_STATUS_LABELS[invoice.application?.status || ''] || 'Pending'})
+                          </Link>
+                        )}
+                        <Link
+                          href="/dashboard/applications"
+                          className="inline-flex items-center rounded-lg border border-amber-300 bg-white px-4 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100/50"
+                        >
+                          Go to My Applications
+                        </Link>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="pt-6 space-y-4">
                   <div className="bg-primary/5 border border-primary/20 p-4 rounded-xl mb-6">
                     <p className="text-sm font-serif text-foreground/80 leading-relaxed text-center">
                       We accept online payments including UPI, cards and net banking, as well as offline bank transfers. <span className="font-bold text-red-700">Direct cash payments are not accepted.</span>
@@ -221,11 +305,12 @@ export default async function InvoiceReviewPage({ params, searchParams }: Props)
                   <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
                     <h4 className="font-semibold text-slate-900 mb-1">Online Payment</h4>
                     <p className="text-xs text-slate-600 mb-4">
-                      Pay instantly with UPI, Credit/Debit Cards, or Net Banking. Membership activates automatically upon payment.
+                      Pay instantly with UPI, Credit/Debit Cards, or Net Banking. Membership activates upon verified settlement.
                     </p>
                     <RazorpayCheckoutButton
                       invoiceId={invoice.id}
                       renewalId={renewalId || undefined}
+                      paymentToken={effectivePaymentToken}
                       amountFormatted={formatINR(invoice.total)}
                     />
                   </div>
@@ -274,6 +359,7 @@ export default async function InvoiceReviewPage({ params, searchParams }: Props)
                     By proceeding, you agree to our Terms of Service and Privacy Policy.
                   </p>
                 </div>
+                )}
               </div>
             </div>
           </Reveal>

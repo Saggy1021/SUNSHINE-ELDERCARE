@@ -46,6 +46,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
 
   const navItems = [
     { name: "Dashboard", href: "/dashboard", icon: <LayoutDashboard className="h-4 w-4" /> },
+    { name: "My Applications", href: "/dashboard/applications", icon: <FileText className="h-4 w-4" /> },
     { name: "My Membership", href: "/dashboard/membership", icon: <ShieldCheck className="h-4 w-4" /> },
     { name: "My Profile", href: "/dashboard/profile", icon: <User className="h-4 w-4" /> },
     { name: "Membership History", href: "/dashboard/history", icon: <History className="h-4 w-4" /> },

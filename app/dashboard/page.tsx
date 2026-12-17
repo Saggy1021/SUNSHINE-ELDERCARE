@@ -6,6 +6,7 @@ import { Shield, Clock, CalendarDays, CheckCircle2, Receipt, AlertCircle, Finger
 import { initiateRenewalCheckout } from "@/app/actions/checkout"
 import { getMemberOutOfStationStateCore } from "@/lib/services/out-of-station"
 import { formatDisplayDate, parseCalendarDateKey } from "@/lib/services/out-of-station/date-utils"
+import { APPLICATION_STATUS_LABELS } from "@/lib/services/applications"
 
 export default async function DashboardPage({
   searchParams,
@@ -24,6 +25,7 @@ export default async function DashboardPage({
     memberProfile,
     oosState,
     memberAddOnPurchases,
+    latestApplication,
   ] = userId
     ? await Promise.all([
         getUserSubscription(),
@@ -47,8 +49,19 @@ export default async function DashboardPage({
             hoursRemaining: true,
           },
         }),
+        db.membershipApplication.findFirst({
+          where: {
+            userId,
+            status: { notIn: ["PAYMENT_SUCCESSFUL", "CANCELLED"] },
+          },
+          orderBy: { createdAt: "desc" },
+          include: {
+            addOns: true,
+            invoice: { select: { id: true, paymentStatus: true } },
+          },
+        }),
       ])
-    : [null, null, null, null, []]
+    : [null, null, null, null, [], null]
 
   const activeAddOns = memberAddOnPurchases.filter((p) => p.status === "ACTIVE")
   const pendingApprovalAddOns = memberAddOnPurchases.filter(
@@ -86,6 +99,55 @@ export default async function DashboardPage({
         <div className="bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl p-4 flex items-center gap-3 text-sm font-medium">
           <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
           <span>Your membership renewal request has been submitted and is now awaiting admin approval.</span>
+        </div>
+      )}
+
+      {latestApplication && (
+        <div className="rounded-xl border border-amber-200 bg-white p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-xs font-bold text-[#091329]">
+                {latestApplication.applicationNumber}
+              </span>
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-900 border border-amber-200">
+                {APPLICATION_STATUS_LABELS[latestApplication.status] || latestApplication.status}
+              </span>
+            </div>
+            <p className="font-semibold text-sm text-slate-900">
+              Membership Application: {latestApplication.planNameSnapshot} ({latestApplication.variantType} · {latestApplication.durationMonths}M)
+              {latestApplication.addOns.length > 0 ? ` + ${latestApplication.addOns.length} Add-On(s)` : ""}
+            </p>
+            <p className="text-xs text-slate-600">
+              {latestApplication.status === "APPROVED_PENDING_PAYMENT"
+                ? `Approved for ₹${Number(latestApplication.approvedTotal ?? latestApplication.proposedTotal).toLocaleString("en-IN")}. Secure payment is now unlocked.`
+                : latestApplication.status === "ADDITIONAL_INFO_REQUIRED"
+                ? "Administrator requested additional details before approval."
+                : latestApplication.status === "MODIFIED_PENDING_ACKNOWLEDGEMENT"
+                ? "Package updated by administrator — please review and acknowledge."
+                : "Under review by Sunshine Eldercare administration. Payment unlocks upon approval."}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2 shrink-0">
+            {latestApplication.status === "APPROVED_PENDING_PAYMENT" &&
+              latestApplication.invoice?.id &&
+              latestApplication.paymentToken &&
+              !latestApplication.modifiedAfterApproval &&
+              (!latestApplication.approvalExpiresAt ||
+                new Date(latestApplication.approvalExpiresAt) > new Date()) && (
+                <Link
+                  href={`/checkout/${encodeURIComponent(latestApplication.invoice.id)}?token=${encodeURIComponent(latestApplication.paymentToken)}`}
+                  className="inline-flex items-center rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+                >
+                  Proceed to Payment
+                </Link>
+              )}
+            <Link
+              href={`/dashboard/applications/${encodeURIComponent(latestApplication.id)}`}
+              className="inline-flex items-center rounded-lg bg-[#091329] px-4 py-2 text-xs font-semibold text-white hover:bg-[#162850]"
+            >
+              Track Application
+            </Link>
+          </div>
         </div>
       )}
 

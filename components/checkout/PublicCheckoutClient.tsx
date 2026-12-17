@@ -8,27 +8,17 @@ import {
   ShieldCheck,
   Sparkles,
   ArrowLeft,
-  Lock,
   Loader2,
   UserCheck,
-  CreditCard,
+  ClipboardCheck,
   AlertCircle,
+  Clock,
 } from 'lucide-react'
 import { signIn } from 'next-auth/react'
-import {
-  createCombinedCheckoutOrderAction,
-  createRazorpayOrderAction,
-  verifyRazorpayCheckoutAction,
-} from '@/app/actions/checkout'
+import { submitMembershipApplicationAction } from '@/app/actions/applications'
 import type { CarePlanLookupResult } from '@/lib/services/care-plans'
 import type { PublicAddOnItemSummary } from '@/components/yoga/price-calculator'
 import { encodeAddOnConfigParam } from '@/lib/services/add-ons/selection-helpers'
-
-declare global {
-  interface Window {
-    Razorpay?: any
-  }
-}
 
 interface Props {
   plan: CarePlanLookupResult
@@ -69,14 +59,19 @@ export function PublicCheckoutClient({
   modifySelectionUrl,
 }: Props) {
   const router = useRouter()
-  const [confirmedOrder, setConfirmedOrder] = useState(false)
-  const [paying, setPaying] = useState(false)
-  const [verifying, setVerifying] = useState(false)
+  const [confirmedApplication, setConfirmedApplication] = useState(false)
+  const [applicantNotes, setApplicantNotes] = useState('')
+  const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [existingAppId, setExistingAppId] = useState<string | null>(null)
+  const [submittedApp, setSubmittedApp] = useState<{
+    applicationId: string
+    applicationNumber: string
+    status: string
+  } | null>(null)
 
-  // Stable per-visit checkout idempotency + correlation IDs across retries
   const idempotencyRef = useRef<string>(
-    `pubchk_${plan.planSlug}_${plan.variantType}_${plan.months}_${encodeAddOnConfigParam(
+    `pubapp_${plan.planSlug}_${plan.variantType}_${plan.months}_${encodeAddOnConfigParam(
       addOns.map((a) => ({
         addOnId: a.addOnId,
         durationMonths: a.durationMonths,
@@ -85,11 +80,9 @@ export function PublicCheckoutClient({
     )}_${Date.now().toString(36)}`
   )
   const correlationRef = useRef<string>(
-    `chk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
+    `app_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
   )
-  const createdInvoiceIdRef = useRef<string | null>(null)
 
-  // Inline Quick Login state for returning members (preserves zero redirection loss)
   const [loginEmail, setLoginEmail] = useState('')
   const [loginPassword, setLoginPassword] = useState('')
   const [loggingIn, setLoggingIn] = useState(false)
@@ -120,7 +113,6 @@ export function PublicCheckoutClient({
         setLoggingIn(false)
         return
       }
-      // Refresh exact same /checkout?... URL with authenticated session
       window.location.assign(callbackCheckoutUrl)
     } catch {
       setLoginError('Unable to sign in right now. Please try again.')
@@ -128,142 +120,81 @@ export function PublicCheckoutClient({
     }
   }
 
-  const loadRazorpayScript = (): Promise<boolean> => {
-    return new Promise((resolve) => {
-      if (typeof window !== 'undefined' && typeof window.Razorpay !== 'undefined') {
-        resolve(true)
-        return
-      }
-      const script = document.createElement('script')
-      script.src = 'https://checkout.razorpay.com/v1/checkout.js'
-      script.onload = () => resolve(true)
-      script.onerror = () => resolve(false)
-      document.body.appendChild(script)
-    })
-  }
-
-  const handleConfirmAndPay = async () => {
-    if (!isAuthenticated || paying || verifying) return
-    if (!confirmedOrder) {
-      setError('Please confirm your order summary before proceeding to payment.')
+  const handleSubmitApplication = async (saveAsDraft = false) => {
+    if (!isAuthenticated || submitting || submittedApp) return
+    if (!saveAsDraft && !confirmedApplication) {
+      setError('Please confirm the selected package details before submitting your application.')
       return
     }
 
     setError(null)
-    setPaying(true)
+    setExistingAppId(null)
+    setSubmitting(true)
 
     try {
-      // 1. Create or reuse authoritative server-side Invoice + AddOnPurchases
-      let invoiceId = createdInvoiceIdRef.current
-      if (!invoiceId) {
-        const orderRes = await createCombinedCheckoutOrderAction({
-          planSlug: plan.planSlug,
-          variantType: plan.variantType,
-          months: plan.months,
-          addOns: addOns.map((a) => ({
-            addOnIdOrSlug: a.addOnId,
-            durationMonths: a.durationMonths,
-            quantity: a.quantity,
-          })),
-          idempotencyKey: idempotencyRef.current,
-          correlationId: correlationRef.current,
-        })
-
-        if (!orderRes.success) {
-          setError(orderRes.error || 'Unable to prepare checkout order.')
-          setPaying(false)
-          return
-        }
-
-        invoiceId = orderRes.invoiceId
-        createdInvoiceIdRef.current = invoiceId
-
-        if (orderRes.alreadyPaid) {
-          router.push(`/checkout/${encodeURIComponent(invoiceId)}/confirmation`)
-          return
-        }
-      }
-
-      // 2. Load Razorpay SDK & Create Razorpay Order on backend
-      const [loaded, rzpOrder] = await Promise.all([
-        loadRazorpayScript(),
-        createRazorpayOrderAction(invoiceId),
-      ])
-
-      if (!loaded) {
-        // Fallback smoothly to invoice review page if third-party SDK fails to load
-        router.push(`/checkout/${encodeURIComponent(invoiceId)}`)
-        return
-      }
-
-      if (!rzpOrder.success || !rzpOrder.orderId) {
-        setError(rzpOrder.error || 'Unable to initialize Razorpay payment session.')
-        setPaying(false)
-        return
-      }
-
-      const options = {
-        key: rzpOrder.keyId || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || '',
-        amount: rzpOrder.amount,
-        currency: rzpOrder.currency || 'INR',
-        name: 'Sunshine Eldercare',
-        description: `${plan.planName} (${plan.variantType} · ${plan.months}M)${
-          addOns.length > 0 ? ` + ${addOns.length} Add-On(s)` : ''
-        }`,
-        order_id: rzpOrder.orderId,
-        prefill: {
-          name: rzpOrder.customer?.name || userName || '',
-          email: rzpOrder.customer?.email || userEmail || '',
-          contact: rzpOrder.customer?.contact || '',
-        },
-        notes: {
-          invoiceId,
-          reference: rzpOrder.invoiceReference,
-          correlationId: correlationRef.current,
-        },
-        theme: { color: '#091329' },
-        modal: {
-          ondismiss: () => {
-            setPaying(false)
-          },
-        },
-        handler: async function (response: any) {
-          setVerifying(true)
-          try {
-            const verifyRes = await verifyRazorpayCheckoutAction({
-              razorpay_order_id: response.razorpay_order_id,
-              razorpay_payment_id: response.razorpay_payment_id,
-              razorpay_signature: response.razorpay_signature,
-              invoiceId: invoiceId!,
-            })
-
-            if (verifyRes.success) {
-              window.location.href = `/checkout/${encodeURIComponent(invoiceId!)}/confirmation`
-            } else {
-              setError(verifyRes.error || 'Payment verification failed.')
-              setVerifying(false)
-              setPaying(false)
-            }
-          } catch {
-            setError('Error verifying payment. Please contact support if amount was debited.')
-            setVerifying(false)
-            setPaying(false)
-          }
-        },
-      }
-
-      const rzp = new window.Razorpay(options)
-      rzp.on('payment.failed', function (resp: any) {
-        setError(
-          resp?.error?.description || 'Payment was declined or cancelled. You may safely retry.'
-        )
-        setPaying(false)
+      const res = await submitMembershipApplicationAction({
+        planSlug: plan.planSlug,
+        variantType: plan.variantType,
+        months: plan.months,
+        addOns: addOns.map((a) => ({
+          addOnIdOrSlug: a.addOnId,
+          durationMonths: a.durationMonths,
+          quantity: a.quantity,
+        })),
+        applicantNotes: applicantNotes.trim() || null,
+        saveAsDraft,
+        idempotencyKey: `${idempotencyRef.current}${saveAsDraft ? '_draft' : ''}`,
+        correlationId: correlationRef.current,
       })
-      rzp.open()
+
+      if (!res.success) {
+        setError(res.error || 'Unable to submit application.')
+        if ('existingApplicationId' in res && res.existingApplicationId) {
+          setExistingAppId(String(res.existingApplicationId))
+        }
+        setSubmitting(false)
+        return
+      }
+
+      setSubmittedApp({
+        applicationId: res.applicationId,
+        applicationNumber: res.applicationNumber,
+        status: res.status,
+      })
+      router.push(
+        `/dashboard/applications/${encodeURIComponent(res.applicationId)}?submitted=1`
+      )
     } catch (err: any) {
-      setError(err?.message || 'Unexpected error starting Razorpay checkout.')
-      setPaying(false)
+      setError(err?.message || 'Unexpected error submitting application.')
+      setSubmitting(false)
     }
+  }
+
+  if (submittedApp) {
+    return (
+      <div className="rounded-3xl border border-emerald-200 bg-white p-8 sm:p-10 shadow-xl text-center space-y-5 max-w-2xl mx-auto">
+        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700">
+          <CheckCircle2 className="h-8 w-8" />
+        </div>
+        <p className="text-xs font-bold uppercase tracking-widest text-gold">
+          Application Ref: {submittedApp.applicationNumber}
+        </p>
+        <h1 className="font-display text-2xl sm:text-3xl font-bold text-foreground">
+          Application Submitted
+        </h1>
+        <p className="text-sm sm:text-base text-foreground/80 leading-relaxed">
+          Your application has been submitted successfully. Our team will review your details. Once approved, you will receive access to secure payment.
+        </p>
+        <div className="pt-2">
+          <Link
+            href={`/dashboard/applications/${encodeURIComponent(submittedApp.applicationId)}`}
+            className="inline-flex items-center justify-center rounded-xl bg-[#091329] px-6 py-3 text-sm font-semibold text-white hover:bg-[#162850]"
+          >
+            Track Application in Member Portal
+          </Link>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -275,7 +206,7 @@ export function PublicCheckoutClient({
         </span>
         <span className="text-gold/50">→</span>
         <span className="flex items-center gap-1.5 text-[#091329] font-bold">
-          <CheckCircle2 className="h-4 w-4 text-gold" /> 2. Order Summary
+          <CheckCircle2 className="h-4 w-4 text-gold" /> 2. Proposed Summary
         </span>
         <span className="text-gold/50">→</span>
         <span
@@ -283,11 +214,11 @@ export function PublicCheckoutClient({
             isAuthenticated ? 'text-emerald-700 font-semibold' : 'text-[#091329] font-bold'
           }`}
         >
-          <UserCheck className="h-4 w-4" /> 3. Account
+          <UserCheck className="h-4 w-4" /> 3. Account &amp; Submit Application
         </span>
         <span className="text-gold/50">→</span>
         <span className="flex items-center gap-1.5 text-foreground/65">
-          <CreditCard className="h-4 w-4" /> 4. Razorpay &amp; Confirmation
+          <Clock className="h-4 w-4" /> 4. Admin Review → Payment Opens
         </span>
       </div>
 
@@ -301,10 +232,10 @@ export function PublicCheckoutClient({
             Modify Membership &amp; Add-On Selection
           </Link>
           <h1 className="font-display text-3xl sm:text-4xl font-bold text-foreground">
-            Checkout Order Summary
+            Membership Application Review
           </h1>
           <p className="mt-1 text-sm text-foreground/70">
-            Review every selected service, charge, and applicable tax before payment.
+            Review your proposed membership pricing before submitting for administrative approval. Payment opens only after approval.
           </p>
         </div>
       </div>
@@ -312,21 +243,33 @@ export function PublicCheckoutClient({
       {error && (
         <div
           role="alert"
-          className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 flex items-start gap-3"
+          className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 space-y-2"
         >
-          <AlertCircle className="h-5 w-5 text-red-600 shrink-0 mt-0.5" />
-          <div>{error}</div>
+          <div className="flex items-start gap-3">
+            <AlertCircle className="h-5 w-5 text-red-600 shrink-0 mt-0.5" />
+            <div>{error}</div>
+          </div>
+          {existingAppId && (
+            <div className="pl-8">
+              <Link
+                href={`/dashboard/applications/${encodeURIComponent(existingAppId)}`}
+                className="inline-flex items-center rounded-lg bg-[#091329] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#162850]"
+              >
+                Open Existing Application
+              </Link>
+            </div>
+          )}
         </div>
       )}
 
       <div className="grid gap-8 lg:grid-cols-12 items-start">
-        {/* Left: Complete Authoritative Order Summary */}
+        {/* Left: Proposed Package & Add-Ons Breakdown */}
         <div className="lg:col-span-7 space-y-6">
           <div className="rounded-2xl border border-gold/30 bg-white p-6 sm:p-8 shadow-sm space-y-6">
             <div className="flex items-start justify-between gap-4 border-b border-border/60 pb-5">
               <div>
                 <p className="text-xs font-bold uppercase tracking-widest text-gold">
-                  Primary Membership Plan
+                  Proposed Membership Plan
                 </p>
                 <h2 className="font-display text-2xl font-bold text-foreground mt-1">
                   {plan.planName}
@@ -361,7 +304,6 @@ export function PublicCheckoutClient({
               </div>
             </div>
 
-            {/* Selected Optional Add-Ons */}
             {addOns.length > 0 ? (
               <div className="space-y-3 border-b border-border/60 pb-5">
                 <p className="text-xs font-bold uppercase tracking-widest text-gold flex items-center gap-1.5">
@@ -405,10 +347,9 @@ export function PublicCheckoutClient({
               </div>
             )}
 
-            {/* Financial Totals */}
             <div className="space-y-2 text-sm">
               <div className="flex justify-between text-foreground/75">
-                <span>Membership Total</span>
+                <span>Proposed Membership Total</span>
                 <span className="font-medium">{formatINR(plan.documentedTotal)}</span>
               </div>
               {addOns.length > 0 && (
@@ -428,7 +369,7 @@ export function PublicCheckoutClient({
                 </>
               )}
               <div className="flex justify-between items-baseline pt-3 border-t border-gold/30 text-lg font-bold text-foreground">
-                <span>Final Payable Amount</span>
+                <span>Proposed Total (Payable Upon Approval)</span>
                 <span className="text-2xl font-display text-[#091329]">
                   {formatINR(combinedTotal)}
                 </span>
@@ -437,7 +378,7 @@ export function PublicCheckoutClient({
           </div>
         </div>
 
-        {/* Right: Step 3 Authentication OR Step 4 Final Confirmation & Razorpay */}
+        {/* Right: Step 3 Authentication OR Step 4 Application Submission (NO Razorpay before Admin Approval!) */}
         <div className="lg:col-span-5">
           {!isAuthenticated ? (
             <div className="rounded-2xl border border-gold/35 bg-white p-6 sm:p-7 shadow-lg space-y-5">
@@ -446,10 +387,10 @@ export function PublicCheckoutClient({
                   Step 3 · Account Required
                 </p>
                 <h2 className="font-display text-xl font-bold text-foreground mt-1">
-                  Sign In or Register to Continue
+                  Sign In or Register to Apply
                 </h2>
                 <p className="text-xs text-foreground/70 mt-1">
-                  Your selected membership and add-ons stay locked in and will return directly here for payment.
+                  Your selected package and add-ons stay preserved. After registering or signing in, you will return here to submit your application.
                 </p>
               </div>
 
@@ -462,7 +403,7 @@ export function PublicCheckoutClient({
               <form onSubmit={handleInlineLogin} className="space-y-3">
                 <div>
                   <label className="block text-xs font-semibold text-foreground/75 mb-1">
-                    Member Email
+                    Email Address
                   </label>
                   <input
                     type="email"
@@ -491,7 +432,7 @@ export function PublicCheckoutClient({
                   disabled={loggingIn}
                   className="w-full rounded-xl bg-[#091329] px-4 py-3 text-sm font-semibold text-white hover:bg-[#162850] disabled:opacity-60 transition-colors"
                 >
-                  {loggingIn ? 'Signing In...' : 'Sign In & Continue Checkout'}
+                  {loggingIn ? 'Signing In...' : 'Sign In & Continue Application'}
                 </button>
               </form>
 
@@ -517,23 +458,26 @@ export function PublicCheckoutClient({
                 href={`/signup?callbackUrl=${encodeURIComponent(callbackCheckoutUrl)}`}
                 className="block w-full rounded-xl bg-gold px-5 py-3 text-center text-sm font-semibold text-brown hover:opacity-90 shadow-xs transition-opacity"
               >
-                Create Account &amp; Return to Checkout
+                Create Account &amp; Submit Application
               </Link>
             </div>
           ) : (
             <div className="rounded-2xl border border-gold/35 bg-white p-6 sm:p-7 shadow-lg space-y-5">
               <div>
                 <p className="text-xs font-bold uppercase tracking-widest text-gold">
-                  Step 4 · Final Confirmation
+                  Step 4 · Submit for Admin Review
                 </p>
                 <h2 className="font-display text-xl font-bold text-foreground mt-1">
-                  Confirm &amp; Pay Securely
+                  Submit Membership Application
                 </h2>
+                <p className="text-xs text-foreground/70 mt-1">
+                  No payment is taken now. Our team will verify your details first and unlock Razorpay payment once approved.
+                </p>
               </div>
 
               <div className="rounded-xl bg-secondary/40 border border-border/60 p-3.5 text-xs space-y-1">
-                <p className="text-foreground/60">Ordering as Verified Account</p>
-                <p className="font-semibold text-foreground">{userName || 'Member'}</p>
+                <p className="text-foreground/60">Applicant Account</p>
+                <p className="font-semibold text-foreground">{userName || 'Applicant'}</p>
                 <p className="font-mono text-foreground/75">{userEmail}</p>
               </div>
 
@@ -546,53 +490,70 @@ export function PublicCheckoutClient({
                   >
                     verify your email
                   </Link>{' '}
-                  before completing payment.
+                  before submitting your application.
                 </div>
               )}
+
+              <div>
+                <label className="block text-xs font-semibold text-foreground/75 mb-1">
+                  Care Requirements or Remarks (Optional)
+                </label>
+                <textarea
+                  rows={3}
+                  value={applicantNotes}
+                  onChange={(e) => setApplicantNotes(e.target.value)}
+                  placeholder="Preferred start timing, specific medical support notes, or scheduling preferences..."
+                  className="w-full rounded-xl border border-input bg-background px-3.5 py-2.5 text-xs outline-none focus:border-gold"
+                />
+              </div>
 
               <label className="flex items-start gap-2.5 cursor-pointer rounded-xl border border-border p-3.5 text-xs text-foreground/80 bg-background">
                 <input
                   type="checkbox"
-                  checked={confirmedOrder}
-                  onChange={(e) => setConfirmedOrder(e.target.checked)}
+                  checked={confirmedApplication}
+                  onChange={(e) => setConfirmedApplication(e.target.checked)}
                   className="mt-0.5 h-4 w-4 accent-[#091329]"
                 />
                 <span>
-                  I confirm the selected membership plan ({plan.planName}, {plan.variantType},{' '}
-                  {plan.months}M)
-                  {addOns.length > 0 ? ` and ${addOns.length} add-on service(s)` : ''} for a total
-                  payable of <strong>{formatINR(combinedTotal)}</strong>. Administrative care approval
-                  will follow successful payment.
+                  I confirm the proposed membership plan ({plan.planName}, {plan.variantType},{' '}
+                  {plan.months}M){addOns.length > 0 ? ` with ${addOns.length} add-on(s)` : ''} for{' '}
+                  <strong>{formatINR(combinedTotal)}</strong> and understand payment will open only
+                  after administrator approval.
                 </span>
               </label>
 
-              <button
-                type="button"
-                disabled={paying || verifying || (userStatus ? userStatus !== 'ACTIVE' : false)}
-                onClick={handleConfirmAndPay}
-                className="w-full rounded-xl bg-[#091329] px-6 py-4 text-sm font-bold text-white shadow-md hover:bg-[#162850] disabled:opacity-60 transition-colors flex items-center justify-center gap-2"
-              >
-                {verifying ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Verifying Payment...
-                  </>
-                ) : paying ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Opening Razorpay...
-                  </>
-                ) : (
-                  <>
-                    <Lock className="h-4 w-4 text-gold" />
-                    Confirm &amp; Pay {formatINR(combinedTotal)}
-                  </>
-                )}
-              </button>
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  disabled={submitting || (userStatus ? userStatus !== 'ACTIVE' : false)}
+                  onClick={() => handleSubmitApplication(false)}
+                  className="w-full rounded-xl bg-[#091329] px-6 py-4 text-sm font-bold text-white shadow-md hover:bg-[#162850] disabled:opacity-60 transition-colors flex items-center justify-center gap-2"
+                >
+                  {submitting ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Submitting Application...
+                    </>
+                  ) : (
+                    <>
+                      <ClipboardCheck className="h-4 w-4 text-gold" />
+                      Submit Application for Approval
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting || (userStatus ? userStatus !== 'ACTIVE' : false)}
+                  onClick={() => handleSubmitApplication(true)}
+                  className="w-full rounded-xl border border-border px-4 py-2.5 text-xs font-semibold text-foreground/75 hover:bg-muted disabled:opacity-60 transition-colors"
+                >
+                  Save as Draft
+                </button>
+              </div>
 
               <p className="flex items-center justify-center gap-1.5 text-[11px] text-foreground/55">
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-                Secured 256-bit checkout via Razorpay · Server-verified totals
+                Zero charge at application step · Admin approval required prior to payment
               </p>
             </div>
           )}

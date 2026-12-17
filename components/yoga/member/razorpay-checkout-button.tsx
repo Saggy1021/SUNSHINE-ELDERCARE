@@ -6,6 +6,7 @@ import { createRazorpayOrderAction, verifyRazorpayCheckoutAction } from '@/app/a
 interface RazorpayCheckoutButtonProps {
   invoiceId: string;
   renewalId?: string;
+  paymentToken?: string;
   amountFormatted: string;
 }
 
@@ -41,6 +42,7 @@ function loadRazorpayScript(): Promise<boolean> {
 export function RazorpayCheckoutButton({
   invoiceId,
   renewalId,
+  paymentToken,
   amountFormatted,
 }: RazorpayCheckoutButtonProps) {
   const [loading, setLoading] = useState(false);
@@ -53,7 +55,7 @@ export function RazorpayCheckoutButton({
 
     try {
       // 1. Authoritative server-side order creation
-      const res = await createRazorpayOrderAction(invoiceId, renewalId);
+      const res = await createRazorpayOrderAction(invoiceId, renewalId, paymentToken);
       if (!res.success || !res.orderId) {
         setError(res.error || 'Failed to initiate payment order.');
         setLoading(false);

@@ -81,6 +81,7 @@ model User {
   addOnPurchases               AddOnPurchase[]        @relation("AddOnPurchaseMember")
   addOnUsageLogs               AddOnHourUsageLog[]    @relation("AddOnHourUsageActor")
   addOnRefunds                 AddOnRefund[]          @relation("AddOnRefundProcessor")
+  membershipApplications       MembershipApplication[] @relation("MembershipApplicationUser")
 
   @@index([role, status])
   @@index([createdAt])
@@ -132,9 +133,10 @@ model CarePlan {
   active           Boolean           @default(true)
   requiresApproval Boolean           @default(true)
   sortOrder        Int               @default(0)
-  variants         CarePlanVariant[]
-  subscriptions    Subscription[]
-  renewalRequests  RenewalRequest[]
+  variants               CarePlanVariant[]
+  subscriptions          Subscription[]
+  renewalRequests        RenewalRequest[]
+  membershipApplications MembershipApplication[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -217,6 +219,7 @@ model AddOn {
   purchases            AddOnPurchase[]
   subscriptionAddOns   SubscriptionAddOn[]
   renewalRequestAddOns RenewalRequestAddOn[]
+  applicationAddOns    MembershipApplicationAddOn[]
   escortRequests       EscortRequest[]
 
   createdAt DateTime @default(now())
@@ -330,6 +333,9 @@ model Invoice {
 
   user User @relation(fields: [userId], references: [id], onDelete: Restrict)
 
+  invoiceId      String?
+  applicationId  String?                @unique
+  application    MembershipApplication? @relation("ApplicationInvoice", fields: [applicationId], references: [id], onDelete: SetNull)
   lineItems      InvoiceLineItem[]
   payments       Payment[]
   addOnPurchases AddOnPurchase[]
@@ -383,13 +389,15 @@ model Subscription {
   approvalNotes       String?   @db.Text
   rejectedReason      String?   @db.Text
   checkoutOrderRef    String?
+  applicationId       String?
   providerSubId       String?   @unique // Provider-independent external reference
   currentPeriodEnd DateTime?
 
-  user       User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
-  plan       Plan?                @relation(fields: [planId], references: [id], onDelete: Restrict)
-  carePlan   CarePlan?            @relation(fields: [carePlanId], references: [id], onDelete: Restrict)
-  customPlan CustomPlanAgreement? @relation(fields: [customPlanId], references: [id], onDelete: Restrict)
+  user        User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan        Plan?                  @relation(fields: [planId], references: [id], onDelete: Restrict)
+  carePlan    CarePlan?              @relation(fields: [carePlanId], references: [id], onDelete: Restrict)
+  customPlan  CustomPlanAgreement?   @relation(fields: [customPlanId], references: [id], onDelete: Restrict)
+  application MembershipApplication? @relation(fields: [applicationId], references: [id], onDelete: SetNull)
 
   addOns               SubscriptionAddOn[]
   addOnPurchases       AddOnPurchase[]
@@ -2156,7 +2164,8 @@ model AddOnDurationOption {
   active         Boolean @default(true)
 
   addOn     AddOn           @relation(fields: [addOnId], references: [id], onDelete: Cascade)
-  purchases AddOnPurchase[]
+  purchases        AddOnPurchase[]
+  applicationAddOns MembershipApplicationAddOn[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2172,6 +2181,7 @@ model AddOnPurchase {
   memberProfileId  String?
   subscriptionId   String?
   renewalRequestId String?
+  applicationId    String?
   addOnId          String
   durationOptionId String?
 
@@ -2214,6 +2224,7 @@ model AddOnPurchase {
   memberProfile  MemberProfile?       @relation(fields: [memberProfileId], references: [id], onDelete: SetNull)
   subscription   Subscription?        @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
   renewalRequest RenewalRequest?      @relation(fields: [renewalRequestId], references: [id], onDelete: SetNull)
+  application    MembershipApplication? @relation(fields: [applicationId], references: [id], onDelete: SetNull)
   addOn          AddOn                @relation(fields: [addOnId], references: [id], onDelete: Restrict)
   durationOption AddOnDurationOption? @relation(fields: [durationOptionId], references: [id], onDelete: SetNull)
   invoice        Invoice?             @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
@@ -2272,6 +2283,105 @@ model AddOnRefund {
 
   @@index([purchaseId])
   @@index([paymentId])
+}
+
+// ============================================================
+// MEMBERSHIP APPLICATION (MANDATORY ADMIN APPROVAL BEFORE PAYMENT)
+// ============================================================
+
+model MembershipApplicationSequence {
+  id      String @id @default("APP_SEQ")
+  current Int    @default(1000)
+}
+
+model MembershipApplication {
+  id                String  @id @default(cuid())
+  applicationNumber String  @unique // e.g., APP-1001
+  userId            String
+  carePlanId        String
+  carePlanSlug      String
+  planNameSnapshot  String
+  variantType       String // SINGLE | COUPLE
+  durationMonths    Int
+
+  // Server-calculated proposed pricing at submission / last admin edit
+  proposedPlanBase    Decimal?
+  proposedPlanTax     Decimal?
+  proposedPlanTotal   Decimal
+  proposedAddOnsBase  Decimal  @default(0)
+  proposedAddOnsTax   Decimal  @default(0)
+  proposedAddOnsTotal Decimal  @default(0)
+  proposedTotal       Decimal
+
+  // Frozen approved pricing unlocked strictly at APPROVED_PENDING_PAYMENT
+  approvedPlanTotal   Decimal?
+  approvedAddOnsTotal Decimal?
+  approvedTotal       Decimal?
+
+  // Lifecycle states:
+  // DRAFT | SUBMITTED | UNDER_REVIEW | ADDITIONAL_INFO_REQUIRED |
+  // MODIFIED_PENDING_ACKNOWLEDGEMENT | APPROVED_PENDING_PAYMENT |
+  // PAYMENT_PROCESSING | PAYMENT_SUCCESSFUL | REJECTED | CANCELLED
+  status String @default("SUBMITTED")
+
+  applicantNotes            String?   @db.Text
+  adminNotes                String?   @db.Text
+  additionalInfoRequest     String?   @db.Text
+  additionalInfoResponse    String?   @db.Text
+  additionalInfoSubmittedAt DateTime?
+  rejectionReason           String?   @db.Text
+
+  reviewedById              String?
+  reviewedAt                DateTime?
+  approvedById              String?
+  approvedAt                DateTime?
+  approvalExpiresAt         DateTime?
+  paymentToken              String?   @unique
+  modifiedAfterApproval     Boolean   @default(false)
+  customerAcknowledgedAt    DateTime?
+
+  idempotencyKey String?   @unique
+  submittedAt    DateTime? @default(now())
+  paidAt         DateTime?
+
+  user           User                         @relation("MembershipApplicationUser", fields: [userId], references: [id], onDelete: Cascade)
+  carePlan       CarePlan                     @relation(fields: [carePlanId], references: [id], onDelete: Restrict)
+  addOns         MembershipApplicationAddOn[]
+  invoice        Invoice?                     @relation("ApplicationInvoice")
+  subscriptions  Subscription[]
+  addOnPurchases AddOnPurchase[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, status])
+  @@index([status, createdAt])
+}
+
+model MembershipApplicationAddOn {
+  id                   String  @id @default(cuid())
+  applicationId        String
+  addOnId              String
+  durationOptionId     String?
+  addOnNameSnapshot    String
+  billingModel         String
+  durationMonths       Int?
+  quantity             Int     @default(1)
+  unitHours            Float?
+  totalHoursPurchased  Float?
+  baseAmount           Decimal
+  taxRate              Decimal @default(0)
+  taxAmount            Decimal @default(0)
+  totalAmount          Decimal
+  gstRegisteredAtQuote Boolean @default(false)
+  gstinSnapshot        String?
+  taxTreatmentSnapshot String  @default("NON_GST_SERVICE_INVOICE")
+
+  application    MembershipApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  addOn          AddOn                 @relation(fields: [addOnId], references: [id], onDelete: Restrict)
+  durationOption AddOnDurationOption?  @relation(fields: [durationOptionId], references: [id], onDelete: SetNull)
+
+  @@index([applicationId])
 }
 
 

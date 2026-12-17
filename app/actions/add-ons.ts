@@ -88,11 +88,25 @@ export async function createMemberAddOnCheckoutAction(input: {
 
   await RateLimitService.checkLimit("FINANCIAL");
 
-  const activeSub = await db.subscription.findFirst({
-    where: { userId: session.user.id, status: { in: ["ACTIVE", "PAUSED"] } },
-    orderBy: { createdAt: "desc" },
-    select: { id: true },
-  });
+  const [activeSub, memberProfile] = await Promise.all([
+    db.subscription.findFirst({
+      where: { userId: session.user.id, status: { in: ["ACTIVE", "EXPIRING", "PAUSED", "SCHEDULED"] } },
+      orderBy: { createdAt: "desc" },
+      select: { id: true },
+    }),
+    db.memberProfile.findUnique({
+      where: { userId: session.user.id },
+      select: { memberId: true },
+    }),
+  ]);
+
+  if (!activeSub && !memberProfile?.memberId) {
+    return {
+      success: false,
+      error:
+        "Add-on services require an approved and active membership before self-checkout. Please submit a membership application for administrator review first.",
+    };
+  }
 
   const result = await createAddOnPurchaseOrderCore(
     {

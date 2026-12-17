@@ -3,7 +3,10 @@ import { db } from "@/lib/db";
 import { AuthorizationService } from "@/lib/services/authorization";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { redirect } from "next/navigation";
-import { getAdminUnifiedOrdersCore } from "@/lib/services/orders/approval";
+import {
+  getAdminUnifiedOrdersCore,
+  getAdminApplicationsListCore,
+} from "@/lib/services/orders/approval";
 import { AdminOrdersClient } from "@/components/admin/orders/AdminOrdersClient";
 
 export const dynamic = "force-dynamic";
@@ -36,7 +39,16 @@ export default async function AdminOrdersPage() {
   const canApprove =
     isOwner || Boolean(perms?.has(PERMISSIONS.RENEWAL_APPROVE));
 
-  const orders = await getAdminUnifiedOrdersCore(db, 100);
+  const [orders, applications] = await Promise.all([
+    getAdminUnifiedOrdersCore(db, 100),
+    getAdminApplicationsListCore(db, 100),
+  ]);
 
-  return <AdminOrdersClient initialOrders={orders} canApprove={canApprove} />;
+  return (
+    <AdminOrdersClient
+      initialOrders={orders}
+      initialApplications={applications}
+      canApprove={canApprove}
+    />
+  );
 }

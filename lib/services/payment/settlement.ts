@@ -211,6 +211,7 @@ export async function settleSuccessfulPayment(
       issueDate: Date;
       planId: string | null;
       source?: string | null;
+      applicationId?: string | null;
       isGstTaxInvoice?: boolean;
     } | null = null;
 
@@ -228,6 +229,7 @@ export async function settleSuccessfulPayment(
           "issueDate",
           "planId",
           source,
+          "applicationId",
           "isGstTaxInvoice"
         FROM "Invoice"
         WHERE id = ${targetInvoiceId}
@@ -534,27 +536,16 @@ export async function settleSuccessfulPayment(
         legacyPlanId = legacyPlan?.id || null;
       }
 
-      const requiresAdminApproval = lockedInvoice.source === 'PUBLIC_CHECKOUT';
+      const application = lockedInvoice.applicationId && typeof tx.membershipApplication?.findUnique === 'function'
+        ? await tx.membershipApplication.findUnique({
+            where: { id: lockedInvoice.applicationId },
+            include: { addOns: true },
+          })
+        : null;
+
       let activeSubId: string;
-      if (requiresAdminApproval) {
-        const newSub = await tx.subscription.create({
-          data: {
-            userId: payment.userId,
-            carePlanId: carePlan?.id || null,
-            planId: legacyPlanId,
-            variantType: purchaseVariantType,
-            durationMonths,
-            startDate: null,
-            endDate: null,
-            status: 'PENDING',
-            approvalStatus: 'PENDING_APPROVAL',
-            requiresAdminReview: true,
-            checkoutOrderRef: officialInvoiceNumber,
-          },
-        });
-        activeSubId = newSub.id;
-      } else {
-        // Expire prior active subscription to prevent overlapping active memberships
+      if (application) {
+        // Approved MembershipApplication -> Verified Razorpay payment activates membership immediately
         await tx.subscription.updateMany({
           where: {
             userId: payment.userId,
@@ -566,32 +557,122 @@ export async function settleSuccessfulPayment(
           },
         });
 
-        // Check if there is an existing PENDING subscription created for this user (e.g. via admin onboarding)
-        const pendingSub = typeof tx.subscription?.findFirst === 'function'
-          ? await tx.subscription.findFirst({
-              where: {
-                userId: payment.userId,
-                status: 'PENDING',
-                OR: [
-                  carePlan?.id ? { carePlanId: carePlan.id } : undefined,
-                  legacyPlanId ? { planId: legacyPlanId } : undefined,
-                ].filter(Boolean) as any,
-              },
-              orderBy: { createdAt: 'desc' },
-            })
-          : null;
+        const appEndDate = calculateEndDate(now, Number(application.durationMonths || durationMonths));
+        const newSub = await tx.subscription.create({
+          data: {
+            userId: payment.userId,
+            carePlanId: application.carePlanId || carePlan?.id || null,
+            planId: legacyPlanId,
+            variantType: application.variantType || purchaseVariantType,
+            durationMonths: Number(application.durationMonths || durationMonths),
+            startDate: now,
+            endDate: appEndDate,
+            status: 'ACTIVE',
+            approvalStatus: 'APPROVED',
+            requiresAdminReview: false,
+            approvedById: application.approvedById || null,
+            approvedAt: application.approvedAt || now,
+            applicationId: application.id,
+            checkoutOrderRef: officialInvoiceNumber,
+          },
+        });
+        activeSubId = newSub.id;
 
-        if (pendingSub && pendingSub.status === 'PENDING') {
-          const isFuture = Boolean(pendingSub.startDate && pendingSub.startDate > now);
-          const updatedSub = await tx.subscription.update({
-            where: { id: pendingSub.id },
-            data: {
-              status: isFuture ? 'SCHEDULED' : 'ACTIVE',
-              approvalStatus: 'APPROVED',
-            },
-          });
-          activeSubId = updatedSub.id;
-        } else {
+        // Materialize approved application add-ons into active AddOnPurchase records strictly upon verified payment
+        if (application.addOns && application.addOns.length > 0 && typeof tx.addOnPurchase?.create === 'function') {
+          for (const appAddon of application.addOns) {
+            const pIdemKey = `app-settled-${application.id}-${appAddon.addOnId}`;
+            const existingP = typeof tx.addOnPurchase?.findUnique === 'function'
+              ? await tx.addOnPurchase.findUnique({ where: { idempotencyKey: pIdemKey } })
+              : null;
+            if (existingP) continue;
+
+            let seqNum = `AON-${Date.now()}-${Math.floor(Math.random() * 999)}`;
+            if (tx.addOnSequence?.upsert) {
+              const seq = await tx.addOnSequence.upsert({
+                where: { id: 'AON_SEQ' },
+                update: { current: { increment: 1 } },
+                create: { id: 'AON_SEQ', current: 1001 },
+              });
+              seqNum = `AON-${seq.current}`;
+            }
+
+            const addonExpiresAt =
+              appAddon.billingModel === 'RECURRING_DURATION' && appAddon.durationMonths
+                ? calculateEndDate(now, appAddon.durationMonths)
+                : null;
+
+            const createdPurchase = await tx.addOnPurchase.create({
+              data: {
+                purchaseNumber: seqNum,
+                userId: payment.userId,
+                memberProfileId: payment.user?.memberProfile?.id || null,
+                subscriptionId: activeSubId,
+                applicationId: application.id,
+                addOnId: appAddon.addOnId,
+                durationOptionId: appAddon.durationOptionId || null,
+                addOnNameSnapshot: appAddon.addOnNameSnapshot,
+                billingModel: appAddon.billingModel,
+                durationMonths: appAddon.durationMonths,
+                quantity: appAddon.quantity || 1,
+                unitHours: appAddon.unitHours,
+                totalHoursPurchased: appAddon.totalHoursPurchased,
+                hoursUsed: 0,
+                hoursRemaining: appAddon.totalHoursPurchased,
+                baseAmount: appAddon.baseAmount,
+                taxRate: appAddon.taxRate,
+                taxAmount: appAddon.taxAmount,
+                totalAmount: appAddon.totalAmount,
+                gstRegisteredAtPurchase: appAddon.gstRegisteredAtQuote,
+                gstinSnapshot: appAddon.gstinSnapshot,
+                taxTreatmentSnapshot: appAddon.taxTreatmentSnapshot,
+                status: 'ACTIVE',
+                paymentStatus: 'PAID',
+                approvalStatus: 'APPROVED',
+                requiresAdminReview: false,
+                approvedById: application.approvedById || null,
+                approvedAt: application.approvedAt || now,
+                fulfillmentStatus: 'NOT_SCHEDULED',
+                source: 'APPLICATION_APPROVED',
+                invoiceId: lockedInvoice.id,
+                idempotencyKey: pIdemKey,
+                activatedAt: now,
+                expiresAt: addonExpiresAt,
+                createdById: payment.userId,
+              },
+            });
+
+            if (typeof tx.subscriptionAddOn?.findFirst === 'function') {
+              const exLink = await tx.subscriptionAddOn.findFirst({
+                where: { subscriptionId: activeSubId, addOnId: appAddon.addOnId },
+              });
+              if (!exLink) {
+                await tx.subscriptionAddOn
+                  .create({ data: { subscriptionId: activeSubId, addOnId: appAddon.addOnId } })
+                  .catch(() => {});
+              }
+            }
+
+            if (typeof tx.payment?.update === 'function') {
+              await tx.payment
+                .update({ where: { id: payment.id }, data: { addOnPurchaseId: createdPurchase.id } })
+                .catch(() => {});
+            }
+          }
+        }
+
+        // Complete application and invalidate paymentToken (single-use)
+        await tx.membershipApplication.update({
+          where: { id: application.id },
+          data: {
+            status: 'PAYMENT_SUCCESSFUL',
+            paidAt: now,
+            paymentToken: null,
+          },
+        });
+      } else {
+        const requiresAdminApproval = lockedInvoice.source === 'PUBLIC_CHECKOUT';
+        if (requiresAdminApproval) {
           const newSub = await tx.subscription.create({
             data: {
               userId: payment.userId,
@@ -599,12 +680,68 @@ export async function settleSuccessfulPayment(
               planId: legacyPlanId,
               variantType: purchaseVariantType,
               durationMonths,
-              startDate: now,
-              endDate: calculatedEndDate,
-              status: 'ACTIVE',
+              startDate: null,
+              endDate: null,
+              status: 'PENDING',
+              approvalStatus: 'PENDING_APPROVAL',
+              requiresAdminReview: true,
+              checkoutOrderRef: officialInvoiceNumber,
             },
           });
           activeSubId = newSub.id;
+        } else {
+          // Expire prior active subscription to prevent overlapping active memberships
+          await tx.subscription.updateMany({
+            where: {
+              userId: payment.userId,
+              status: 'ACTIVE',
+            },
+            data: {
+              status: 'EXPIRED',
+              endDate: now,
+            },
+          });
+
+          // Check if there is an existing PENDING subscription created for this user (e.g. via admin onboarding)
+          const pendingSub = typeof tx.subscription?.findFirst === 'function'
+            ? await tx.subscription.findFirst({
+                where: {
+                  userId: payment.userId,
+                  status: 'PENDING',
+                  OR: [
+                    carePlan?.id ? { carePlanId: carePlan.id } : undefined,
+                    legacyPlanId ? { planId: legacyPlanId } : undefined,
+                  ].filter(Boolean) as any,
+                },
+                orderBy: { createdAt: 'desc' },
+              })
+            : null;
+
+          if (pendingSub && pendingSub.status === 'PENDING') {
+            const isFuture = Boolean(pendingSub.startDate && pendingSub.startDate > now);
+            const updatedSub = await tx.subscription.update({
+              where: { id: pendingSub.id },
+              data: {
+                status: isFuture ? 'SCHEDULED' : 'ACTIVE',
+                approvalStatus: 'APPROVED',
+              },
+            });
+            activeSubId = updatedSub.id;
+          } else {
+            const newSub = await tx.subscription.create({
+              data: {
+                userId: payment.userId,
+                carePlanId: carePlan?.id || null,
+                planId: legacyPlanId,
+                variantType: purchaseVariantType,
+                durationMonths,
+                startDate: now,
+                endDate: calculatedEndDate,
+                status: 'ACTIVE',
+              },
+            });
+            activeSubId = newSub.id;
+          }
         }
       }
       createdSubscriptionId = activeSubId;
@@ -677,6 +814,20 @@ export async function settleSuccessfulPayment(
           addOns: updatedSub.addOns,
         })
         .catch((e) => console.error('Notification dispatch error:', e));
+
+      // Notify configured administrator when an approved application payment completes
+      if ((updatedSub as any).applicationId) {
+        import('@/lib/services/email').then(async ({ emailService }) => {
+          const { getEmailConfig } = await import('@/lib/services/email/config');
+          const cfg = getEmailConfig();
+          if (!cfg.adminNotificationAddress) return;
+          await emailService.send({
+            to: cfg.adminNotificationAddress,
+            subject: `Approved Membership Payment Received — Subscription Activated`,
+            html: `<p>Approved membership payment verified cleanly (Payment ID: ${payment.id}). Membership subscription ${updatedSub.id} and approved add-ons are now ACTIVE.</p>`,
+          });
+        }).catch(() => {});
+      }
     }
   } catch (notifErr) {
     console.error('Failed to trigger post-payment notification dispatch:', notifErr);

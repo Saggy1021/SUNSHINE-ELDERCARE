@@ -4,11 +4,13 @@ import { MemberIdentityService } from '@/lib/services/member-identity'
 import { calculateEndDate } from '@/lib/services/dates'
 import { notificationService } from '@/lib/services/notification'
 import { activateAddOnPurchasesForInvoiceInTx } from '@/lib/services/add-ons/purchases'
+import { verifyApplicationPaymentEligibility, APPLICATION_STATUS } from '@/lib/services/applications'
 
 export interface PaymentCheckoutRequest {
   invoiceId: string;
   userId: string;
   renewalRequestId?: string;
+  paymentToken?: string;
   successUrl: string;
   cancelUrl: string;
 }
@@ -77,8 +79,16 @@ export class PaymentService {
   }
 
   async createCheckoutSession(request: PaymentCheckoutRequest): Promise<PaymentCheckoutResponse> {
-    const invoice = await db.invoice.findUnique({
-      where: { id: request.invoiceId }
+    const invoice: any = await db.invoice.findUnique({
+      where: { id: request.invoiceId },
+      include: {
+        application: { include: { addOns: true } },
+        payments: {
+          where: { status: { in: ['VERIFIED', 'VERIFICATION_PENDING'] } },
+          take: 1,
+          select: { id: true, status: true },
+        },
+      },
     });
 
     if (!invoice) {
@@ -89,8 +99,48 @@ export class PaymentService {
       throw new Error('Unauthorized: Invoice does not belong to the current user');
     }
 
-    if (invoice.status === 'PAID') {
+    if (invoice.status === 'PAID' || invoice.paymentStatus === 'PAID') {
       throw new Error('Invoice is already paid');
+    }
+
+    if (invoice.status === 'VOID') {
+      throw new Error('Cannot pay a voided or superseded invoice');
+    }
+
+    if (Array.isArray(invoice.payments) && invoice.payments.length > 0) {
+      throw new Error('A verified or pending payment already exists for this invoice');
+    }
+
+    // MANDATORY BACKEND APPROVAL GATE:
+    // Any membership application or public checkout invoice MUST have a valid, non-expired,
+    // customer-acknowledged admin approval + valid paymentToken before Razorpay session creation.
+    if (
+      invoice.applicationId ||
+      invoice.application ||
+      invoice.source === 'APPLICATION_APPROVED' ||
+      invoice.source === 'PUBLIC_CHECKOUT'
+    ) {
+      const eligibility = await verifyApplicationPaymentEligibility(
+        {
+          invoice,
+          userId: request.userId,
+          paymentToken: request.paymentToken,
+          requireTokenMatch: true,
+        },
+        db
+      );
+      if (!eligibility.allowed) {
+        throw new Error(`${eligibility.code}: ${eligibility.error}`);
+      }
+    } else if (request.renewalRequestId || invoice.source === 'RENEWAL_CHECKOUT') {
+      const renewalId = request.renewalRequestId || invoice.idempotencyKey;
+      if (!renewalId || typeof db.renewalRequest?.findUnique !== 'function') {
+        throw new Error('RENEWAL_APPROVAL_REQUIRED: Missing renewal approval reference.');
+      }
+      const renewal = await db.renewalRequest.findUnique({ where: { id: renewalId } });
+      if (!renewal || renewal.userId !== request.userId || renewal.status !== 'APPROVED') {
+        throw new Error('RENEWAL_NOT_APPROVED: Renewal request must be approved before payment.');
+      }
     }
 
     // Update invoice status to ISSUED if it's DRAFT
@@ -98,6 +148,14 @@ export class PaymentService {
       await db.invoice.update({
         where: { id: invoice.id },
         data: { status: 'ISSUED' }
+      });
+    }
+
+    // Transition approved application to PAYMENT_PROCESSING while Razorpay session starts
+    if (invoice.application?.id && typeof db.membershipApplication?.update === 'function') {
+      await db.membershipApplication.update({
+        where: { id: invoice.application.id },
+        data: { status: APPLICATION_STATUS.PAYMENT_PROCESSING },
       });
     }
 
@@ -145,10 +203,14 @@ export async function submitOfflinePayment(
   // Validate ownership
   const invoice = await db.invoice.findUnique({
     where: { id: invoiceId },
-    include: { addOnPurchases: true },
+    include: { addOnPurchases: true, application: true },
   })
   if (!invoice || invoice.userId !== userId) {
     throw new Error("Invalid invoice")
+  }
+
+  if (invoice.status === 'VOID' || invoice.paymentStatus === 'PAID') {
+    throw new Error("Invoice is void or already paid.")
   }
   
   if (Math.abs(invoice.total.toNumber() - amount) > 0.01) {
@@ -156,7 +218,23 @@ export async function submitOfflinePayment(
   }
 
   let addOnPurchaseId: string | undefined;
-  if (renewalRequestId) {
+  if (invoice.applicationId || invoice.application || invoice.source === 'APPLICATION_APPROVED') {
+    const eligibility = await verifyApplicationPaymentEligibility(
+      {
+        invoice,
+        userId,
+        requireTokenMatch: false,
+      },
+      db
+    );
+    if (!eligibility.allowed) {
+      throw new Error(eligibility.error);
+    }
+    await db.membershipApplication.update({
+      where: { id: eligibility.application.id },
+      data: { status: APPLICATION_STATUS.PAYMENT_PROCESSING },
+    });
+  } else if (renewalRequestId) {
     const renewal = await db.renewalRequest.findUnique({ where: { id: renewalRequestId } })
     if (!renewal || renewal.userId !== userId) {
       throw new Error("Invalid renewal request")
@@ -166,10 +244,8 @@ export async function submitOfflinePayment(
     }
   } else if (invoice.addOnPurchases && invoice.addOnPurchases.length > 0) {
     addOnPurchaseId = invoice.addOnPurchases[0].id;
-  } else if (invoice.source === 'PUBLIC_CHECKOUT' && invoice.planId) {
-    // Public CarePlan checkout without add-ons is valid offline payment context
   } else {
-    throw new Error("Invalid payment context: renewal request or add-on purchase required.")
+    throw new Error("Invalid payment context: approved application, renewal request, or add-on purchase required.")
   }
 
   // Idempotency: check if verification pending payment already exists for this invoice
