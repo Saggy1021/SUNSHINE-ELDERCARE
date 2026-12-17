@@ -1,114 +1,200 @@
 import { auth } from "@/auth";
-import { redirect } from "next/navigation";
+import { db } from "@/lib/db";
 import { AuthorizationService } from "@/lib/services/authorization";
 import { PERMISSIONS } from "@/lib/auth/permissions";
-import { db } from "@/lib/db";
-import { Package, AlertCircle, ShieldAlert } from "lucide-react";
-import Link from "next/link";
+import { redirect } from "next/navigation";
+import { getAdminAddOnsDashboardDataCore } from "@/lib/services/add-ons/purchases";
+import {
+  AdminAddOnsClient,
+  type SerializedAdminAddOnsData,
+} from "@/components/admin/add-ons/AdminAddOnsClient";
 
-export const metadata = { title: "Add-ons Catalog — Admin" };
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+export const metadata = { title: "Add-ons & OHA Management — Admin" };
 
 export default async function AdminAddOnsPage() {
   const session = await auth();
-  if (!session?.user?.id) redirect("/login?callbackUrl=/admin/add-ons");
-
-  const canView = await AuthorizationService.can(session.user.id, PERMISSIONS.PLAN_VIEW);
-  if (!canView) {
-    return (
-      <div className="space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#091329] flex items-center gap-2">
-            <Package className="h-6 w-6 text-[#091329]" /> Add-ons Catalog
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">View available membership add-ons and ancillary services.</p>
-        </div>
-
-        <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-8 text-center space-y-3">
-          <div className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-rose-100 text-rose-600">
-            <ShieldAlert className="h-6 w-6" />
-          </div>
-          <h2 className="text-lg font-semibold text-slate-900">Access Restricted</h2>
-          <p className="text-sm text-slate-600 max-w-md mx-auto">
-            You do not have the required permission (<code className="font-mono text-xs bg-rose-100/80 px-1.5 py-0.5 rounded text-rose-700">PLAN_VIEW</code>) to view the Add-ons Catalog. Please contact an administrator or account owner to request access.
-          </p>
-          <div className="pt-2">
-            <Link
-              href="/admin"
-              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors shadow-sm"
-            >
-              Return to Dashboard
-            </Link>
-          </div>
-        </div>
-      </div>
-    );
+  if (!session?.user?.id) {
+    redirect("/login?callbackUrl=/admin/add-ons");
   }
 
-  const addOns = await db.addOn.findMany({
-    orderBy: { createdAt: "desc" },
-  });
+  const isOwner = session.user.email === "info.sunshineeldercare@gmail.com";
+  const userPerms = isOwner
+    ? null
+    : await AuthorizationService.getUserPermissions(session.user.id);
+
+  const canView =
+    isOwner ||
+    Boolean(
+      userPerms?.has(PERMISSIONS.PLAN_VIEW) ||
+        userPerms?.has(PERMISSIONS.PLAN_MANAGE) ||
+        userPerms?.has(PERMISSIONS.PAYMENT_VIEW) ||
+        userPerms?.has(PERMISSIONS.INVOICE_VIEW)
+    );
+
+  if (!canView) {
+    redirect("/admin");
+  }
+
+  const raw = await getAdminAddOnsDashboardDataCore(db);
+
+  const serialized: SerializedAdminAddOnsData = {
+    taxConfig: {
+      gstRegistered: raw.taxConfig.gstRegistered,
+      gstin: raw.taxConfig.gstin,
+      gstReviewStatus: raw.taxConfig.gstReviewStatus,
+      gstRatePercent: raw.taxConfig.gstRatePercent,
+      legalNotice: raw.taxConfig.legalNotice,
+      updatedAt: raw.taxConfig.updatedAt || null,
+      updatedById: raw.taxConfig.updatedById || null,
+    },
+    addOns: raw.addOns.map((a: any) => ({
+      id: a.id,
+      slug: a.slug || "",
+      name: a.name,
+      description: a.description,
+      billingModel: a.billingModel,
+      taxMode: a.taxMode,
+      defaultHours: a.defaultHours ?? null,
+      requiresScheduling: Boolean(a.requiresScheduling),
+      allowMultipleActive: Boolean(a.allowMultipleActive ?? true),
+      active: Boolean(a.active),
+      price: Number(a.price || 0),
+      durationOptions: (a.options || a.durationOptions || []).map((o: any) => ({
+        id: o.id,
+        label:
+          o.durationMonths && o.durationMonths > 0
+            ? `${o.durationMonths} Month${o.durationMonths > 1 ? "s" : ""}`
+            : o.hoursIncluded
+            ? `${o.hoursIncluded} Hour${o.hoursIncluded > 1 ? "s" : ""}`
+            : "Standard",
+        durationMonths: o.durationMonths ?? 0,
+        hoursIncluded: o.hoursIncluded ?? null,
+        basePrice: Number(o.storedBaseAmount ?? o.baseAmount ?? 0),
+        taxRate: Number(o.storedTaxRate ?? o.taxRate ?? 0),
+        totalPrice: Number(o.storedTotalAmount ?? o.totalAmount ?? 0),
+        isActive: Boolean(o.active ?? true),
+      })),
+    })),
+    purchases: raw.purchases.map((p: any) => {
+      const mp = p.user?.memberProfile;
+      const memberName = mp
+        ? `${mp.salutation ? mp.salutation + " " : ""}${mp.firstName} ${mp.lastName}`.trim()
+        : p.user?.name || "Member";
+      return {
+        id: p.id,
+        purchaseNumber: p.purchaseNumber,
+        userId: p.userId,
+        addOnNameSnapshot: p.addOnNameSnapshot,
+        billingModel: p.billingModel,
+        durationMonths: p.durationMonths ?? null,
+        quantity: p.quantity ?? 1,
+        totalHoursPurchased: p.totalHoursPurchased ?? null,
+        hoursUsed: Number(p.hoursUsed || 0),
+        hoursRemaining: p.hoursRemaining ?? null,
+        baseAmount: Number(p.baseAmount || 0),
+        taxRate: Number(p.taxRate || 0),
+        taxAmount: Number(p.taxAmount || 0),
+        totalAmount: Number(p.totalAmount || 0),
+        gstRegisteredAtPurchase: Boolean(p.gstRegisteredAtPurchase),
+        gstinSnapshot: p.gstinSnapshot || null,
+        taxTreatmentSnapshot: p.taxTreatmentSnapshot,
+        status: p.status,
+        paymentStatus: p.paymentStatus,
+        source: p.source,
+        purchasedAt: new Date(p.purchasedAt).toISOString(),
+        activatedAt: p.activatedAt ? new Date(p.activatedAt).toISOString() : null,
+        expiresAt: p.expiresAt ? new Date(p.expiresAt).toISOString() : null,
+        notes: p.notes || null,
+        memberName,
+        memberId: mp?.memberId || null,
+        memberEmail: p.user?.email || null,
+        memberPhone: mp?.mobileNumber || null,
+        invoice: p.invoice
+          ? {
+              id: p.invoice.id,
+              invoiceNumber: p.invoice.invoiceNumber || null,
+              referenceNumber: p.invoice.referenceNumber,
+              paymentStatus: p.invoice.paymentStatus,
+              isGstTaxInvoice: Boolean(p.invoice.isGstTaxInvoice),
+            }
+          : null,
+        payments: (p.payments || []).map((pay: any) => ({
+          id: pay.id,
+          status: pay.status,
+          amount: Number(pay.amount || 0),
+          provider: pay.provider,
+          reference: pay.reference || null,
+          paymentMethod: pay.paymentMethod,
+          createdAt: new Date(pay.createdAt).toISOString(),
+        })),
+        usageLogs: (p.usageLogs || []).map((u: any) => ({
+          id: u.id,
+          hoursDelta: u.hoursDelta,
+          hoursBefore: u.hoursBefore,
+          hoursAfter: u.hoursAfter,
+          actionType: u.actionType,
+          reason: u.reason || null,
+          employeeName: u.employee
+            ? `${u.employee.firstName} ${u.employee.lastName} (${u.employee.employeeId})`
+            : null,
+          createdAt: new Date(u.createdAt).toISOString(),
+        })),
+        refunds: (p.refunds || []).map((r: any) => ({
+          id: r.id,
+          amount: Number(r.amount || 0),
+          reason: r.reason,
+          status: r.status,
+          providerRefundId: r.providerRefundId || null,
+          createdAt: new Date(r.createdAt).toISOString(),
+        })),
+      };
+    }),
+    addOnVisits: raw.addOnVisits.map((v: any) => ({
+      id: v.id,
+      purchaseNumber: v.addOnPurchase?.purchaseNumber || null,
+      addOnName: v.addOnPurchase?.addOnNameSnapshot || null,
+      memberElderName: v.careCase?.elder
+        ? `${v.careCase.elder.firstName} ${v.careCase.elder.lastName}`.trim()
+        : "Member",
+      employeeName: v.assignedEmp
+        ? `${v.assignedEmp.firstName} ${v.assignedEmp.lastName} (${v.assignedEmp.employeeId})`
+        : null,
+      scheduledStart: new Date(v.scheduledStart).toISOString(),
+      scheduledEnd: new Date(v.scheduledEnd).toISOString(),
+      status: v.status,
+      approvedServiceHours: v.approvedServiceHours ?? null,
+    })),
+    employees: raw.employees,
+    report: raw.report,
+  };
+
+  const canManagePlan = isOwner || Boolean(userPerms?.has(PERMISSIONS.PLAN_MANAGE));
+  const canVerifyPayment = isOwner || Boolean(userPerms?.has(PERMISSIONS.PAYMENT_VERIFY));
+  const canScheduleVisit =
+    isOwner ||
+    Boolean(
+      userPerms?.has(PERMISSIONS.CARE_VISIT_MANAGE) ||
+        userPerms?.has(PERMISSIONS.CARE_ASSIGNMENT_MANAGE)
+    );
+  const canCreateManual =
+    isOwner ||
+    canManagePlan ||
+    canVerifyPayment ||
+    Boolean(userPerms?.has(PERMISSIONS.MEMBER_EDIT));
 
   return (
-    <div className="space-y-6">
-      <div className="flex justify-between items-end">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#091329] flex items-center gap-2">
-            <Package className="h-6 w-6 text-[#091329]" /> Add-ons Catalog
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">View available membership add-ons and ancillary services.</p>
-        </div>
-      </div>
-
-      <div className="bg-amber-50/70 border border-amber-200/80 p-4 rounded-xl flex gap-3 text-amber-900">
-        <AlertCircle className="h-5 w-5 shrink-0 mt-0.5 text-amber-700" />
-        <div className="text-sm">
-          <p className="font-semibold mb-0.5">Catalog Governance Notice</p>
-          <p className="text-amber-800">These add-ons are managed centrally. Modifying unit prices or changing commercial tiers is restricted to authoritative Care Plan catalog releases.</p>
-        </div>
-      </div>
-
-      <div className="bg-white rounded-xl border border-slate-200/90 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50/75 border-b border-slate-200 text-slate-500 text-xs font-semibold uppercase tracking-wider">
-              <tr>
-                <th className="px-5 py-3.5">Name</th>
-                <th className="px-5 py-3.5">Description</th>
-                <th className="px-5 py-3.5">Price</th>
-                <th className="px-5 py-3.5">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {addOns.length === 0 ? (
-                <tr>
-                  <td colSpan={4} className="px-6 py-12 text-center text-slate-500">
-                    No add-ons found.
-                  </td>
-                </tr>
-              ) : addOns.map((addon) => (
-                <tr key={addon.id} className="hover:bg-slate-50/60 transition-colors">
-                  <td className="px-5 py-3.5 font-medium text-slate-900">
-                    {addon.name}
-                  </td>
-                  <td className="px-5 py-3.5 text-slate-600">
-                    {addon.description || "N/A"}
-                  </td>
-                  <td className="px-5 py-3.5 font-semibold text-[#091329]">
-                    ₹{Number(addon.price).toLocaleString('en-IN')}
-                  </td>
-                  <td className="px-5 py-3.5">
-                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium
-                      ${addon.active ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60' : 'bg-slate-100 text-slate-500 border border-slate-200'}`}
-                    >
-                      {addon.active ? 'Active' : 'Inactive'}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <AdminAddOnsClient
+        data={serialized}
+        permissions={{
+          canManagePlan,
+          canVerifyPayment,
+          canScheduleVisit,
+          canCreateManual,
+        }}
+      />
     </div>
   );
 }

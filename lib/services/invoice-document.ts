@@ -30,7 +30,19 @@ export class InvoiceDocumentService {
       where: { id: invoiceId },
       include: {
         lineItems: true,
-        user: { select: { name: true, email: true } },
+        user: {
+          select: {
+            name: true,
+            email: true,
+            memberProfile: { select: { memberId: true, firstName: true, lastName: true } },
+          },
+        },
+        payments: {
+          where: { status: "VERIFIED" },
+          orderBy: { createdAt: "desc" },
+          take: 1,
+          select: { reference: true, providerRef: true },
+        },
       },
     });
 
@@ -45,26 +57,35 @@ export class InvoiceDocumentService {
 
     // Styling
     const brandColor = rgb(0.12, 0.22, 0.38); // Navy
+    const isGstInvoice = Boolean(invoice.isGstTaxInvoice && invoice.gstinSnapshot);
+    const headingLabel = isGstInvoice ? 'TAX INVOICE' : 'SERVICE INVOICE';
     
     // Header
-    page.drawText('SUNSHINE ELDERCARE', { x: 50, y: height - 50, size: 24, font: boldFont, color: brandColor });
-    page.drawText('INVOICE', { x: width - 150, y: height - 50, size: 24, font: boldFont });
+    page.drawText('SUNSHINE ELDERCARE', { x: 50, y: height - 50, size: 22, font: boldFont, color: brandColor });
+    page.drawText(headingLabel, { x: width - 185, y: height - 50, size: 16, font: boldFont, color: brandColor });
     
     // Business Info
-    page.drawText(OFFICIAL_COMPANY_ADDRESS, { x: 50, y: height - 70, size: 9.5, font });
-    page.drawText(`${OFFICIAL_COMPANY_CONTACT_EMAIL} | ${OFFICIAL_COMPANY_PHONE}`, { x: 50, y: height - 85, size: 10, font });
+    page.drawText(OFFICIAL_COMPANY_ADDRESS, { x: 50, y: height - 70, size: 9, font });
+    page.drawText(`${OFFICIAL_COMPANY_CONTACT_EMAIL} | ${OFFICIAL_COMPANY_PHONE}`, { x: 50, y: height - 85, size: 9.5, font });
+    if (isGstInvoice && invoice.gstinSnapshot) {
+      page.drawText(`GSTIN: ${invoice.gstinSnapshot}`, { x: 50, y: height - 99, size: 9, font: boldFont });
+    }
+
+    const payRef = invoice.paymentReference || invoice.payments?.[0]?.reference || invoice.payments?.[0]?.providerRef || 'N/A';
 
     // Invoice Details
-    page.drawText(`Invoice Number: ${invoice.invoiceNumber || invoice.referenceNumber}`, { x: width - 200, y: height - 90, size: 10, font: boldFont });
-    page.drawText(`Issue Date: ${formatDate(invoice.issueDate)}`, { x: width - 200, y: height - 105, size: 10, font });
-    page.drawText(`Status: ${invoice.paymentStatus}`, { x: width - 200, y: height - 120, size: 10, font });
+    page.drawText(`Invoice Number: ${invoice.invoiceNumber || invoice.referenceNumber}`, { x: width - 220, y: height - 85, size: 9.5, font: boldFont });
+    page.drawText(`Issue Date: ${formatDate(invoice.issueDate)}`, { x: width - 220, y: height - 100, size: 9.5, font });
+    page.drawText(`Status: ${invoice.paymentStatus}`, { x: width - 220, y: height - 115, size: 9.5, font });
+    page.drawText(`Payment Ref: ${String(payRef).slice(0, 26)}`, { x: width - 220, y: height - 130, size: 9, font });
 
     // Customer Snapshot
-    const yCustomer = height - 150;
+    const yCustomer = height - 155;
+    const memberIdLabel = invoice.user?.memberProfile?.memberId || invoice.userId;
     page.drawText('BILLED TO:', { x: 50, y: yCustomer, size: 10, font: boldFont });
-    page.drawText(invoice.customerName || invoice.user.name || 'Member', { x: 50, y: yCustomer - 15, size: 10, font });
+    page.drawText(`${invoice.customerName || invoice.user.name || 'Member'} (ID: ${memberIdLabel})`, { x: 50, y: yCustomer - 15, size: 10, font });
     if (invoice.customerEmail) page.drawText(invoice.customerEmail, { x: 50, y: yCustomer - 30, size: 10, font });
-    if (invoice.customerAddress) page.drawText(invoice.customerAddress.substring(0, 50), { x: 50, y: yCustomer - 45, size: 10, font });
+    if (invoice.customerAddress) page.drawText(invoice.customerAddress.substring(0, 60), { x: 50, y: yCustomer - 45, size: 9.5, font });
 
     // Line Items Header
     const tableTop = yCustomer - 90;
@@ -90,18 +111,21 @@ export class InvoiceDocumentService {
     page.drawLine({ start: { x: width - 200, y: yPos }, end: { x: width - 50, y: yPos }, thickness: 1 });
     yPos -= 20;
     if (invoice.subtotal) {
-      page.drawText('Subtotal:', { x: width - 180, y: yPos, size: 10, font });
-      page.drawText(formatINR(invoice.subtotal.toNumber()), { x: width - 100, y: yPos, size: 10, font });
+      page.drawText('Base Amount:', { x: width - 220, y: yPos, size: 10, font });
+      page.drawText(formatINR(invoice.subtotal.toNumber()), { x: width - 110, y: yPos, size: 10, font });
       yPos -= 15;
     }
-    if (invoice.taxAmount) {
-      page.drawText('Inclusive of all applicable taxes/charges:', { x: width - 300, y: yPos, size: 10, font });
-      page.drawText(formatINR(invoice.taxAmount.toNumber()), { x: width - 100, y: yPos, size: 10, font });
+    if (isGstInvoice && invoice.taxAmount && invoice.taxAmount.toNumber() > 0) {
+      page.drawText('GST (18%):', { x: width - 220, y: yPos, size: 10, font });
+      page.drawText(formatINR(invoice.taxAmount.toNumber()), { x: width - 110, y: yPos, size: 10, font });
+      yPos -= 15;
+    } else if (invoice.taxTreatmentNote) {
+      page.drawText(invoice.taxTreatmentNote.substring(0, 62), { x: 50, y: yPos, size: 8.5, font, color: rgb(0.4, 0.4, 0.4) });
       yPos -= 15;
     }
     
-    page.drawText('Total:', { x: width - 180, y: yPos, size: 12, font: boldFont, color: brandColor });
-    page.drawText(formatINR(invoice.total.toNumber()), { x: width - 100, y: yPos, size: 12, font: boldFont, color: brandColor });
+    page.drawText('Total:', { x: width - 220, y: yPos, size: 12, font: boldFont, color: brandColor });
+    page.drawText(formatINR(invoice.total.toNumber()), { x: width - 110, y: yPos, size: 12, font: boldFont, color: brandColor });
 
     // Footer
     page.drawText('Thank you for choosing Sunshine Eldercare.', { x: 50, y: 50, size: 10, font, color: rgb(0.5, 0.5, 0.5) });

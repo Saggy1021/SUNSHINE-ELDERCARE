@@ -6,6 +6,7 @@ import {
   formatEmployeeVisit,
 } from "@/lib/services/employee-visit-formatter";
 import { MonthlyExcessHoursService } from "@/lib/services/monthly-excess-hours";
+import { deductAddOnHoursOnVisitCompletionInTx } from "@/lib/services/add-ons/purchases";
 
 function parseToDate(input: string, baseDate: Date): Date | null {
   if (!input) return null;
@@ -151,17 +152,26 @@ export async function POST(
 
     const now = new Date();
 
-    const updated = await db.careVisit.update({
-      where: { id },
-      data: {
-        actualStart: arrivalDate,
-        actualEnd: departureDate,
-        workDescription: workDesc,
-        status: "COMPLETED",
-        completedAt: visit.completedAt || now,
-        completedById: visit.completedById || employee.id,
-      },
-      include: careVisitEmployeeIncludes,
+    const updated = await db.$transaction(async (tx) => {
+      const visitUpdated = await tx.careVisit.update({
+        where: { id },
+        data: {
+          actualStart: arrivalDate,
+          actualEnd: departureDate,
+          workDescription: workDesc,
+          status: "COMPLETED",
+          completedAt: visit.completedAt || now,
+          completedById: visit.completedById || employee.id,
+        },
+        include: careVisitEmployeeIncludes,
+      });
+
+      await deductAddOnHoursOnVisitCompletionInTx(tx, {
+        careVisitId: visitUpdated.id,
+        actorUserId: (employee as any).userId || null,
+      });
+
+      return visitUpdated;
     });
 
     // Audit logging

@@ -3,6 +3,7 @@ import { DocumentSequenceService } from '@/lib/services/document-sequence';
 import { MemberIdentityService } from '@/lib/services/member-identity';
 import { notificationService } from '@/lib/services/notification';
 import { calculateEndDate } from '@/lib/services/dates';
+import { activateAddOnPurchasesForInvoiceInTx } from '@/lib/services/add-ons/purchases';
 
 export interface SettleSuccessfulPaymentInput {
   orderId?: string;
@@ -209,6 +210,7 @@ export async function settleSuccessfulPayment(
       customerPhone: string | null;
       issueDate: Date;
       planId: string | null;
+      isGstTaxInvoice?: boolean;
     } | null = null;
 
     if (typeof (tx as any).$queryRaw === 'function') {
@@ -223,7 +225,8 @@ export async function settleSuccessfulPayment(
           "customerAddress",
           "customerPhone",
           "issueDate",
-          "planId"
+          "planId",
+          "isGstTaxInvoice"
         FROM "Invoice"
         WHERE id = ${targetInvoiceId}
         FOR UPDATE
@@ -434,7 +437,7 @@ export async function settleSuccessfulPayment(
           data: {
             userId: payment.userId,
             documentType: 'INVOICE',
-            displayName: `Tax Invoice - ${officialInvoiceNumber}`,
+            displayName: `${lockedInvoice.isGstTaxInvoice ? 'Tax Invoice' : 'Service Invoice'} - ${officialInvoiceNumber}`,
             mimeType: 'application/pdf',
             invoiceId: lockedInvoice.id,
             status: 'ACTIVE',
@@ -601,6 +604,14 @@ export async function settleSuccessfulPayment(
         },
       });
     }
+
+    // 5. Activate any standalone/bundled AddOnPurchase linked to this Invoice (never extends Subscription.endDate)
+    await activateAddOnPurchasesForInvoiceInTx(tx, {
+      invoiceId: lockedInvoice.id,
+      paymentId: payment.id,
+      now,
+      actorUserId: auditActorUserId,
+    });
   });
 
   if (wasConcurrentlySettled) {

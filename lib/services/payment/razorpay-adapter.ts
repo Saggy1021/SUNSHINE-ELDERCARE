@@ -271,6 +271,47 @@ export class RazorpayAdapter implements PaymentProviderAdapter {
 
     return response.json();
   }
+
+  /**
+   * Issues a refund for a captured Razorpay payment.
+   */
+  async createRefund(
+    paymentId: string,
+    amountInPaise?: number,
+    notes?: Record<string, string>
+  ): Promise<{ id: string; status: string; amount: number }> {
+    if (!paymentId) throw new Error('paymentId is required for Razorpay refund');
+
+    const bodyPayload: Record<string, any> = {};
+    if (amountInPaise !== undefined && amountInPaise > 0) {
+      bodyPayload.amount = Math.round(amountInPaise);
+    }
+    if (notes) {
+      bodyPayload.notes = notes;
+    }
+
+    const response = await fetch(`${this.apiBaseUrl}/payments/${paymentId}/refund`, {
+      method: 'POST',
+      headers: {
+        Authorization: this.getAuthHeader(),
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(bodyPayload),
+    });
+
+    if (!response.ok) {
+      let errDesc = 'Failed to process Razorpay refund';
+      try {
+        const errJson = await response.json();
+        errDesc = errJson?.error?.description || JSON.stringify(errJson);
+      } catch {
+        errDesc = await response.text();
+      }
+      throw new Error(`Razorpay refund error (${response.status}): ${errDesc}`);
+    }
+
+    return response.json();
+  }
 }
 
 /**

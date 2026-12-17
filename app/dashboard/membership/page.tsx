@@ -1,12 +1,17 @@
 import { getUserSubscription } from "@/app/actions/membership"
 import { auth } from "@/auth"
 import Link from "next/link"
-import { CheckCircle2, Plane } from "lucide-react"
+import { CheckCircle2, Plane, PackagePlus } from "lucide-react"
 import { parseCalendarDateKey } from "@/lib/services/out-of-station/date-utils"
+import { db } from "@/lib/db"
+import { getMemberAddOnsStateCore } from "@/lib/services/add-ons/purchases"
 
 export default async function MembershipDetailsPage() {
   const session = await auth()
-  const subscription = await getUserSubscription()
+  const [subscription, addOnsState] = await Promise.all([
+    getUserSubscription(),
+    session?.user?.id ? getMemberAddOnsStateCore(session.user.id, db) : Promise.resolve(null),
+  ])
 
   if (!subscription) {
     return (
@@ -91,6 +96,51 @@ export default async function MembershipDetailsPage() {
         ) : (
           <div className="p-8 flex items-center justify-center text-muted-foreground text-sm">
             No specific services listed for this plan.
+          </div>
+        )}
+      </div>
+
+      {/* Independent Add-On Services Card */}
+      <div className="bg-card rounded-xl border border-border/60 shadow-xs p-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+          <div className="flex items-center gap-2">
+            <PackagePlus className="h-5 w-5 text-[#B08A4A]" />
+            <div>
+              <h2 className="text-base font-semibold text-[#091329] dark:text-white">
+                Add-On Services &amp; Hour Balances
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Add-on expiries and hourly packages operate independently of your main membership dates.
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/dashboard/add-ons"
+            className="text-xs font-semibold text-[#091329] border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1.5 rounded-lg shrink-0"
+          >
+            Manage / Buy Add-Ons →
+          </Link>
+        </div>
+
+        {!addOnsState?.activeAddOns?.length ? (
+          <p className="text-xs text-muted-foreground">No active add-on packages on your account.</p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {addOnsState.activeAddOns.map((a: any) => (
+              <div key={a.id} className="rounded-lg border border-emerald-200 bg-emerald-50/40 p-3 text-xs space-y-1">
+                <div className="flex justify-between font-semibold text-slate-900">
+                  <span>{a.addOnNameSnapshot}</span>
+                  <span className="font-mono text-emerald-700">{a.purchaseNumber}</span>
+                </div>
+                <p className="text-slate-600">
+                  {a.billingModel === "RECURRING_DURATION"
+                    ? `Expires ${a.expiresAt ? new Date(a.expiresAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "Active"}`
+                    : a.totalHoursPurchased !== null
+                    ? `${a.hoursRemaining ?? 0} / ${a.totalHoursPurchased} hrs remaining`
+                    : "Active"}
+                </p>
+              </div>
+            ))}
           </div>
         )}
       </div>

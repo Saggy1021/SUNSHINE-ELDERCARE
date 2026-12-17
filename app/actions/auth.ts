@@ -178,6 +178,33 @@ export async function registerUser(formData: FormData) {
       }
     })
 
+    // Optional Add-on Service pre-selections (kept as PENDING_PAYMENT until paid)
+    const optionalAddOnsRaw = formData.get('optionalAddOns')
+    if (typeof optionalAddOnsRaw === 'string' && optionalAddOnsRaw.trim()) {
+      try {
+        const selections = JSON.parse(optionalAddOnsRaw)
+        if (Array.isArray(selections) && selections.length > 0) {
+          const { createAddOnPurchaseOrderCore } = await import('@/lib/services/add-ons/purchases')
+          for (const sel of selections) {
+            if (!sel?.addOnId) continue
+            await createAddOnPurchaseOrderCore(
+              {
+                userId: user.id,
+                addOnIdOrSlug: String(sel.addOnId),
+                durationMonths: sel.durationMonths ? Number(sel.durationMonths) : undefined,
+                quantity: sel.quantity ? Number(sel.quantity) : 1,
+                source: 'SIGNUP',
+                actorUserId: user.id,
+              },
+              db
+            )
+          }
+        }
+      } catch (addOnErr) {
+        console.warn('Optional signup add-on order skipped:', addOnErr)
+      }
+    }
+
     return { success: true, message: "If the details are valid, an account has been created. Please check your email." }
   } catch (error: any) {
     if (error?.name === 'RateLimitError') {

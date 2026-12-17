@@ -3,6 +3,7 @@ import { DocumentSequenceService } from '@/lib/services/document-sequence'
 import { MemberIdentityService } from '@/lib/services/member-identity'
 import { calculateEndDate } from '@/lib/services/dates'
 import { notificationService } from '@/lib/services/notification'
+import { activateAddOnPurchasesForInvoiceInTx } from '@/lib/services/add-ons/purchases'
 
 export interface PaymentCheckoutRequest {
   invoiceId: string;
@@ -137,27 +138,36 @@ export const paymentService = new PaymentService();
 export async function submitOfflinePayment(
   userId: string, 
   invoiceId: string, 
-  renewalRequestId: string, 
+  renewalRequestId: string | null | undefined, 
   amount: number, 
   reference: string
 ) {
   // Validate ownership
-  const invoice = await db.invoice.findUnique({ where: { id: invoiceId } })
+  const invoice = await db.invoice.findUnique({
+    where: { id: invoiceId },
+    include: { addOnPurchases: true },
+  })
   if (!invoice || invoice.userId !== userId) {
     throw new Error("Invalid invoice")
   }
   
-  if (invoice.total.toNumber() !== amount) {
+  if (Math.abs(invoice.total.toNumber() - amount) > 0.01) {
     throw new Error("Amount mismatch")
   }
 
-  const renewal = await db.renewalRequest.findUnique({ where: { id: renewalRequestId } })
-  if (!renewal || renewal.userId !== userId) {
-    throw new Error("Invalid renewal request")
-  }
-  
-  if (renewal.status !== "APPROVED") {
-    throw new Error("Renewal request must be approved before payment submission")
+  let addOnPurchaseId: string | undefined;
+  if (renewalRequestId) {
+    const renewal = await db.renewalRequest.findUnique({ where: { id: renewalRequestId } })
+    if (!renewal || renewal.userId !== userId) {
+      throw new Error("Invalid renewal request")
+    }
+    if (renewal.status !== "APPROVED") {
+      throw new Error("Renewal request must be approved before payment submission")
+    }
+  } else if (invoice.addOnPurchases && invoice.addOnPurchases.length > 0) {
+    addOnPurchaseId = invoice.addOnPurchases[0].id;
+  } else {
+    throw new Error("Invalid payment context: renewal request or add-on purchase required.")
   }
 
   // Idempotency: check if verification pending payment already exists for this invoice
@@ -174,7 +184,8 @@ export async function submitOfflinePayment(
     data: {
       userId,
       invoiceId,
-      renewalRequestId,
+      renewalRequestId: renewalRequestId || null,
+      addOnPurchaseId: addOnPurchaseId || null,
       amount: invoice.total,
       currency: invoice.currency,
       paymentMethod: "OFFLINE",
@@ -183,6 +194,13 @@ export async function submitOfflinePayment(
       reference,
     }
   })
+
+  if (addOnPurchaseId) {
+    await db.addOnPurchase.updateMany({
+      where: { invoiceId, paymentStatus: "UNPAID" },
+      data: { paymentStatus: "VERIFICATION_PENDING" },
+    }).catch(() => {})
+  }
 
   // Fire notification AFTER db operation succeeds
   notificationService.onPaymentSubmitted(payment).catch(() => {})
@@ -376,7 +394,14 @@ export async function adminVerifyPayment(
       }
     });
 
-    // E. Handle Subscription Lifecycle Transition
+    // E. Handle Add-on Activation & Subscription Lifecycle Transition
+    const activatedAddOns = await activateAddOnPurchasesForInvoiceInTx(tx, {
+      invoiceId: lockedInvoice.id,
+      paymentId: payment.id,
+      now,
+      actorUserId: adminUserId,
+    });
+
     if (renewalRequest) {
       // Flow 1: Renewal Request
       const isFuture = renewalRequest.requestedStartDate > now;
@@ -419,6 +444,8 @@ export async function adminVerifyPayment(
         where: { id: renewalRequest.id },
         data: { status: "COMPLETED" } 
       });
+    } else if (activatedAddOns.length > 0 && !lockedInvoice.planId) {
+      // Standalone Add-on invoice verified cleanly without altering main Subscription dates
     } else if (lockedInvoice.planId || invoice.lineItems?.[0]) {
       // Flow 2: Admin Onboarding / Direct Plan Purchase (No Renewal Request)
       const lineItem = invoice.lineItems?.[0];
@@ -509,10 +536,10 @@ export async function adminVerifyPayment(
       createdSubscriptionId = activeSubId;
     }
 
-    // A verified payment must always produce exactly one subscription lifecycle transition.
+    // A verified payment must always produce either a subscription transition or an add-on activation.
     // Throwing here rolls back payment, invoice, receipt, and identity changes together.
-    if (!createdSubscriptionId) {
-      throw new Error("Payment cannot be verified without creating a membership subscription.");
+    if (!createdSubscriptionId && activatedAddOns.length === 0) {
+      throw new Error("Payment cannot be verified without creating a membership subscription or activating an add-on.");
     }
 
     // G. Create Audit Log
@@ -524,7 +551,8 @@ export async function adminVerifyPayment(
         entityId: paymentId,
         metadata: {
           invoiceId: lockedInvoice.id,
-          subscriptionId: createdSubscriptionId,
+          subscriptionId: createdSubscriptionId || null,
+          addOnPurchaseIds: activatedAddOns.map((a: any) => a.id),
           actor: "ADMIN",
           settlementRole: "MANUAL_VERIFICATION"
         }

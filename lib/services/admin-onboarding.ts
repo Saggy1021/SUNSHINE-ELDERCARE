@@ -58,6 +58,11 @@ export async function executeAdminOnboardMember(
   const planId = formData.get('planId') as string
   const addOnIdsStr = formData.get('addOnIds') as string
   const addOnIds = addOnIdsStr ? JSON.parse(addOnIdsStr) : []
+  const addOnSelectionsStr = formData.get('addOnSelections') as string | null
+  const addOnSelections: Array<{ addOnId: string; durationMonths?: number | null; quantity?: number | null }> =
+    addOnSelectionsStr
+      ? JSON.parse(addOnSelectionsStr)
+      : (Array.isArray(addOnIds) ? addOnIds.map((id: string) => ({ addOnId: id })) : [])
   const customPriceStr = formData.get('customPrice') as string
   const customPriceReason = formData.get('customPriceReason') as string
   const isCustomPrice = !!customPriceStr
@@ -461,6 +466,28 @@ export async function executeAdminOnboardMember(
         }
       }
     })
+
+    // Optional Add-on Service Purchases (billed and tracked independently without changing CarePlan math)
+    if (Array.isArray(addOnSelections) && addOnSelections.length > 0 && typeof database.addOnPurchase?.create === 'function') {
+      const { createAddOnPurchaseOrderCore } = await import('@/lib/services/add-ons/purchases')
+      for (const sel of addOnSelections) {
+        if (!sel?.addOnId) continue
+        await createAddOnPurchaseOrderCore(
+          {
+            userId: txResult.userId,
+            subscriptionId: txResult.subscriptionId || null,
+            addOnIdOrSlug: sel.addOnId,
+            durationMonths: sel.durationMonths ?? undefined,
+            quantity: sel.quantity ?? 1,
+            source: 'SIGNUP',
+            actorUserId: adminId,
+          },
+          database
+        ).catch((err) => {
+          console.warn('Optional onboarding add-on order skipped:', err)
+        })
+      }
+    }
 
     // Automatically generate prospective recurring care visits for the newly onboarded member
     try {

@@ -1,0 +1,1515 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  AlertTriangle,
+  BarChart3,
+  CalendarPlus,
+  CheckCircle2,
+  Clock,
+  Download,
+  Edit3,
+  FileText,
+  Layers,
+  PackagePlus,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Settings,
+  ShieldCheck,
+  SlidersHorizontal,
+  UserPlus,
+} from "lucide-react";
+import {
+  adminAdjustAddOnHoursAction,
+  adminCreateManualAddOnPurchaseAction,
+  adminRefundAddOnPurchaseAction,
+  adminScheduleAddOnVisitAction,
+  adminSearchMembersForAddOnAction,
+  adminUpdateAddOnOptionPricingAction,
+  adminUpdateAddOnServiceAction,
+  adminUpdateCompanyTaxConfigAction,
+} from "@/app/actions/add-ons";
+
+export interface SerializedAdminAddOnsData {
+  taxConfig: {
+    gstRegistered: boolean;
+    gstin: string | null;
+    gstReviewStatus: "PENDING_REVIEW" | "VERIFIED_GST_REGISTERED" | "NON_GST_EXEMPT";
+    gstRatePercent: number;
+    legalNotice: string;
+    updatedAt: string | null;
+    updatedById: string | null;
+  };
+  addOns: Array<{
+    id: string;
+    slug: string;
+    name: string;
+    description: string | null;
+    billingModel: string;
+    taxMode: string;
+    defaultHours: number | null;
+    requiresScheduling: boolean;
+    allowMultipleActive: boolean;
+    active: boolean;
+    price: number;
+    durationOptions: Array<{
+      id: string;
+      label: string;
+      durationMonths: number | null;
+      hoursIncluded: number | null;
+      basePrice: number;
+      taxRate: number;
+      totalPrice: number;
+      isActive: boolean;
+    }>;
+  }>;
+  purchases: Array<{
+    id: string;
+    purchaseNumber: string;
+    userId: string;
+    addOnNameSnapshot: string;
+    billingModel: string;
+    durationMonths: number | null;
+    quantity: number;
+    totalHoursPurchased: number | null;
+    hoursUsed: number;
+    hoursRemaining: number | null;
+    baseAmount: number;
+    taxRate: number;
+    taxAmount: number;
+    totalAmount: number;
+    gstRegisteredAtPurchase: boolean;
+    gstinSnapshot: string | null;
+    taxTreatmentSnapshot: string;
+    status: string;
+    paymentStatus: string;
+    source: string;
+    purchasedAt: string;
+    activatedAt: string | null;
+    expiresAt: string | null;
+    notes: string | null;
+    memberName: string;
+    memberId: string | null;
+    memberEmail: string | null;
+    memberPhone: string | null;
+    invoice: {
+      id: string;
+      invoiceNumber: string | null;
+      referenceNumber: string;
+      paymentStatus: string;
+      isGstTaxInvoice: boolean;
+    } | null;
+    payments: Array<{
+      id: string;
+      status: string;
+      amount: number;
+      provider: string;
+      reference: string | null;
+      paymentMethod: string;
+      createdAt: string;
+    }>;
+    usageLogs: Array<{
+      id: string;
+      hoursDelta: number;
+      hoursBefore: number;
+      hoursAfter: number;
+      actionType: string;
+      reason: string | null;
+      employeeName: string | null;
+      createdAt: string;
+    }>;
+    refunds: Array<{
+      id: string;
+      amount: number;
+      reason: string;
+      status: string;
+      providerRefundId: string | null;
+      createdAt: string;
+    }>;
+  }>;
+  addOnVisits: Array<{
+    id: string;
+    purchaseNumber: string | null;
+    addOnName: string | null;
+    memberElderName: string;
+    employeeName: string | null;
+    scheduledStart: string;
+    scheduledEnd: string;
+    status: string;
+    approvedServiceHours: number | null;
+  }>;
+  employees: Array<{
+    id: string;
+    employeeId: string;
+    firstName: string;
+    lastName: string;
+    designation: string | null;
+  }>;
+  report: {
+    totalPurchases: number;
+    activeCount: number;
+    activeMemberCount: number;
+    expiredCount: number;
+    depletedCount: number;
+    pendingPaymentCount: number;
+    paidCount: number;
+    refundedCount: number;
+    totalPaidRevenue: number;
+    totalPaidBase: number;
+    totalPaidTax: number;
+    totalPendingAmount: number;
+    totalRefundedAmount: number;
+    totalHoursPurchased: number;
+    totalHoursConsumed: number;
+    totalHoursRemaining: number;
+    salesByService: Array<{ name: string; count: number; base: number; tax: number; total: number }>;
+    salesByDuration: Array<{ label: string; count: number; total: number }>;
+  };
+}
+
+function formatINR(val: number): string {
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(val);
+}
+
+function formatDate(iso: string | null): string {
+  if (!iso) return "—";
+  return new Date(iso).toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Kolkata",
+  });
+}
+
+function statusPill(status: string) {
+  switch (status) {
+    case "ACTIVE":
+    case "PAID":
+    case "COMPLETED":
+      return "bg-emerald-50 text-emerald-700 border-emerald-200";
+    case "PENDING_PAYMENT":
+    case "UNPAID":
+    case "VERIFICATION_PENDING":
+    case "SCHEDULED":
+      return "bg-amber-50 text-amber-800 border-amber-200";
+    case "EXPIRED":
+    case "DEPLETED":
+      return "bg-slate-100 text-slate-700 border-slate-200";
+    case "REFUNDED":
+    case "FAILED":
+    case "CANCELLED":
+      return "bg-rose-50 text-rose-700 border-rose-200";
+    default:
+      return "bg-slate-50 text-slate-600 border-slate-200";
+  }
+}
+
+export function AdminAddOnsClient({
+  data,
+  permissions,
+}: {
+  data: SerializedAdminAddOnsData;
+  permissions: {
+    canManagePlan: boolean;
+    canVerifyPayment: boolean;
+    canScheduleVisit: boolean;
+    canCreateManual: boolean;
+  };
+}) {
+  const router = useRouter();
+  const [activeTab, setActiveTab] = useState<"purchases" | "catalog" | "tax" | "reports">("purchases");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // Manual assign modal
+  const [showManualModal, setShowManualModal] = useState(false);
+  const [memberSearch, setMemberSearch] = useState("");
+  const [memberResults, setMemberResults] = useState<any[]>([]);
+  const [selectedMember, setSelectedMember] = useState<any | null>(null);
+  const [manualAddOnId, setManualAddOnId] = useState<string>(data.addOns[0]?.id || "");
+  const [manualDuration, setManualDuration] = useState<number>(1);
+  const [manualQuantity, setManualQuantity] = useState<number>(1);
+  const [manualNotes, setManualNotes] = useState("");
+  const [manualMarkPaid, setManualMarkPaid] = useState(false);
+  const [manualPayRef, setManualPayRef] = useState("");
+
+  // Edit Service modal
+  const [editingService, setEditingService] = useState<SerializedAdminAddOnsData["addOns"][0] | null>(null);
+  const [svcName, setSvcName] = useState("");
+  const [svcDesc, setSvcDesc] = useState("");
+  const [svcActive, setSvcActive] = useState(true);
+  const [svcAllowMultiple, setSvcAllowMultiple] = useState(true);
+  const [svcSched, setSvcSched] = useState(true);
+  const [svcTaxMode, setSvcTaxMode] = useState<"STANDARD_GST" | "EXEMPT" | "ZERO_RATED">("STANDARD_GST");
+
+  // Edit Option Price modal
+  const [editingOption, setEditingOption] = useState<{
+    addOnName: string;
+    opt: SerializedAdminAddOnsData["addOns"][0]["durationOptions"][0];
+  } | null>(null);
+  const [optBasePrice, setOptBasePrice] = useState("");
+  const [optTaxRate, setOptTaxRate] = useState("");
+  const [optActive, setOptActive] = useState(true);
+  const [optReason, setOptReason] = useState("");
+
+  // Purchase modals: Adjust Hours / Refund / Schedule Visit / Details
+  const [inspectPurchase, setInspectPurchase] = useState<SerializedAdminAddOnsData["purchases"][0] | null>(null);
+  const [adjustPurchase, setAdjustPurchase] = useState<SerializedAdminAddOnsData["purchases"][0] | null>(null);
+  const [adjustDelta, setAdjustDelta] = useState("1");
+  const [adjustReason, setAdjustReason] = useState("");
+
+  const [refundPurchase, setRefundPurchase] = useState<SerializedAdminAddOnsData["purchases"][0] | null>(null);
+  const [refundAmt, setRefundAmt] = useState("");
+  const [refundReason, setRefundReason] = useState("");
+
+  const [schedulePurchase, setSchedulePurchase] = useState<SerializedAdminAddOnsData["purchases"][0] | null>(null);
+  const [schedDate, setSchedDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [schedStartTime, setSchedStartTime] = useState("10:00");
+  const [schedEndTime, setSchedEndTime] = useState("12:00");
+  const [schedEmpId, setSchedEmpId] = useState("");
+  const [schedNotes, setSchedNotes] = useState("");
+
+  // Tax Settings Form
+  const [gstRegistered, setGstRegistered] = useState(data.taxConfig.gstRegistered);
+  const [gstin, setGstin] = useState(data.taxConfig.gstin || "");
+  const [gstReviewStatus, setGstReviewStatus] = useState<
+    "PENDING_REVIEW" | "VERIFIED_GST_REGISTERED" | "NON_GST_EXEMPT"
+  >(data.taxConfig.gstReviewStatus);
+  const [gstRate, setGstRate] = useState(String(data.taxConfig.gstRatePercent ?? 18));
+
+  const filteredPurchases = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return data.purchases.filter((p) => {
+      if (statusFilter !== "ALL" && p.status !== statusFilter && p.paymentStatus !== statusFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        p.purchaseNumber.toLowerCase().includes(q) ||
+        p.memberName.toLowerCase().includes(q) ||
+        (p.memberId || "").toLowerCase().includes(q) ||
+        p.addOnNameSnapshot.toLowerCase().includes(q) ||
+        (p.invoice?.invoiceNumber || p.invoice?.referenceNumber || "").toLowerCase().includes(q)
+      );
+    });
+  }, [data.purchases, searchQuery, statusFilter]);
+
+  const selectedManualService = useMemo(
+    () => data.addOns.find((a) => a.id === manualAddOnId) || data.addOns[0],
+    [data.addOns, manualAddOnId]
+  );
+
+  const manualQuotePreview = useMemo(() => {
+    if (!selectedManualService) return null;
+    if (selectedManualService.billingModel === "RECURRING_DURATION") {
+      const opt =
+        selectedManualService.durationOptions.find((o) => o.durationMonths === manualDuration) ||
+        selectedManualService.durationOptions[0];
+      if (!opt) return null;
+      return {
+        base: opt.basePrice,
+        tax: 0,
+        total: opt.totalPrice,
+      };
+    }
+    const qty = Math.max(1, Number(manualQuantity || 1));
+    const opt = selectedManualService.durationOptions[0];
+    const unitBase = opt ? opt.basePrice : selectedManualService.price;
+    const base = Math.round(unitBase * qty * 100) / 100;
+    const taxRate =
+      data.taxConfig.gstRegistered && selectedManualService.taxMode === "STANDARD_GST"
+        ? opt?.taxRate ?? data.taxConfig.gstRatePercent
+        : 0;
+    const tax = Math.round(((base * taxRate) / 100) * 100) / 100;
+    return { base, tax, total: Math.round((base + tax) * 100) / 100 };
+  }, [selectedManualService, manualDuration, manualQuantity, data.taxConfig]);
+
+  async function handleMemberSearch() {
+    setBusy(true);
+    try {
+      const res = await adminSearchMembersForAddOnAction(memberSearch);
+      if (res.success) setMemberResults(res.members);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCreateManualPurchase(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedMember || !selectedManualService) {
+      setFeedback({ type: "error", text: "Please select both a member and an add-on service." });
+      return;
+    }
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await adminCreateManualAddOnPurchaseAction({
+        userId: selectedMember.userId,
+        addOnIdOrSlug: selectedManualService.id,
+        durationMonths:
+          selectedManualService.billingModel === "RECURRING_DURATION" ? manualDuration : null,
+        quantity: selectedManualService.billingModel === "ADHOC_HOURLY" ? manualQuantity : 1,
+        notes: manualNotes || null,
+        markVerifiedOffline: manualMarkPaid,
+        paymentReference: manualPayRef || null,
+      });
+      if (!res.success) {
+        setFeedback({ type: "error", text: (res as any).error || "Failed to assign add-on." });
+      } else {
+        setShowManualModal(false);
+        setSelectedMember(null);
+        setManualNotes("");
+        setManualMarkPaid(false);
+        setManualPayRef("");
+        setFeedback({ type: "success", text: "Add-on purchase created successfully." });
+        router.refresh();
+      }
+    } catch (err: any) {
+      setFeedback({ type: "error", text: err?.message || "Failed to assign add-on." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveService(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingService) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await adminUpdateAddOnServiceAction({
+        addOnId: editingService.id,
+        name: svcName,
+        description: svcDesc,
+        active: svcActive,
+        allowMultipleActive: svcAllowMultiple,
+        requiresScheduling: svcSched,
+        taxMode: svcTaxMode,
+      });
+      if (!res.success) {
+        setFeedback({ type: "error", text: (res as any).error || "Failed to update service." });
+      } else {
+        setEditingService(null);
+        setFeedback({ type: "success", text: "Service configuration saved & audit logged." });
+        router.refresh();
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveOptionPrice(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingOption) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await adminUpdateAddOnOptionPricingAction({
+        optionId: editingOption.opt.id,
+        baseAmount: Number(optBasePrice),
+        taxRate: Number(optTaxRate),
+        active: optActive,
+        reason: optReason,
+      });
+      if (!res.success) {
+        setFeedback({ type: "error", text: (res as any).error || "Failed to update pricing." });
+      } else {
+        setEditingOption(null);
+        setFeedback({
+          type: "success",
+          text: "Pricing updated & audit logged. Existing member purchases keep their historical pricing.",
+        });
+        router.refresh();
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveTaxConfig(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await adminUpdateCompanyTaxConfigAction({
+        gstRegistered,
+        gstin: gstRegistered ? gstin : null,
+        gstReviewStatus: gstRegistered ? "VERIFIED_GST_REGISTERED" : gstReviewStatus,
+        gstRatePercent: Number(gstRate),
+      });
+      if (!res.success) {
+        setFeedback({ type: "error", text: (res as any).error || "Failed to save tax configuration." });
+      } else {
+        setFeedback({ type: "success", text: "Company tax configuration updated & audit logged." });
+        router.refresh();
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAdjustHours(e: React.FormEvent) {
+    e.preventDefault();
+    if (!adjustPurchase) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await adminAdjustAddOnHoursAction({
+        purchaseId: adjustPurchase.id,
+        hoursDelta: Number(adjustDelta),
+        reason: adjustReason,
+      });
+      if (!res.success) {
+        setFeedback({ type: "error", text: (res as any).error || "Failed to adjust hours." });
+      } else {
+        setAdjustPurchase(null);
+        setAdjustReason("");
+        setFeedback({ type: "success", text: "Hour balance adjusted & logged." });
+        router.refresh();
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRefund(e: React.FormEvent) {
+    e.preventDefault();
+    if (!refundPurchase) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await adminRefundAddOnPurchaseAction({
+        purchaseId: refundPurchase.id,
+        reason: refundReason,
+        refundAmount: refundAmt ? Number(refundAmt) : undefined,
+      });
+      if (!res.success) {
+        setFeedback({ type: "error", text: (res as any).error || "Failed to process refund." });
+      } else {
+        setRefundPurchase(null);
+        setRefundReason("");
+        setFeedback({ type: "success", text: "Refund processed and recorded." });
+        router.refresh();
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleScheduleVisit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!schedulePurchase) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const startIso = new Date(`${schedDate}T${schedStartTime}:00+05:30`).toISOString();
+      const endIso = new Date(`${schedDate}T${schedEndTime}:00+05:30`).toISOString();
+      const res = await adminScheduleAddOnVisitAction({
+        purchaseId: schedulePurchase.id,
+        scheduledStartIso: startIso,
+        scheduledEndIso: endIso,
+        assignedEmpId: schedEmpId || null,
+        operationalNotes: schedNotes || null,
+      });
+      if (!res.success) {
+        setFeedback({ type: "error", text: (res as any).error || "Failed to schedule visit." });
+      } else {
+        setSchedulePurchase(null);
+        setSchedNotes("");
+        setFeedback({
+          type: "success",
+          text: "Care visit scheduled. Service hours will deduct automatically upon verified completion.",
+        });
+        router.refresh();
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Header Row */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Add-On Services & OHA Management</h1>
+          <p className="text-sm text-slate-500 mt-1">
+            Manage OHA Lite, OHA, OHA 10 Hours & Adhoc OHA catalogue, member purchases, hour balances, GST status, and reports.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => router.refresh()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Refresh
+          </button>
+          {permissions.canCreateManual && (
+            <button
+              type="button"
+              onClick={() => {
+                setShowManualModal(true);
+                handleMemberSearch();
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 shadow-sm"
+            >
+              <UserPlus className="h-4 w-4" />
+              + Assign Add-On to Member
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Legal Tax Compliance Banner */}
+      {(!data.taxConfig.gstRegistered || data.taxConfig.gstReviewStatus === "PENDING_REVIEW") && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+            <div className="text-xs text-amber-900 space-y-1">
+              <p className="font-bold text-sm">
+                Tax Configuration Flagged for Authorised Review ({data.taxConfig.gstReviewStatus.replaceAll("_", " ")})
+              </p>
+              <p>{data.taxConfig.legalNotice}</p>
+            </div>
+          </div>
+          {permissions.canManagePlan && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("tax")}
+              className="shrink-0 rounded-lg border border-amber-400 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+            >
+              Review Tax Settings
+            </button>
+          )}
+        </div>
+      )}
+
+      {feedback && (
+        <div
+          className={`rounded-xl border px-4 py-3 text-sm flex items-center justify-between ${
+            feedback.type === "success"
+              ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+              : "bg-rose-50 border-rose-200 text-rose-800"
+          }`}
+        >
+          <span>{feedback.text}</span>
+          <button type="button" onClick={() => setFeedback(null)} className="text-xs underline ml-4">
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* Quick KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="bg-white rounded-xl border border-slate-200 p-4">
+          <p className="text-xs text-slate-500 font-medium">Paid Add-On Revenue</p>
+          <p className="text-xl font-bold text-slate-900 mt-1">{formatINR(data.report.totalPaidRevenue)}</p>
+          <p className="text-[11px] text-slate-400 mt-0.5">{data.report.paidCount} verified order(s)</p>
+        </div>
+        <div className="bg-white rounded-xl border border-slate-200 p-4">
+          <p className="text-xs text-slate-500 font-medium">Active Add-Ons</p>
+          <p className="text-xl font-bold text-emerald-700 mt-1">{data.report.activeCount}</p>
+          <p className="text-[11px] text-slate-400 mt-0.5">{data.report.activeMemberCount} unique member(s)</p>
+        </div>
+        <div className="bg-white rounded-xl border border-slate-200 p-4">
+          <p className="text-xs text-slate-500 font-medium">Pending Payments</p>
+          <p className="text-xl font-bold text-amber-700 mt-1">{data.report.pendingPaymentCount}</p>
+          <p className="text-[11px] text-slate-400 mt-0.5">{formatINR(data.report.totalPendingAmount)}</p>
+        </div>
+        <div className="bg-white rounded-xl border border-slate-200 p-4">
+          <p className="text-xs text-slate-500 font-medium">OHA Hours Remaining</p>
+          <p className="text-xl font-bold text-slate-900 mt-1">
+            {data.report.totalHoursRemaining} / {data.report.totalHoursPurchased} hrs
+          </p>
+          <p className="text-[11px] text-slate-400 mt-0.5">{data.report.totalHoursConsumed} hrs completed</p>
+        </div>
+        <div className="bg-white rounded-xl border border-slate-200 p-4">
+          <p className="text-xs text-slate-500 font-medium">Tax / GST Status</p>
+          <p className="text-sm font-bold text-slate-900 mt-1.5 flex items-center gap-1.5">
+            {data.taxConfig.gstRegistered ? (
+              <>
+                <ShieldCheck className="h-4 w-4 text-emerald-600" /> Registered ({data.taxConfig.gstin})
+              </>
+            ) : (
+              <>
+                <AlertTriangle className="h-4 w-4 text-amber-600" /> Not Registered (₹0 GST)
+              </>
+            )}
+          </p>
+          <p className="text-[11px] text-slate-400 mt-0.5">Tax collected: {formatINR(data.report.totalPaidTax)}</p>
+        </div>
+      </div>
+
+      {/* Navigation Tabs */}
+      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2">
+        {[
+          { key: "purchases", label: `Purchases & Operations (${data.purchases.length})`, icon: Layers },
+          { key: "catalog", label: `Catalogue & Pricing (${data.addOns.length})`, icon: PackagePlus },
+          { key: "tax", label: "Tax & GST Config", icon: Settings },
+          { key: "reports", label: "Reports & Visits", icon: BarChart3 },
+        ].map((t) => {
+          const Icon = t.icon;
+          const active = activeTab === t.key;
+          return (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setActiveTab(t.key as any)}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
+                active
+                  ? "bg-slate-900 text-white"
+                  : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* TAB 1: PURCHASES & OPERATIONS */}
+      {activeTab === "purchases" && (
+        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="relative flex-1 max-w-md">
+              <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search by Member Name, Member ID, Purchase #, or Add-On..."
+                className="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/15"
+              />
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {["ALL", "ACTIVE", "PENDING_PAYMENT", "EXPIRED", "DEPLETED", "REFUNDED"].map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setStatusFilter(st)}
+                  className={`px-2.5 py-1.5 rounded-md text-xs font-medium border ${
+                    statusFilter === st
+                      ? "bg-slate-900 text-white border-slate-900"
+                      : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                  }`}
+                >
+                  {st.replace("_", " ")}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-slate-200 text-sm">
+              <thead className="bg-slate-50 text-xs font-semibold text-slate-600 uppercase">
+                <tr>
+                  <th className="px-4 py-3 text-left">Purchase #</th>
+                  <th className="px-4 py-3 text-left">Member</th>
+                  <th className="px-4 py-3 text-left">Service / Plan</th>
+                  <th className="px-4 py-3 text-left">Validity / Hours</th>
+                  <th className="px-4 py-3 text-right">Amount Breakdown</th>
+                  <th className="px-4 py-3 text-left">Status</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredPurchases.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
+                      No matching add-on purchases found.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredPurchases.map((p) => (
+                    <tr key={p.id} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-3 align-top">
+                        <div className="font-mono text-xs font-semibold text-slate-900">{p.purchaseNumber}</div>
+                        <div className="text-[11px] text-slate-400 mt-0.5">{formatDate(p.purchasedAt)}</div>
+                        <div className="text-[10px] text-slate-400 uppercase">{p.source}</div>
+                      </td>
+                      <td className="px-4 py-3 align-top">
+                        <div className="font-semibold text-slate-900">{p.memberName}</div>
+                        <div className="text-xs font-mono text-slate-500">{p.memberId || "Pending ID"}</div>
+                      </td>
+                      <td className="px-4 py-3 align-top">
+                        <div className="font-medium text-slate-900">{p.addOnNameSnapshot}</div>
+                        <div className="text-xs text-slate-500">
+                          {p.billingModel === "RECURRING_DURATION"
+                            ? `${p.durationMonths || 1} Month(s)`
+                            : p.billingModel === "HOUR_PACKAGE"
+                            ? "10 Hours Package"
+                            : `${p.quantity} Hr(s) Adhoc`}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 align-top text-xs">
+                        {p.billingModel === "RECURRING_DURATION" ? (
+                          <div>
+                            <div className="text-slate-700">Expires: {formatDate(p.expiresAt)}</div>
+                            {p.activatedAt && (
+                              <div className="text-slate-400">Active since: {formatDate(p.activatedAt)}</div>
+                            )}
+                          </div>
+                        ) : p.totalHoursPurchased !== null ? (
+                          <div>
+                            <div className="font-semibold text-slate-900">
+                              {p.hoursRemaining ?? 0} / {p.totalHoursPurchased} hrs left
+                            </div>
+                            <div className="text-slate-400">Used: {p.hoursUsed} hrs</div>
+                          </div>
+                        ) : (
+                          <span>—</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 align-top text-right text-xs">
+                        <div className="font-bold text-slate-900">{formatINR(p.totalAmount)}</div>
+                        <div className="text-slate-500">
+                          Base {formatINR(p.baseAmount)}
+                          {p.taxAmount > 0 ? ` + Tax ${formatINR(p.taxAmount)}` : ""}
+                        </div>
+                        <div className="text-[10px] text-slate-400">{p.taxTreatmentSnapshot}</div>
+                      </td>
+                      <td className="px-4 py-3 align-top space-y-1">
+                        <span className={`inline-block px-2 py-0.5 text-[11px] font-semibold rounded-full border ${statusPill(p.status)}`}>
+                          {p.status}
+                        </span>
+                        <div>
+                          <span className={`inline-block px-2 py-0.5 text-[10px] font-medium rounded-full border ${statusPill(p.paymentStatus)}`}>
+                            {p.paymentStatus}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 align-top text-right">
+                        <div className="inline-flex flex-wrap justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setInspectPurchase(p)}
+                            className="px-2 py-1 text-xs rounded border border-slate-200 hover:bg-slate-100 text-slate-700"
+                          >
+                            Logs
+                          </button>
+                          {p.invoice && (
+                            <a
+                              href={`/api/invoices/${p.invoice.id}/download`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded border border-slate-200 hover:bg-slate-100 text-slate-700"
+                            >
+                              <Download className="h-3 w-3" /> PDF
+                            </a>
+                          )}
+                          {permissions.canScheduleVisit && p.status === "ACTIVE" && p.paymentStatus === "PAID" && (
+                            <button
+                              type="button"
+                              onClick={() => setSchedulePurchase(p)}
+                              className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded bg-blue-50 border border-blue-200 text-blue-700 hover:bg-blue-100"
+                            >
+                              <CalendarPlus className="h-3 w-3" /> Schedule
+                            </button>
+                          )}
+                          {permissions.canManagePlan && p.totalHoursPurchased !== null && p.paymentStatus === "PAID" && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAdjustPurchase(p);
+                                setAdjustDelta("1");
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded border border-slate-200 hover:bg-slate-100 text-slate-700"
+                            >
+                              <SlidersHorizontal className="h-3 w-3" /> Hours
+                            </button>
+                          )}
+                          {permissions.canVerifyPayment && p.paymentStatus === "PAID" && p.status !== "REFUNDED" && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRefundPurchase(p);
+                                setRefundAmt(String(p.totalAmount));
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                            >
+                              <RotateCcw className="h-3 w-3" /> Refund
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: CATALOGUE & PRICING */}
+      {activeTab === "catalog" && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {data.addOns.map((svc) => (
+            <div key={svc.id} className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-bold text-slate-900 text-base">{svc.name}</h3>
+                    <span className={`px-2 py-0.5 text-[10px] font-semibold rounded-full border ${svc.active ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-600 border-slate-200"}`}>
+                      {svc.active ? "ENABLED" : "DISABLED"}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-1">{svc.description || "No description configured."}</p>
+                  <div className="flex flex-wrap gap-2 mt-2 text-[11px] text-slate-500">
+                    <span className="bg-slate-100 px-2 py-0.5 rounded">Model: {svc.billingModel}</span>
+                    <span className="bg-slate-100 px-2 py-0.5 rounded">Tax: {svc.taxMode}</span>
+                    <span className="bg-slate-100 px-2 py-0.5 rounded">
+                      Scheduling: {svc.requiresScheduling ? "Required" : "Optional"}
+                    </span>
+                  </div>
+                </div>
+                {permissions.canManagePlan && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingService(svc);
+                      setSvcName(svc.name);
+                      setSvcDesc(svc.description || "");
+                      setSvcActive(svc.active);
+                      setSvcAllowMultiple(svc.allowMultipleActive);
+                      setSvcSched(svc.requiresScheduling);
+                      setSvcTaxMode((svc.taxMode as any) || "STANDARD_GST");
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    <Edit3 className="h-3.5 w-3.5" /> Edit
+                  </button>
+                )}
+              </div>
+
+              <div className="overflow-x-auto border border-slate-100 rounded-lg">
+                <table className="min-w-full text-xs">
+                  <thead className="bg-slate-50 text-slate-500">
+                    <tr>
+                      <th className="px-3 py-2 text-left">Option</th>
+                      <th className="px-3 py-2 text-right">Base</th>
+                      <th className="px-3 py-2 text-right">Tax %</th>
+                      <th className="px-3 py-2 text-right">Sheet Total</th>
+                      <th className="px-3 py-2 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {svc.durationOptions.map((opt) => (
+                      <tr key={opt.id}>
+                        <td className="px-3 py-2 font-medium text-slate-800">
+                          {opt.label}
+                          {!opt.isActive && <span className="ml-1.5 text-[10px] text-rose-600">(Inactive)</span>}
+                        </td>
+                        <td className="px-3 py-2 text-right">{formatINR(opt.basePrice)}</td>
+                        <td className="px-3 py-2 text-right">{opt.taxRate}%</td>
+                        <td className="px-3 py-2 text-right font-semibold text-slate-900">{formatINR(opt.totalPrice)}</td>
+                        <td className="px-3 py-2 text-right">
+                          {permissions.canManagePlan && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingOption({ addOnName: svc.name, opt });
+                                setOptBasePrice(String(opt.basePrice));
+                                setOptTaxRate(String(opt.taxRate));
+                                setOptActive(opt.isActive);
+                                setOptReason("");
+                              }}
+                              className="text-blue-600 hover:underline font-medium"
+                            >
+                              Modify Price
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* TAB 3: TAX & GST CONFIG */}
+      {activeTab === "tax" && (
+        <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6 max-w-2xl space-y-5">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">Tax & GST Compliance Configuration</h2>
+            <p className="text-xs text-slate-500 mt-1">
+              GST Tax Invoices and 18% GST collection are only enabled when Sunshine Eldercare holds a verified, active 15-character GSTIN. Never enter an unverified or placeholder GSTIN.
+            </p>
+          </div>
+
+          <form onSubmit={handleSaveTaxConfig} className="space-y-4">
+            <label className="flex items-center gap-2.5 text-sm font-medium text-slate-800">
+              <input
+                type="checkbox"
+                checked={gstRegistered}
+                onChange={(e) => setGstRegistered(e.target.checked)}
+                disabled={!permissions.canManagePlan}
+                className="h-4 w-4 rounded border-slate-300"
+              />
+              Sunshine Eldercare is GST Registered
+            </label>
+
+            {gstRegistered && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Registered 15-Character GSTIN *
+                </label>
+                <input
+                  type="text"
+                  value={gstin}
+                  onChange={(e) => setGstin(e.target.value.toUpperCase())}
+                  placeholder="e.g. 19AAAAA0000A1Z5"
+                  maxLength={15}
+                  required
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono uppercase"
+                />
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {!gstRegistered && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Compliance Status</label>
+                  <select
+                    value={gstReviewStatus}
+                    onChange={(e) => setGstReviewStatus(e.target.value as any)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  >
+                    <option value="PENDING_REVIEW">PENDING_REVIEW (Flagged for Review)</option>
+                    <option value="NON_GST_EXEMPT">NON_GST_EXEMPT (Verified Non-GST)</option>
+                  </select>
+                </div>
+              )}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Default GST Rate (%)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={gstRate}
+                  onChange={(e) => setGstRate(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+
+            {permissions.canManagePlan && (
+              <button
+                type="submit"
+                disabled={busy}
+                className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+              >
+                {busy ? "Saving..." : "Save Tax Configuration"}
+              </button>
+            )}
+          </form>
+        </div>
+      )}
+
+      {/* TAB 4: REPORTS & VISITS */}
+      {activeTab === "reports" && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div className="bg-white rounded-xl border border-slate-200 p-5">
+              <h3 className="font-bold text-slate-900 mb-3 text-sm">Sales by Add-On Service (Verified Paid)</h3>
+              <table className="min-w-full text-xs">
+                <thead className="bg-slate-50 text-slate-500">
+                  <tr>
+                    <th className="px-3 py-2 text-left">Service</th>
+                    <th className="px-3 py-2 text-right">Orders</th>
+                    <th className="px-3 py-2 text-right">Base</th>
+                    <th className="px-3 py-2 text-right">Tax</th>
+                    <th className="px-3 py-2 text-right">Total</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {data.report.salesByService.length === 0 ? (
+                    <tr><td colSpan={5} className="px-3 py-4 text-center text-slate-400">No verified sales yet.</td></tr>
+                  ) : (
+                    data.report.salesByService.map((row) => (
+                      <tr key={row.name}>
+                        <td className="px-3 py-2 font-medium">{row.name}</td>
+                        <td className="px-3 py-2 text-right">{row.count}</td>
+                        <td className="px-3 py-2 text-right">{formatINR(row.base)}</td>
+                        <td className="px-3 py-2 text-right">{formatINR(row.tax)}</td>
+                        <td className="px-3 py-2 text-right font-semibold">{formatINR(row.total)}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="bg-white rounded-xl border border-slate-200 p-5">
+              <h3 className="font-bold text-slate-900 mb-3 text-sm">Sales by Duration / Package</h3>
+              <table className="min-w-full text-xs">
+                <thead className="bg-slate-50 text-slate-500">
+                  <tr>
+                    <th className="px-3 py-2 text-left">Package</th>
+                    <th className="px-3 py-2 text-right">Orders</th>
+                    <th className="px-3 py-2 text-right">Revenue</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {data.report.salesByDuration.length === 0 ? (
+                    <tr><td colSpan={3} className="px-3 py-4 text-center text-slate-400">No verified sales yet.</td></tr>
+                  ) : (
+                    data.report.salesByDuration.map((row) => (
+                      <tr key={row.label}>
+                        <td className="px-3 py-2 font-medium">{row.label}</td>
+                        <td className="px-3 py-2 text-right">{row.count}</td>
+                        <td className="px-3 py-2 text-right font-semibold">{formatINR(row.total)}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+              <div className="mt-4 pt-3 border-t border-slate-100 grid grid-cols-3 gap-2 text-xs">
+                <div>
+                  <span className="text-slate-500 block">Expired</span>
+                  <span className="font-bold text-slate-900">{data.report.expiredCount}</span>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">Depleted</span>
+                  <span className="font-bold text-slate-900">{data.report.depletedCount}</span>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">Refunded</span>
+                  <span className="font-bold text-rose-700">{data.report.refundedCount} ({formatINR(data.report.totalRefundedAmount)})</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-xl border border-slate-200 p-5">
+            <h3 className="font-bold text-slate-900 mb-3 text-sm">Scheduled & Completed Add-On Service Visits</h3>
+            <div className="overflow-x-auto">
+              <table className="min-w-full text-xs">
+                <thead className="bg-slate-50 text-slate-500">
+                  <tr>
+                    <th className="px-3 py-2 text-left">Purchase #</th>
+                    <th className="px-3 py-2 text-left">Service</th>
+                    <th className="px-3 py-2 text-left">Member / Elder</th>
+                    <th className="px-3 py-2 text-left">Assigned Staff</th>
+                    <th className="px-3 py-2 text-left">Window</th>
+                    <th className="px-3 py-2 text-right">Approved Hrs</th>
+                    <th className="px-3 py-2 text-left">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {data.addOnVisits.length === 0 ? (
+                    <tr><td colSpan={7} className="px-3 py-5 text-center text-slate-400">No add-on service visits scheduled yet.</td></tr>
+                  ) : (
+                    data.addOnVisits.map((v) => (
+                      <tr key={v.id}>
+                        <td className="px-3 py-2 font-mono">{v.purchaseNumber || "—"}</td>
+                        <td className="px-3 py-2 font-medium">{v.addOnName || "Add-On Visit"}</td>
+                        <td className="px-3 py-2">{v.memberElderName}</td>
+                        <td className="px-3 py-2">{v.employeeName || "Unassigned"}</td>
+                        <td className="px-3 py-2">{formatDate(v.scheduledStart)}</td>
+                        <td className="px-3 py-2 text-right">{v.approvedServiceHours ?? "—"}</td>
+                        <td className="px-3 py-2">
+                          <span className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${statusPill(v.status)}`}>
+                            {v.status}
+                          </span>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: ASSIGN MANUAL ADD-ON */}
+      {showManualModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex justify-between items-center border-b pb-3">
+              <h3 className="font-bold text-lg text-slate-900">Assign Add-On Service to Member</h3>
+              <button type="button" onClick={() => setShowManualModal(false)} className="text-slate-400 hover:text-slate-600 text-sm">Close</button>
+            </div>
+
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={memberSearch}
+                onChange={(e) => setMemberSearch(e.target.value)}
+                placeholder="Search Member ID, Name, Email, or Mobile..."
+                className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+              <button
+                type="button"
+                onClick={handleMemberSearch}
+                className="rounded-lg bg-slate-100 border border-slate-300 px-3 py-2 text-xs font-semibold hover:bg-slate-200"
+              >
+                Search
+              </button>
+            </div>
+
+            {memberResults.length > 0 && (
+              <div className="max-h-36 overflow-y-auto border border-slate-200 rounded-lg divide-y">
+                {memberResults.map((m) => (
+                  <button
+                    key={m.userId}
+                    type="button"
+                    onClick={() => setSelectedMember(m)}
+                    className={`w-full text-left px-3 py-2 text-xs hover:bg-slate-50 flex justify-between items-center ${
+                      selectedMember?.userId === m.userId ? "bg-blue-50" : ""
+                    }`}
+                  >
+                    <div>
+                      <span className="font-semibold text-slate-900">{m.fullName}</span>
+                      <span className="ml-2 font-mono text-slate-500">{m.memberId}</span>
+                    </div>
+                    <span className="text-slate-400">{m.subscription?.planName || "No active plan"}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <form onSubmit={handleCreateManualPurchase} className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Add-On Service *</label>
+                <select
+                  value={manualAddOnId}
+                  onChange={(e) => setManualAddOnId(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                >
+                  {data.addOns.filter((a) => a.active).map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name} ({a.billingModel})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {selectedManualService?.billingModel === "RECURRING_DURATION" && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Duration *</label>
+                  <select
+                    value={manualDuration}
+                    onChange={(e) => setManualDuration(Number(e.target.value))}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  >
+                    {selectedManualService.durationOptions.filter((o) => o.isActive).map((o) => (
+                      <option key={o.id} value={o.durationMonths || 1}>
+                        {o.label} — {formatINR(o.totalPrice)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {selectedManualService?.billingModel === "ADHOC_HOURLY" && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Hours Quantity *</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={manualQuantity}
+                    onChange={(e) => setManualQuantity(Number(e.target.value))}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              )}
+
+              {manualQuotePreview && (
+                <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs space-y-1">
+                  <div className="flex justify-between"><span>Base Amount:</span><span>{formatINR(manualQuotePreview.base)}</span></div>
+                  <div className="flex justify-between">
+                    <span>Applicable GST ({data.taxConfig.gstRegistered ? `${data.taxConfig.gstRatePercent}%` : "Not GST Registered"}):</span>
+                    <span>{formatINR(manualQuotePreview.tax)}</span>
+                  </div>
+                  <div className="flex justify-between font-bold text-slate-900 pt-1 border-t">
+                    <span>Total Payable:</span><span>{formatINR(manualQuotePreview.total)}</span>
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Notes</label>
+                <input
+                  type="text"
+                  value={manualNotes}
+                  onChange={(e) => setManualNotes(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              {permissions.canVerifyPayment && (
+                <div className="space-y-2 pt-1">
+                  <label className="flex items-center gap-2 text-xs font-medium text-slate-800">
+                    <input
+                      type="checkbox"
+                      checked={manualMarkPaid}
+                      onChange={(e) => setManualMarkPaid(e.target.checked)}
+                    />
+                    Verify offline payment & activate immediately
+                  </label>
+                  {manualMarkPaid && (
+                    <input
+                      type="text"
+                      value={manualPayRef}
+                      onChange={(e) => setManualPayRef(e.target.value)}
+                      required
+                      placeholder="UTR / Bank Reference Number *"
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  )}
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-3 border-t">
+                <button type="button" onClick={() => setShowManualModal(false)} className="px-4 py-2 text-xs font-semibold border rounded-lg">
+                  Cancel
+                </button>
+                <button type="submit" disabled={busy || !selectedMember} className="px-4 py-2 text-xs font-semibold bg-slate-900 text-white rounded-lg disabled:opacity-50">
+                  {busy ? "Creating..." : "Create Purchase & Invoice"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: EDIT SERVICE */}
+      {editingService && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4">
+            <h3 className="font-bold text-lg">Edit Add-On Service</h3>
+            <form onSubmit={handleSaveService} className="space-y-3 text-sm">
+              <div>
+                <label className="block text-xs font-semibold mb-1">Service Name</label>
+                <input type="text" value={svcName} onChange={(e) => setSvcName(e.target.value)} className="w-full rounded-lg border px-3 py-2" required />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Description</label>
+                <textarea value={svcDesc} onChange={(e) => setSvcDesc(e.target.value)} rows={3} className="w-full rounded-lg border px-3 py-2" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Tax Mode</label>
+                <select value={svcTaxMode} onChange={(e) => setSvcTaxMode(e.target.value as any)} className="w-full rounded-lg border px-3 py-2">
+                  <option value="STANDARD_GST">STANDARD_GST (Add GST when registered)</option>
+                  <option value="ZERO_RATED">ZERO_RATED (Fixed catalogue price / 0% tax)</option>
+                  <option value="EXEMPT">EXEMPT</option>
+                </select>
+              </div>
+              <div className="flex flex-col gap-2 text-xs">
+                <label className="flex items-center gap-2"><input type="checkbox" checked={svcActive} onChange={(e) => setSvcActive(e.target.checked)} /> Active in Catalogue</label>
+                <label className="flex items-center gap-2"><input type="checkbox" checked={svcAllowMultiple} onChange={(e) => setSvcAllowMultiple(e.target.checked)} /> Allow Multiple Active Purchases</label>
+                <label className="flex items-center gap-2"><input type="checkbox" checked={svcSched} onChange={(e) => setSvcSched(e.target.checked)} /> Requires Employee Visit Scheduling</label>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setEditingService(null)} className="px-4 py-2 text-xs border rounded-lg">Cancel</button>
+                <button type="submit" disabled={busy} className="px-4 py-2 text-xs bg-slate-900 text-white rounded-lg">Save Changes</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: MODIFY OPTION PRICE */}
+      {editingOption && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4">
+            <h3 className="font-bold text-lg">Modify Price — {editingOption.addOnName} ({editingOption.opt.label})</h3>
+            <p className="text-xs text-slate-500">Existing completed/historical member purchases will keep their original snapshot amounts.</p>
+            <form onSubmit={handleSaveOptionPrice} className="space-y-3 text-sm">
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Base Amount (₹)</label>
+                  <input type="number" step="0.01" value={optBasePrice} onChange={(e) => setOptBasePrice(e.target.value)} className="w-full rounded-lg border px-2.5 py-2" required />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Tax Rate (%)</label>
+                  <input type="number" step="0.01" value={optTaxRate} onChange={(e) => setOptTaxRate(e.target.value)} className="w-full rounded-lg border px-2.5 py-2" required />
+                </div>
+              </div>
+              <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={optActive} onChange={(e) => setOptActive(e.target.checked)} /> Option Enabled</label>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Mandatory Audit Reason *</label>
+                <input type="text" value={optReason} onChange={(e) => setOptReason(e.target.value)} required placeholder="Why is pricing changing?" className="w-full rounded-lg border px-3 py-2" />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setEditingOption(null)} className="px-4 py-2 text-xs border rounded-lg">Cancel</button>
+                <button type="submit" disabled={busy} className="px-4 py-2 text-xs bg-slate-900 text-white rounded-lg">Save Pricing</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: ADJUST HOURS */}
+      {adjustPurchase && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4">
+            <h3 className="font-bold text-lg">Adjust Service Hours — {adjustPurchase.purchaseNumber}</h3>
+            <p className="text-xs text-slate-600">
+              Current Remaining Balance: <strong>{adjustPurchase.hoursRemaining} hrs</strong>
+            </p>
+            <form onSubmit={handleAdjustHours} className="space-y-3 text-sm">
+              <div>
+                <label className="block text-xs font-semibold mb-1">Hours Adjustment (+ credit / - deduct)</label>
+                <input type="number" step="0.25" value={adjustDelta} onChange={(e) => setAdjustDelta(e.target.value)} required className="w-full rounded-lg border px-3 py-2" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Mandatory Audit Reason *</label>
+                <input type="text" value={adjustReason} onChange={(e) => setAdjustReason(e.target.value)} required className="w-full rounded-lg border px-3 py-2" />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setAdjustPurchase(null)} className="px-4 py-2 text-xs border rounded-lg">Cancel</button>
+                <button type="submit" disabled={busy} className="px-4 py-2 text-xs bg-slate-900 text-white rounded-lg">Apply Adjustment</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: REFUND */}
+      {refundPurchase && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4">
+            <h3 className="font-bold text-lg text-rose-700">Refund Add-On — {refundPurchase.purchaseNumber}</h3>
+            <p className="text-xs text-slate-600">Member: {refundPurchase.memberName} | Paid: {formatINR(refundPurchase.totalAmount)}</p>
+            <form onSubmit={handleRefund} className="space-y-3 text-sm">
+              <div>
+                <label className="block text-xs font-semibold mb-1">Refund Amount (₹)</label>
+                <input type="number" step="0.01" max={refundPurchase.totalAmount} min={1} value={refundAmt} onChange={(e) => setRefundAmt(e.target.value)} required className="w-full rounded-lg border px-3 py-2" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Refund Reason *</label>
+                <input type="text" value={refundReason} onChange={(e) => setRefundReason(e.target.value)} required className="w-full rounded-lg border px-3 py-2" />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setRefundPurchase(null)} className="px-4 py-2 text-xs border rounded-lg">Cancel</button>
+                <button type="submit" disabled={busy} className="px-4 py-2 text-xs bg-rose-600 text-white rounded-lg">Process Refund</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: SCHEDULE ADD-ON VISIT */}
+      {schedulePurchase && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4">
+            <h3 className="font-bold text-lg">Schedule Visit — {schedulePurchase.addOnNameSnapshot}</h3>
+            <p className="text-xs text-slate-600">
+              Member: {schedulePurchase.memberName} ({schedulePurchase.memberId || "Member"})
+              {schedulePurchase.hoursRemaining !== null && ` • Remaining: ${schedulePurchase.hoursRemaining} hrs`}
+            </p>
+            <form onSubmit={handleScheduleVisit} className="space-y-3 text-sm">
+              <div>
+                <label className="block text-xs font-semibold mb-1">Visit Date *</label>
+                <input type="date" value={schedDate} onChange={(e) => setSchedDate(e.target.value)} required className="w-full rounded-lg border px-3 py-2" />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Start (IST) *</label>
+                  <input type="time" value={schedStartTime} onChange={(e) => setSchedStartTime(e.target.value)} required className="w-full rounded-lg border px-3 py-2" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">End (IST) *</label>
+                  <input type="time" value={schedEndTime} onChange={(e) => setSchedEndTime(e.target.value)} required className="w-full rounded-lg border px-3 py-2" />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Assign Care Staff</label>
+                <select value={schedEmpId} onChange={(e) => setSchedEmpId(e.target.value)} className="w-full rounded-lg border px-3 py-2">
+                  <option value="">-- Assign Later --</option>
+                  {data.employees.map((emp) => (
+                    <option key={emp.id} value={emp.id}>
+                      {emp.firstName} {emp.lastName} ({emp.employeeId})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Service Instructions</label>
+                <textarea value={schedNotes} onChange={(e) => setSchedNotes(e.target.value)} rows={2} className="w-full rounded-lg border px-3 py-2" />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setSchedulePurchase(null)} className="px-4 py-2 text-xs border rounded-lg">Cancel</button>
+                <button type="submit" disabled={busy} className="px-4 py-2 text-xs bg-slate-900 text-white rounded-lg">Schedule Visit</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: PURCHASE LOGS & DETAILS */}
+      {inspectPurchase && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 max-h-[85vh] overflow-y-auto">
+            <div className="flex justify-between items-center border-b pb-3">
+              <h3 className="font-bold text-lg">{inspectPurchase.purchaseNumber} — Details & Usage History</h3>
+              <button type="button" onClick={() => setInspectPurchase(null)} className="text-xs text-slate-500">Close</button>
+            </div>
+            <div className="text-xs space-y-1.5 bg-slate-50 p-3 rounded-lg">
+              <div><strong>Member:</strong> {inspectPurchase.memberName} ({inspectPurchase.memberId || "N/A"})</div>
+              <div><strong>Service:</strong> {inspectPurchase.addOnNameSnapshot}</div>
+              <div><strong>Tax Treatment:</strong> {inspectPurchase.taxTreatmentSnapshot} {inspectPurchase.gstinSnapshot ? `(GSTIN: ${inspectPurchase.gstinSnapshot})` : ""}</div>
+              <div><strong>Invoice:</strong> {inspectPurchase.invoice?.invoiceNumber || inspectPurchase.invoice?.referenceNumber || "—"}</div>
+            </div>
+            <div>
+              <h4 className="text-xs font-bold uppercase text-slate-500 mb-2">Payments</h4>
+              {inspectPurchase.payments.length === 0 ? (
+                <p className="text-xs text-slate-400">No payment attempts recorded yet.</p>
+              ) : (
+                <div className="space-y-1.5 text-xs">
+                  {inspectPurchase.payments.map((pay) => (
+                    <div key={pay.id} className="flex justify-between border rounded p-2">
+                      <span>{pay.provider} ({pay.paymentMethod}) • Ref: {pay.reference || "—"}</span>
+                      <span className="font-semibold">{formatINR(pay.amount)} ({pay.status})</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            {inspectPurchase.totalHoursPurchased !== null && (
+              <div>
+                <h4 className="text-xs font-bold uppercase text-slate-500 mb-2">Hour Usage Log</h4>
+                {inspectPurchase.usageLogs.length === 0 ? (
+                  <p className="text-xs text-slate-400">No hour deductions or adjustments logged yet.</p>
+                ) : (
+                  <div className="space-y-1.5 text-xs">
+                    {inspectPurchase.usageLogs.map((log) => (
+                      <div key={log.id} className="border rounded p-2 flex justify-between">
+                        <div>
+                          <span className="font-semibold">{log.actionType}</span>
+                          <span className="text-slate-500 ml-2">{log.reason}</span>
+                          {log.employeeName && <span className="text-slate-400 ml-2">({log.employeeName})</span>}
+                        </div>
+                        <span className={log.hoursDelta < 0 ? "text-rose-700 font-semibold" : "text-emerald-700 font-semibold"}>
+                          {log.hoursDelta > 0 ? `+${log.hoursDelta}` : log.hoursDelta} hrs → {log.hoursAfter} hrs
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

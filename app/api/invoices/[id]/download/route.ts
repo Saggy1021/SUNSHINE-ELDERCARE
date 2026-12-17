@@ -26,7 +26,40 @@ export async function GET(
 
     const invoice = await db.invoice.findUnique({
       where: { id },
-      include: { lineItems: true }
+      include: {
+        lineItems: true,
+        user: {
+          select: {
+            name: true,
+            email: true,
+            memberProfile: {
+              select: {
+                memberId: true,
+                salutation: true,
+                firstName: true,
+                lastName: true,
+                serviceAddress: true,
+              },
+            },
+          },
+        },
+        payments: {
+          where: { status: 'VERIFIED' },
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+          select: { reference: true, providerRef: true, paymentMethod: true },
+        },
+        addOnPurchases: {
+          select: {
+            purchaseNumber: true,
+            addOnNameSnapshot: true,
+            billingModel: true,
+            durationMonths: true,
+            quantity: true,
+            totalHoursPurchased: true,
+          },
+        },
+      },
     })
 
     if (!invoice) {

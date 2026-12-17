@@ -23,7 +23,7 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
   const currentUserId = session?.user?.id;
   const isOwner = session?.user?.email === 'info.sunshineeldercare@gmail.com';
 
-  const [memberResult, oosHistory, escortHistory] = await Promise.all([
+  const [memberResult, oosHistory, escortHistory, addOnPurchases] = await Promise.all([
     getMemberDetails(id),
     db.outOfStationRequest.findMany({
       where: { userId: id },
@@ -44,6 +44,13 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
         assignedEmployee: {
           select: { employeeId: true, firstName: true, lastName: true },
         },
+      },
+    }),
+    db.addOnPurchase.findMany({
+      where: { userId: id },
+      orderBy: { createdAt: "desc" },
+      include: {
+        invoice: { select: { id: true, invoiceNumber: true, referenceNumber: true } },
       },
     }),
   ])
@@ -514,6 +521,49 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
                     >
                       {cp.status}
                     </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Add-On Services & Hour Balances */}
+          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2 mb-4">
+              <h2 className="text-lg font-semibold text-slate-900">Add-On Services & Hour Balances</h2>
+              <Link href="/admin/add-ons" className="text-xs font-semibold text-slate-700 hover:underline">
+                Manage Add-Ons →
+              </Link>
+            </div>
+            {addOnPurchases.length === 0 ? (
+              <p className="text-slate-500 text-sm">No add-on services purchased yet.</p>
+            ) : (
+              <div className="space-y-3">
+                {addOnPurchases.map((addon: any) => (
+                  <div key={addon.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50 p-3 rounded-lg border border-slate-100 text-sm">
+                    <div>
+                      <p className="font-semibold text-slate-900">
+                        {addon.addOnNameSnapshot} <span className="font-mono text-xs text-slate-500">({addon.purchaseNumber})</span>
+                      </p>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        ₹{Number(addon.totalAmount).toLocaleString("en-IN")} •{" "}
+                        {addon.billingModel === "RECURRING_DURATION"
+                          ? `Expires ${addon.expiresAt ? new Date(addon.expiresAt).toLocaleDateString("en-IN") : "Pending activation"}`
+                          : addon.totalHoursPurchased !== null
+                          ? `${addon.hoursRemaining ?? 0} / ${addon.totalHoursPurchased} hrs remaining`
+                          : `${addon.quantity} unit(s)`}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${addon.status === "ACTIVE" ? "bg-emerald-100 text-emerald-700" : addon.status === "REFUNDED" ? "bg-rose-100 text-rose-700" : "bg-amber-100 text-amber-700"}`}>
+                        {addon.status}
+                      </span>
+                      {addon.invoice && (
+                        <a href={`/api/invoices/${addon.invoice.id}/download`} target="_blank" rel="noreferrer" className="text-xs text-blue-600 hover:underline">
+                          Invoice
+                        </a>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>

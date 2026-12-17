@@ -3,6 +3,7 @@ import { getAuthenticatedMember } from "@/lib/auth/member-auth";
 import { db } from "@/lib/db";
 import crypto from "crypto";
 import { getMemberOutOfStationStateCore } from "@/lib/services/out-of-station";
+import { getMemberAddOnsStateCore } from "@/lib/services/add-ons/purchases";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +22,7 @@ export async function GET(req: NextRequest) {
     const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
     // Execute independent database queries in parallel for peak performance
-    const [profile, subscription, receipts, dbEvents, memberVisits, activeIncident, recentComplaints, oosState] =
+    const [profile, subscription, receipts, dbEvents, memberVisits, activeIncident, recentComplaints, oosState, addOnsState] =
       await Promise.all([
         db.memberProfile.findUnique({
           where: { id: member.profileId },
@@ -119,6 +120,7 @@ export async function GET(req: NextRequest) {
           },
         }),
         getMemberOutOfStationStateCore(member.id, db),
+        getMemberAddOnsStateCore(member.id, db),
       ]);
 
     // Enrolled services lookup
@@ -340,6 +342,24 @@ export async function GET(req: NextRequest) {
         returnPromptDue: oosState.returnPromptDue,
         requestsCount: oosState.requests.length,
         escortCount: oosState.escortRequests.length,
+      },
+      addOnsSummary: {
+        activeCount: addOnsState.activeAddOns.length,
+        totalHoursRemaining: addOnsState.activeAddOns.reduce(
+          (acc: number, a: any) => acc + Number(a.hoursRemaining || 0),
+          0
+        ),
+        activeAddOns: addOnsState.activeAddOns.map((a: any) => ({
+          id: a.id,
+          purchaseNumber: a.purchaseNumber,
+          name: a.addOnNameSnapshot,
+          billingModel: a.billingModel,
+          status: a.status,
+          expiresAt: a.expiresAt ? new Date(a.expiresAt).toISOString() : null,
+          hoursRemaining: a.hoursRemaining ?? null,
+          totalHoursPurchased: a.totalHoursPurchased ?? null,
+        })),
+        availableCatalogCount: addOnsState.catalog.length,
       },
       recentReceipts,
       systemNotifications,

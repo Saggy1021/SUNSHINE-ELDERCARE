@@ -398,16 +398,29 @@ export default function RenewalWorkflow({
   if (step === 4) {
     return (
       <div className="bg-white p-6 rounded-xl border border-slate-200">
-        <h2 className="text-xl font-semibold mb-4 text-slate-900">Step 4: Select Add-ons</h2>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+          <div>
+            <h2 className="text-xl font-semibold text-slate-900">Step 4: Optional Add-on Services</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Optional — add-on packages maintain independent validity and hour balances separate from your main membership dates.
+            </p>
+          </div>
+          <Link href="/dashboard/add-ons" className="text-xs font-semibold text-amber-700 hover:underline">
+            Buy Standalone OHA Add-On →
+          </Link>
+        </div>
         <div className="grid gap-4">
           {addOns.map((a) => (
             <label key={a.id} className={`p-4 border rounded-lg cursor-pointer transition-colors ${selectedAddOnIds.includes(a.id) ? "border-amber-500 bg-amber-50/50" : "border-slate-200 hover:border-amber-300"}`}>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <input type="checkbox" checked={selectedAddOnIds.includes(a.id)} onChange={() => toggleAddOn(a.id)} className="h-4 w-4 text-amber-600 focus:ring-amber-600 rounded" />
-                  <span className="font-semibold text-slate-900">{a.name}</span>
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <input type="checkbox" checked={selectedAddOnIds.includes(a.id)} onChange={() => toggleAddOn(a.id)} className="mt-1 h-4 w-4 text-amber-600 focus:ring-amber-600 rounded" />
+                  <div>
+                    <span className="font-semibold text-slate-900 block">{a.name}</span>
+                    {a.description && <span className="text-xs text-slate-500 block mt-0.5">{a.description}</span>}
+                  </div>
                 </div>
-                <span className="text-sm font-medium text-emerald-600">₹{a.price}</span>
+                <span className="text-sm font-medium text-emerald-700 shrink-0">From ₹{Number(a.price).toLocaleString("en-IN")}</span>
               </div>
             </label>
           ))}

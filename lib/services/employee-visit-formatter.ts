@@ -16,6 +16,17 @@ export const careVisitEmployeeIncludes = {
   },
   assignments: true,
   assignedEmp: true,
+  addOnPurchase: {
+    select: {
+      id: true,
+      purchaseNumber: true,
+      addOnNameSnapshot: true,
+      billingModel: true,
+      durationMonths: true,
+      totalHoursPurchased: true,
+      hoursRemaining: true,
+    },
+  },
 };
 
 export function formatTime12HourIST(date: Date): string {
@@ -113,6 +124,15 @@ export function formatEmployeeVisit(v: any) {
       departureDateDisplay: v.actualEnd ? formatDateIST(v.actualEnd) : null,
     },
     operationalNotes: v.operationalNotes || null,
+    addOnService: v.addOnPurchase
+      ? {
+          purchaseNumber: v.addOnPurchase.purchaseNumber,
+          serviceName: v.addOnPurchase.addOnNameSnapshot,
+          billingModel: v.addOnPurchase.billingModel,
+          approvedServiceHours: v.approvedServiceHours ?? null,
+          remainingHours: v.addOnPurchase.hoursRemaining ?? null,
+        }
+      : null,
   };
 }
 

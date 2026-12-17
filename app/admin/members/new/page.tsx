@@ -21,8 +21,32 @@ export default async function AdminNewMemberPage() {
     )
   )
 
-  // Currently, the public website (CarePlan architecture) does not offer any add-ons.
-  const addOns: any[] = []
+  // Load active add-on services catalogue (OHA Lite, OHA, OHA 10 Hours, Adhoc OHA)
+  const { db } = await import('@/lib/db')
+  const { getAddOnCatalogCore } = await import('@/lib/services/add-ons/catalog')
+  const { addOns: rawAddOns } = await getAddOnCatalogCore({ includeInactive: false }, db)
+  const addOns = rawAddOns.map((a: any) => ({
+    id: a.id,
+    slug: a.slug || '',
+    name: a.name,
+    description: a.description,
+    billingModel: a.billingModel,
+    price: Number(a.price || 0),
+    durationOptions: (a.options || []).map((o: any) => ({
+      id: o.id,
+      label:
+        o.durationMonths > 0
+          ? `${o.durationMonths} Month${o.durationMonths > 1 ? 's' : ''}`
+          : o.hoursIncluded
+          ? `${o.hoursIncluded} Hour${o.hoursIncluded > 1 ? 's' : ''}`
+          : 'Standard',
+      durationMonths: o.durationMonths ?? 0,
+      hoursIncluded: o.hoursIncluded ?? null,
+      basePrice: Number(o.storedBaseAmount || 0),
+      taxRate: Number(o.storedTaxRate || 0),
+      totalPrice: Number(o.storedTotalAmount || 0),
+    })),
+  }))
 
   return (
     <div className="space-y-6 max-w-4xl">

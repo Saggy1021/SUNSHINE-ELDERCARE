@@ -77,6 +77,11 @@ model User {
   outOfStationHistoryActions   OutOfStationHistory[]  @relation("OutOfStationHistoryActor")
   escortRequests               EscortRequest[]        @relation("EscortMember")
 
+  // Add-on Services Purchases & Hour Usage
+  addOnPurchases               AddOnPurchase[]        @relation("AddOnPurchaseMember")
+  addOnUsageLogs               AddOnHourUsageLog[]    @relation("AddOnHourUsageActor")
+  addOnRefunds                 AddOnRefund[]          @relation("AddOnRefundProcessor")
+
   @@index([role, status])
   @@index([createdAt])
 }
@@ -191,14 +196,23 @@ model Plan {
 
 model AddOn {
   id                String  @id @default(cuid())
+  slug              String? @unique
   name              String
-  description       String?
+  description       String? @db.Text
   price             Float
   pricingType       String  @default("RECURRING") // RECURRING or ONE_TIME
+  billingModel      String  @default("RECURRING_DURATION") // RECURRING_DURATION | HOUR_PACKAGE | ADHOC_HOURLY | ONE_TIME
+  taxMode           String  @default("STANDARD_GST") // STANDARD_GST | EXEMPT | ZERO_RATED
   taxClassification String?
+  defaultHours      Float?
+  requiresScheduling Boolean @default(true)
+  allowMultipleActive Boolean @default(true)
+  sortOrder         Int     @default(0)
   active            Boolean @default(true)
 
   plans                PlanAddOn[]
+  durationOptions      AddOnDurationOption[]
+  purchases            AddOnPurchase[]
   subscriptionAddOns   SubscriptionAddOn[]
   renewalRequestAddOns RenewalRequestAddOn[]
   escortRequests       EscortRequest[]
@@ -304,11 +318,15 @@ model Invoice {
 
   paymentReference String?
   idempotencyKey   String? @unique
+  isGstTaxInvoice  Boolean @default(false)
+  gstinSnapshot    String?
+  taxTreatmentNote String?
 
   user User @relation(fields: [userId], references: [id], onDelete: Restrict)
 
-  lineItems InvoiceLineItem[]
-  payments  Payment[]
+  lineItems      InvoiceLineItem[]
+  payments       Payment[]
+  addOnPurchases AddOnPurchase[]
 
   createdAt DateTime        @default(now())
   updatedAt DateTime        @updatedAt
@@ -361,6 +379,7 @@ model Subscription {
   customPlan CustomPlanAgreement? @relation(fields: [customPlanId], references: [id], onDelete: Restrict)
 
   addOns               SubscriptionAddOn[]
+  addOnPurchases       AddOnPurchase[]
   renewalRequests      RenewalRequest[]
   careCases            CareCase[]
   renewalReminderLogs  RenewalReminderLog[]
@@ -408,8 +427,9 @@ model RenewalRequest {
   currentSubscription Subscription? @relation(fields: [currentSubscriptionId], references: [id], onDelete: SetNull)
   carePlan            CarePlan      @relation(fields: [carePlanId], references: [id], onDelete: Restrict)
 
-  addOns   RenewalRequestAddOn[]
-  payments Payment[]
+  addOns         RenewalRequestAddOn[]
+  addOnPurchases AddOnPurchase[]
+  payments       Payment[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -420,9 +440,12 @@ model RenewalRequest {
 }
 
 model RenewalRequestAddOn {
-  id               String @id @default(cuid())
+  id               String  @id @default(cuid())
   renewalRequestId String
   addOnId          String
+  durationMonths   Int?
+  quantity         Int     @default(1)
+  purchaseId       String?
 
   renewalRequest RenewalRequest @relation(fields: [renewalRequestId], references: [id], onDelete: Cascade)
   addOn          AddOn          @relation(fields: [addOnId], references: [id], onDelete: Restrict)
@@ -513,6 +536,7 @@ model Payment {
   invoiceId        String?
   renewalRequestId String?
   customPlanId     String?
+  addOnPurchaseId  String?
   amount           Decimal
   currency         String    @default("INR")
   paymentMethod    String // "OFFLINE", "MOCK_ONLINE"
@@ -529,8 +553,10 @@ model Payment {
   invoice        Invoice?             @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
   renewalRequest RenewalRequest?      @relation(fields: [renewalRequestId], references: [id], onDelete: SetNull)
   customPlan     CustomPlanAgreement? @relation(fields: [customPlanId], references: [id], onDelete: SetNull)
+  addOnPurchase  AddOnPurchase?       @relation(fields: [addOnPurchaseId], references: [id], onDelete: SetNull)
   verifiedBy     User?                @relation("PaymentVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
   receipt        Receipt?
+  addOnRefunds   AddOnRefund[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -635,6 +661,7 @@ model MemberProfile {
 
   outOfStationRequests OutOfStationRequest[]
   escortRequests       EscortRequest[]
+  addOnPurchases       AddOnPurchase[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -719,6 +746,7 @@ model Employee {
   attendanceOverrides   EmployeeAttendanceOverride[]
   emergencyIncidents EmergencyIncident[] @relation("EmergencyResponder")
   escortAssignments  EscortRequest[]     @relation("EscortAssignedEmployee")
+  addOnUsageLogs     AddOnHourUsageLog[]
 
   // Payroll & Compensation Relations
   salaryStructure EmployeeSalaryStructure?
@@ -967,6 +995,11 @@ model CareVisit {
   originalVisitId           String?
   originalVisit             CareVisit? @relation("ReplacementVisits", fields: [originalVisitId], references: [id], onDelete: SetNull)
   replacementVisits         CareVisit[] @relation("ReplacementVisits")
+
+  addOnPurchaseId           String?
+  approvedServiceHours      Float?
+  addOnPurchase             AddOnPurchase? @relation(fields: [addOnPurchaseId], references: [id], onDelete: SetNull)
+  addOnHourUsageLogs        AddOnHourUsageLog[]
 
   careCase    CareCase   @relation(fields: [careCaseId], references: [id], onDelete: Cascade)
   assignedEmp Employee?  @relation(fields: [assignedEmpId], references: [id], onDelete: SetNull)
@@ -2087,6 +2120,139 @@ model EscortRequest {
   @@index([assignedEmployeeId, status])
   @@index([outOfStationRequestId])
   @@index([status, arrivalDate])
+}
+
+// ============================================================
+// ADD-ON SERVICES CATALOGUE, PURCHASES & HOUR TRACKING MODULE
+// ============================================================
+
+model AddOnSequence {
+  id      String @id @default("AON_SEQ")
+  current Int    @default(1000)
+}
+
+model AddOnDurationOption {
+  id             String  @id @default(cuid())
+  addOnId        String
+  durationMonths Int // 1, 3, 6, 12 for monthly packages; 0 for fixed-hour / adhoc rate option
+  hoursIncluded  Float? // e.g., 10 for OHA 10 Hours, 1 for Adhoc OHA 1 Hour
+  baseAmount     Decimal
+  taxRate        Decimal @default(18)
+  taxAmount      Decimal @default(0)
+  totalAmount    Decimal
+  active         Boolean @default(true)
+
+  addOn     AddOn           @relation(fields: [addOnId], references: [id], onDelete: Cascade)
+  purchases AddOnPurchase[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([addOnId, durationMonths])
+  @@index([addOnId, active])
+}
+
+model AddOnPurchase {
+  id               String  @id @default(cuid())
+  purchaseNumber   String  @unique // e.g., AON-1001
+  userId           String
+  memberProfileId  String?
+  subscriptionId   String?
+  renewalRequestId String?
+  addOnId          String
+  durationOptionId String?
+
+  // Commercial & Tax Snapshot (immutable at purchase/settlement)
+  addOnNameSnapshot       String
+  billingModel            String // RECURRING_DURATION | HOUR_PACKAGE | ADHOC_HOURLY | ONE_TIME
+  durationMonths          Int?
+  quantity                Int     @default(1)
+  unitHours               Float?
+  totalHoursPurchased     Float?
+  hoursUsed               Float   @default(0)
+  hoursRemaining          Float?
+  baseAmount              Decimal
+  taxRate                 Decimal @default(0)
+  taxAmount               Decimal @default(0)
+  totalAmount             Decimal
+  gstRegisteredAtPurchase Boolean @default(false)
+  gstinSnapshot           String?
+  taxTreatmentSnapshot    String  @default("NON_GST_SERVICE_INVOICE") // GST_TAX_INVOICE | NON_GST_SERVICE_INVOICE
+
+  // Lifecycle & Settlement
+  status         String    @default("PENDING_PAYMENT") // PENDING_PAYMENT | ACTIVE | EXPIRED | DEPLETED | CANCELLED | REFUNDED
+  paymentStatus  String    @default("UNPAID") // UNPAID | VERIFICATION_PENDING | PAID | FAILED | REFUNDED
+  source         String    @default("MEMBER_PORTAL") // MEMBER_PORTAL | SIGNUP | RENEWAL | ADMIN_MANUAL
+  invoiceId      String?
+  idempotencyKey String?   @unique
+  purchasedAt    DateTime  @default(now())
+  activatedAt    DateTime?
+  expiresAt      DateTime?
+  notes          String?   @db.Text
+  createdById    String?
+
+  user           User                 @relation("AddOnPurchaseMember", fields: [userId], references: [id], onDelete: Cascade)
+  memberProfile  MemberProfile?       @relation(fields: [memberProfileId], references: [id], onDelete: SetNull)
+  subscription   Subscription?        @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  renewalRequest RenewalRequest?      @relation(fields: [renewalRequestId], references: [id], onDelete: SetNull)
+  addOn          AddOn                @relation(fields: [addOnId], references: [id], onDelete: Restrict)
+  durationOption AddOnDurationOption? @relation(fields: [durationOptionId], references: [id], onDelete: SetNull)
+  invoice        Invoice?             @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+
+  payments   Payment[]
+  usageLogs  AddOnHourUsageLog[]
+  careVisits CareVisit[]
+  refunds    AddOnRefund[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, status])
+  @@index([addOnId, status])
+  @@index([invoiceId])
+  @@index([subscriptionId])
+  @@index([status, expiresAt])
+}
+
+model AddOnHourUsageLog {
+  id          String   @id @default(cuid())
+  purchaseId  String
+  careVisitId String?
+  employeeId  String?
+  hoursDelta  Float // Negative when consumed, positive when adjusted/reversed
+  hoursBefore Float
+  hoursAfter  Float
+  actionType  String // VISIT_COMPLETION | ADMIN_ADJUSTMENT | VISIT_REVERSAL
+  reason      String?  @db.Text
+  actorUserId String?
+  createdAt   DateTime @default(now())
+
+  purchase  AddOnPurchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  careVisit CareVisit?    @relation(fields: [careVisitId], references: [id], onDelete: SetNull)
+  employee  Employee?     @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  actor     User?         @relation("AddOnHourUsageActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@unique([purchaseId, careVisitId, actionType])
+  @@index([purchaseId, createdAt])
+}
+
+model AddOnRefund {
+  id               String   @id @default(cuid())
+  purchaseId       String
+  paymentId        String
+  amount           Decimal
+  providerRefundId String?
+  reason           String   @db.Text
+  status           String   @default("PROCESSED") // PENDING | PROCESSED | FAILED
+  processedById    String
+  createdAt        DateTime @default(now())
+
+  purchase    AddOnPurchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  payment     Payment       @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  processedBy User          @relation("AddOnRefundProcessor", fields: [processedById], references: [id], onDelete: Restrict)
+
+  @@index([purchaseId])
+  @@index([paymentId])
 }
 
 

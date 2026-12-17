@@ -2,9 +2,10 @@ import { db } from "@/lib/db"
 import { getUserSubscription, getUserRenewalState } from "@/app/actions/membership"
 import { auth } from "@/auth"
 import Link from "next/link"
-import { Shield, Clock, CalendarDays, CheckCircle2, Receipt, AlertCircle, Fingerprint, Plane } from "lucide-react"
+import { Shield, Clock, CalendarDays, CheckCircle2, Receipt, AlertCircle, Fingerprint, Plane, PackagePlus } from "lucide-react"
 import { initiateRenewalCheckout } from "@/app/actions/checkout"
 import { getMemberOutOfStationStateCore } from "@/lib/services/out-of-station"
+import { getMemberAddOnsStateCore } from "@/lib/services/add-ons/purchases"
 import { formatDisplayDate, parseCalendarDateKey } from "@/lib/services/out-of-station/date-utils"
 
 export default async function DashboardPage({
@@ -19,12 +20,14 @@ export default async function DashboardPage({
   
   let memberProfile = null;
   let oosState: Awaited<ReturnType<typeof getMemberOutOfStationStateCore>> | null = null;
+  let addOnsState: Awaited<ReturnType<typeof getMemberAddOnsStateCore>> | null = null;
   if (session?.user?.id) {
-    [memberProfile, oosState] = await Promise.all([
+    [memberProfile, oosState, addOnsState] = await Promise.all([
       db.memberProfile.findUnique({
         where: { userId: session.user.id }
       }),
       getMemberOutOfStationStateCore(session.user.id, db),
+      getMemberAddOnsStateCore(session.user.id, db),
     ])
   }
 
@@ -224,6 +227,47 @@ export default async function DashboardPage({
           )}
         </div>
       )}
+
+      {/* Active Add-On Services Summary */}
+      <div className="bg-card rounded-xl border border-border/60 shadow-xs p-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+          <div className="flex items-center gap-2">
+            <PackagePlus className="h-5 w-5 text-[#B08A4A]" />
+            <h2 className="text-base font-semibold text-[#091329] dark:text-white">
+              Active Add-On Services ({addOnsState?.activeAddOns?.length || 0})
+            </h2>
+          </div>
+          <Link
+            href="/dashboard/add-ons"
+            className="text-xs font-semibold text-[#091329] border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1.5 rounded-lg"
+          >
+            Browse / Purchase Add-Ons →
+          </Link>
+        </div>
+        {!addOnsState?.activeAddOns?.length ? (
+          <p className="text-xs text-muted-foreground">
+            No active add-on services. You can add OHA Lite, OHA, 10-Hour OHA, or Adhoc OHA hours anytime.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {addOnsState.activeAddOns.map((a: any) => (
+              <div key={a.id} className="rounded-lg border border-emerald-200 bg-emerald-50/40 p-3 text-xs space-y-1">
+                <div className="flex justify-between font-semibold text-slate-900">
+                  <span>{a.addOnNameSnapshot}</span>
+                  <span className="font-mono text-emerald-700">{a.purchaseNumber}</span>
+                </div>
+                <p className="text-slate-600">
+                  {a.billingModel === "RECURRING_DURATION"
+                    ? `Independent Expiry: ${a.expiresAt ? new Date(a.expiresAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "Active"}`
+                    : a.totalHoursPurchased !== null
+                    ? `Balance: ${a.hoursRemaining ?? 0} / ${a.totalHoursPurchased} hrs remaining`
+                    : "Active"}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
       {renewalState && (
         <div className="bg-card rounded-xl border border-border/60 shadow-xs p-6">

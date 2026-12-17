@@ -31,7 +31,25 @@ export default async function InvoiceReviewPage({ params, searchParams }: Props)
 
   const invoice = await db.invoice.findUnique({
     where: { id: invoiceId },
-    include: { lineItems: true }
+    include: {
+      lineItems: true,
+      addOnPurchases: {
+        select: {
+          id: true,
+          purchaseNumber: true,
+          addOnNameSnapshot: true,
+          billingModel: true,
+          durationMonths: true,
+          quantity: true,
+          totalHoursPurchased: true,
+          baseAmount: true,
+          taxRate: true,
+          taxAmount: true,
+          totalAmount: true,
+          gstRegisteredAtPurchase: true,
+        },
+      },
+    },
   })
 
   if (!invoice) notFound()
@@ -83,34 +101,81 @@ export default async function InvoiceReviewPage({ params, searchParams }: Props)
 
               <div className="p-6 sm:p-8 space-y-6">
                 <div>
-                  <h3 className="font-semibold text-lg border-b border-border pb-2 mb-4">Package Details</h3>
-                  <div className="grid grid-cols-2 gap-y-4 text-sm">
-                    <div className="text-foreground/60">Plan Name</div>
-                    <div className="font-medium text-right">{item?.planName || '—'}</div>
-                    
-                    <div className="text-foreground/60">Variant</div>
-                    <div className="font-medium text-right capitalize">{item?.variantType?.toLowerCase() || '—'}</div>
-                    
-                    <div className="text-foreground/60">Duration</div>
-                    <div className="font-medium text-right">{item?.durationMonths} Month{item?.durationMonths !== 1 ? 's' : ''}</div>
-                  </div>
+                  <h3 className="font-semibold text-lg border-b border-border pb-2 mb-4">
+                    {invoice.addOnPurchases?.length ? 'Add-On Service Details' : 'Package Details'}
+                  </h3>
+                  {invoice.addOnPurchases?.length ? (
+                    <div className="space-y-3 text-sm">
+                      {invoice.addOnPurchases.map((addon) => (
+                        <div key={addon.id} className="grid grid-cols-2 gap-y-2 pb-3 border-b border-border/50 last:border-b-0 last:pb-0">
+                          <div className="text-foreground/60">Service Name</div>
+                          <div className="font-medium text-right">{addon.addOnNameSnapshot}</div>
+
+                          <div className="text-foreground/60">Reference</div>
+                          <div className="font-mono text-xs text-right">{addon.purchaseNumber}</div>
+
+                          {addon.durationMonths ? (
+                            <>
+                              <div className="text-foreground/60">Duration</div>
+                              <div className="font-medium text-right">{addon.durationMonths} Month{addon.durationMonths !== 1 ? 's' : ''}</div>
+                            </>
+                          ) : null}
+
+                          {addon.totalHoursPurchased ? (
+                            <>
+                              <div className="text-foreground/60">Service Hours</div>
+                              <div className="font-medium text-right">{addon.totalHoursPurchased} Hour{addon.totalHoursPurchased !== 1 ? 's' : ''}</div>
+                            </>
+                          ) : null}
+
+                          {addon.quantity > 1 ? (
+                            <>
+                              <div className="text-foreground/60">Quantity</div>
+                              <div className="font-medium text-right">{addon.quantity}</div>
+                            </>
+                          ) : null}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-y-4 text-sm">
+                      <div className="text-foreground/60">Plan Name</div>
+                      <div className="font-medium text-right">{item?.planName || '—'}</div>
+                      
+                      <div className="text-foreground/60">Variant</div>
+                      <div className="font-medium text-right capitalize">{item?.variantType?.toLowerCase() || '—'}</div>
+                      
+                      <div className="text-foreground/60">Duration</div>
+                      <div className="font-medium text-right">{item?.durationMonths} Month{item?.durationMonths !== 1 ? 's' : ''}</div>
+                    </div>
+                  )}
                 </div>
 
                 <div>
                   <h3 className="font-semibold text-lg border-b border-border pb-2 mb-4">Pricing</h3>
                   <div className="space-y-3 text-sm">
-                    {/* For 1 month package, we have subtotal and tax. For multi-month, they are null */}
                     {invoice.subtotal !== null && invoice.taxAmount !== null && (
                       <>
                         <div className="flex justify-between">
-                          <span className="text-foreground/60">Base Price</span>
+                          <span className="text-foreground/60">Base Amount</span>
                           <span className="font-medium">{formatINR(invoice.subtotal)}</span>
                         </div>
                         <div className="flex justify-between">
-                          <span className="text-foreground/60">Inclusive of all applicable taxes/charges</span>
+                          <span className="text-foreground/60">
+                            {invoice.isGstTaxInvoice
+                              ? 'GST (18%)'
+                              : invoice.addOnPurchases?.length
+                              ? 'Applicable GST (₹0 — Not GST Registered)'
+                              : 'Inclusive of all applicable taxes/charges'}
+                          </span>
                           <span className="font-medium">{formatINR(invoice.taxAmount)}</span>
                         </div>
                       </>
+                    )}
+                    {invoice.taxTreatmentNote && (
+                      <p className="text-xs text-foreground/60 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                        {invoice.taxTreatmentNote}
+                      </p>
                     )}
                     
                     {item?.discountNote && (
@@ -162,8 +227,8 @@ export default async function InvoiceReviewPage({ params, searchParams }: Props)
                       const invId = formData.get("invoiceId") as string
                       const amt = Number(formData.get("amount"))
                       
-                      if (reqId && invId && amt) {
-                        await processOfflinePayment(invId, reqId, amt, ref)
+                      if (invId && amt) {
+                        await processOfflinePayment(invId, reqId || null, amt, ref)
                       }
                     }} className="space-y-3">
                       <input type="hidden" name="renewalId" value={renewalId} />

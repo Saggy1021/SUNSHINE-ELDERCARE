@@ -1,0 +1,1065 @@
+import { Prisma } from "@prisma/client";
+import { db as defaultDb } from "@/lib/db";
+import { calculateEndDate } from "@/lib/services/dates";
+import { RazorpayAdapter } from "@/lib/services/payment/razorpay-adapter";
+import {
+  ensureAddOnCatalogSeeded,
+  getAddOnCatalogCore,
+} from "./catalog";
+import {
+  calculateAddOnLineAmounts,
+  getCompanyTaxConfig,
+  roundCurrency,
+  type AddOnPriceCalculation,
+} from "./tax-config";
+
+async function allocateAddOnPurchaseNumber(tx: any): Promise<string> {
+  if (tx.addOnSequence?.upsert) {
+    const seq = await tx.addOnSequence.upsert({
+      where: { id: "AON_SEQ" },
+      update: { current: { increment: 1 } },
+      create: { id: "AON_SEQ", current: 1001 },
+    });
+    return `AON-${seq.current}`;
+  }
+  return `AON-${Date.now()}`;
+}
+
+function generateTempInvoiceRef(): string {
+  const ts = Date.now();
+  const rnd = Math.floor(Math.random() * 10000).toString().padStart(4, "0");
+  return `INV-AON-${ts}-${rnd}`;
+}
+
+function getMemberDisplayName(user: any): string {
+  const mp = user?.memberProfile;
+  if (mp?.firstName) {
+    return [mp.salutation, mp.firstName, mp.lastName].filter(Boolean).join(" ").trim();
+  }
+  return user?.name || user?.email || "Member";
+}
+
+/**
+ * Transitions ACTIVE duration-based add-ons whose independent `expiresAt` has elapsed to EXPIRED.
+ * Strictly independent of main Subscription.endDate.
+ */
+export async function syncExpiredDurationAddOns(
+  database: any = defaultDb,
+  now: Date = new Date()
+) {
+  if (typeof database.addOnPurchase?.updateMany !== "function") return 0;
+  const res = await database.addOnPurchase.updateMany({
+    where: {
+      status: "ACTIVE",
+      billingModel: "RECURRING_DURATION",
+      expiresAt: { lte: now },
+    },
+    data: { status: "EXPIRED" },
+  });
+  return res?.count || 0;
+}
+
+export interface AddOnOrderInput {
+  userId: string;
+  addOnIdOrSlug: string;
+  durationMonths?: number;
+  quantity?: number;
+  subscriptionId?: string | null;
+  renewalRequestId?: string | null;
+  source?: "MEMBER_PORTAL" | "SIGNUP" | "RENEWAL" | "ADMIN_MANUAL";
+  idempotencyKey?: string | null;
+  notes?: string | null;
+  markPaidOffline?: boolean;
+  offlineReference?: string | null;
+  actorUserId?: string | null;
+}
+
+/**
+ * Server-authoritative preview calculation for any add-on + duration or hourly quantity.
+ */
+export async function previewAddOnQuoteCore(
+  params: {
+    addOnIdOrSlug: string;
+    durationMonths?: number;
+    quantity?: number;
+  },
+  database: any = defaultDb
+): Promise<
+  | {
+      success: true;
+      addOn: any;
+      option: any;
+      quantity: number;
+      quote: AddOnPriceCalculation;
+    }
+  | { success: false; error: string }
+> {
+  await ensureAddOnCatalogSeeded(database);
+
+  const [taxConfig, addOn] = await Promise.all([
+    getCompanyTaxConfig(database),
+    database.addOn.findFirst({
+      where: {
+        OR: [{ id: params.addOnIdOrSlug }, { slug: params.addOnIdOrSlug }],
+      },
+      include: {
+        durationOptions: {
+          where: { active: true },
+          orderBy: { durationMonths: "asc" },
+        },
+      },
+    }),
+  ]);
+
+  if (!addOn || !addOn.active) {
+    return { success: false, error: "Selected add-on service is unavailable." };
+  }
+
+  const isDuration = addOn.billingModel === "RECURRING_DURATION";
+  const targetMonths = isDuration ? Number(params.durationMonths || 1) : 0;
+  const option = (addOn.durationOptions || []).find(
+    (o: any) => o.durationMonths === targetMonths
+  );
+
+  if (!option) {
+    return {
+      success: false,
+      error: isDuration
+        ? `Invalid duration (${targetMonths} months) for ${addOn.name}.`
+        : `Pricing option not configured for ${addOn.name}.`,
+    };
+  }
+
+  const qty =
+    addOn.billingModel === "ADHOC_HOURLY"
+      ? Math.max(1, Math.floor(Number(params.quantity || 1)))
+      : 1;
+
+  if (qty > 100) {
+    return { success: false, error: "Maximum 100 hours per single purchase." };
+  }
+
+  const quote = calculateAddOnLineAmounts({
+    billingModel: addOn.billingModel,
+    taxMode: addOn.taxMode || "STANDARD_GST",
+    unitBaseAmount: Number(option.baseAmount),
+    unitTotalAmount: Number(option.totalAmount),
+    quantity: qty,
+    taxConfig,
+  });
+
+  return { success: true, addOn, option, quantity: qty, quote };
+}
+
+/**
+ * Creates a traceable AddOnPurchase + immutable Invoice (idempotent for retries/double-clicks).
+ * Paid services NEVER activate until verified payment settlement unless an authorised Admin
+ * explicitly records verified offline payment.
+ */
+export async function createAddOnPurchaseOrderCore(
+  input: AddOnOrderInput,
+  database: any = defaultDb
+): Promise<{
+  success: boolean;
+  error?: string;
+  reusedExisting?: boolean;
+  purchase?: any;
+  invoice?: any;
+}> {
+  await ensureAddOnCatalogSeeded(database);
+
+  const actorUserId = input.actorUserId || input.userId;
+  const source = input.source || "MEMBER_PORTAL";
+  const cleanIdempotencyKey = input.idempotencyKey?.trim() || null;
+
+  if (cleanIdempotencyKey) {
+    const existing = await database.addOnPurchase.findUnique({
+      where: { idempotencyKey: cleanIdempotencyKey },
+      include: { invoice: { include: { lineItems: true } }, addOn: true, durationOption: true },
+    });
+    if (existing) {
+      if (existing.userId !== input.userId) {
+        return { success: false, error: "Invalid idempotency reference." };
+      }
+      return {
+        success: true,
+        reusedExisting: true,
+        purchase: existing,
+        invoice: existing.invoice,
+      };
+    }
+  }
+
+  const quoteRes = await previewAddOnQuoteCore(
+    {
+      addOnIdOrSlug: input.addOnIdOrSlug,
+      durationMonths: input.durationMonths,
+      quantity: input.quantity,
+    },
+    database
+  );
+  if (!quoteRes.success) {
+    return { success: false, error: quoteRes.error };
+  }
+
+  const { addOn, option, quantity, quote } = quoteRes;
+
+  try {
+    const result = await database.$transaction(async (tx: any) => {
+      const user = await tx.user.findUnique({
+        where: { id: input.userId },
+        include: {
+          memberProfile: true,
+          subscriptions: { orderBy: { createdAt: "desc" }, take: 5 },
+        },
+      });
+
+      if (!user || user.status !== "ACTIVE") {
+        return { success: false as const, error: "Active member account not found." };
+      }
+
+      if (!addOn.allowMultipleActive) {
+        const existingActive = await tx.addOnPurchase.findFirst({
+          where: {
+            userId: user.id,
+            addOnId: addOn.id,
+            status: { in: ["ACTIVE", "PENDING_PAYMENT"] },
+          },
+        });
+        if (existingActive) {
+          return {
+            success: false as const,
+            error: `Member already has an active or pending purchase (${existingActive.purchaseNumber}) for ${addOn.name}.`,
+          };
+        }
+      }
+
+      const linkedSubId =
+        input.subscriptionId ||
+        user.subscriptions?.find((s: any) => ["ACTIVE", "EXPIRING", "SCHEDULED"].includes(s.status))
+          ?.id ||
+        null;
+
+      const purchaseNumber = await allocateAddOnPurchaseNumber(tx);
+      const unitHours = option.hoursIncluded ?? addOn.defaultHours ?? null;
+      const totalHoursPurchased =
+        unitHours !== null ? roundCurrency(Number(unitHours) * quantity) : null;
+
+      const labelSuffix =
+        addOn.billingModel === "RECURRING_DURATION"
+          ? `${option.durationMonths} Month${option.durationMonths > 1 ? "s" : ""}`
+          : addOn.billingModel === "ADHOC_HOURLY"
+          ? `${quantity} Hour${quantity > 1 ? "s" : ""}`
+          : `${totalHoursPurchased || 10} Hours Package`;
+
+      const description = `Add-on Service: ${addOn.name} (${labelSuffix})`;
+      const invoiceRef = generateTempInvoiceRef();
+
+      const invoice = await tx.invoice.create({
+        data: {
+          referenceNumber: invoiceRef,
+          userId: user.id,
+          idempotencyKey: cleanIdempotencyKey ? `inv_${cleanIdempotencyKey}` : null,
+          customerName: getMemberDisplayName(user),
+          customerEmail: user.email || user.memberProfile?.email || null,
+          customerAddress: user.memberProfile?.serviceAddress || null,
+          customerPhone: user.memberProfile?.mobileNumber || null,
+          subtotal: new Prisma.Decimal(quote.baseAmount),
+          taxAmount: new Prisma.Decimal(quote.taxAmount),
+          total: new Prisma.Decimal(quote.totalAmount),
+          currency: "INR",
+          status: "DRAFT",
+          paymentStatus: "UNPAID",
+          isGstTaxInvoice: quote.isGstTaxInvoice,
+          gstinSnapshot: quote.gstinSnapshot,
+          taxTreatmentNote: quote.isGstTaxInvoice
+            ? `GST (${quote.taxRate}%) applied (${quote.gstinSnapshot})`
+            : "Non-GST Service Invoice (Pending GST registration verification)",
+          lineItems: {
+            create: [
+              {
+                description,
+                planName: addOn.name,
+                variantType: addOn.billingModel,
+                durationMonths:
+                  addOn.billingModel === "RECURRING_DURATION" ? option.durationMonths : null,
+                discountNote:
+                  totalHoursPurchased !== null
+                    ? `Service Hours Included: ${totalHoursPurchased} hrs`
+                    : null,
+                quantity,
+                unitPrice: new Prisma.Decimal(roundCurrency(quote.baseAmount / quantity)),
+                discount: new Prisma.Decimal(0),
+                taxClassification: quote.taxTreatment,
+                taxRateApplied: new Prisma.Decimal(quote.taxRate),
+                taxAmount: new Prisma.Decimal(quote.taxAmount),
+                lineTotal: new Prisma.Decimal(quote.totalAmount),
+              },
+            ],
+          },
+        },
+        include: { lineItems: true },
+      });
+
+      const purchase = await tx.addOnPurchase.create({
+        data: {
+          purchaseNumber,
+          userId: user.id,
+          memberProfileId: user.memberProfile?.id || null,
+          subscriptionId: linkedSubId,
+          renewalRequestId: input.renewalRequestId || null,
+          addOnId: addOn.id,
+          durationOptionId: option.id,
+          addOnNameSnapshot: addOn.name,
+          billingModel: addOn.billingModel,
+          durationMonths:
+            addOn.billingModel === "RECURRING_DURATION" ? option.durationMonths : null,
+          quantity,
+          unitHours,
+          totalHoursPurchased,
+          hoursUsed: 0,
+          hoursRemaining: totalHoursPurchased,
+          baseAmount: new Prisma.Decimal(quote.baseAmount),
+          taxRate: new Prisma.Decimal(quote.taxRate),
+          taxAmount: new Prisma.Decimal(quote.taxAmount),
+          totalAmount: new Prisma.Decimal(quote.totalAmount),
+          gstRegisteredAtPurchase: quote.gstRegistered,
+          gstinSnapshot: quote.gstinSnapshot,
+          taxTreatmentSnapshot: quote.taxTreatment,
+          status: "PENDING_PAYMENT",
+          paymentStatus: "UNPAID",
+          source,
+          invoiceId: invoice.id,
+          idempotencyKey: cleanIdempotencyKey,
+          notes: input.notes?.trim() || null,
+          createdById: actorUserId,
+        },
+        include: {
+          addOn: true,
+          durationOption: true,
+          invoice: { include: { lineItems: true } },
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actorUserId,
+          action: "ADDON_PURCHASE_CREATED",
+          entityType: "AddOnPurchase",
+          entityId: purchase.id,
+          metadata: {
+            purchaseNumber,
+            userId: user.id,
+            memberId: user.memberProfile?.memberId || null,
+            addOnId: addOn.id,
+            addOnName: addOn.name,
+            durationMonths: purchase.durationMonths,
+            quantity,
+            totalHoursPurchased,
+            baseAmount: quote.baseAmount,
+            taxRate: quote.taxRate,
+            taxAmount: quote.taxAmount,
+            totalAmount: quote.totalAmount,
+            taxTreatment: quote.taxTreatment,
+            source,
+          },
+        },
+      });
+
+      return { success: true as const, purchase, invoice };
+    });
+
+    if (!result.success) {
+      return { success: false, error: result.error };
+    }
+
+    // Only when Admin explicitly creates and marks offline verified via admin verification flow
+    if (input.markPaidOffline && source === "ADMIN_MANUAL" && input.offlineReference?.trim()) {
+      const { adminVerifyPayment } = await import("@/lib/services/payment");
+      const payment = await database.payment.create({
+        data: {
+          userId: input.userId,
+          invoiceId: result.invoice.id,
+          addOnPurchaseId: result.purchase.id,
+          amount: result.invoice.total,
+          currency: "INR",
+          paymentMethod: "OFFLINE",
+          status: "VERIFICATION_PENDING",
+          provider: "SYSTEM",
+          reference: input.offlineReference.trim(),
+          notes: `Admin manual offline payment recorded (${input.offlineReference.trim()})`,
+        },
+      });
+      await adminVerifyPayment(payment.id, actorUserId, { dbClient: database });
+      const refreshed = await database.addOnPurchase.findUnique({
+        where: { id: result.purchase.id },
+        include: { addOn: true, durationOption: true, invoice: { include: { lineItems: true } } },
+      });
+      return { success: true, purchase: refreshed, invoice: refreshed?.invoice || result.invoice };
+    }
+
+    return result;
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err?.message || "Failed to initiate add-on purchase.",
+    };
+  }
+}
+
+/**
+ * Atomically activates any AddOnPurchase linked to a settled Invoice.
+ * Called exclusively from verified payment settlement (`settleSuccessfulPayment` / `adminVerifyPayment`).
+ * Keeps main Subscription expiry date untouched.
+ */
+export async function activateAddOnPurchasesForInvoiceInTx(
+  tx: any,
+  params: {
+    invoiceId: string;
+    paymentId?: string;
+    now: Date;
+    actorUserId: string | null;
+  }
+): Promise<any[]> {
+  if (typeof tx.addOnPurchase?.findMany !== "function") return [];
+
+  const linkedPurchases = await tx.addOnPurchase.findMany({
+    where: { invoiceId: params.invoiceId },
+  });
+
+  const activated: any[] = [];
+
+  for (const purchase of linkedPurchases || []) {
+    if (purchase.status === "ACTIVE" && purchase.paymentStatus === "PAID") {
+      activated.push(purchase);
+      continue;
+    }
+
+    let expiresAt: Date | null = null;
+    if (purchase.billingModel === "RECURRING_DURATION" && purchase.durationMonths) {
+      expiresAt = calculateEndDate(params.now, purchase.durationMonths);
+    }
+
+    const updated = await tx.addOnPurchase.update({
+      where: { id: purchase.id },
+      data: {
+        status: "ACTIVE",
+        paymentStatus: "PAID",
+        activatedAt: params.now,
+        expiresAt,
+        hoursRemaining:
+          purchase.totalHoursPurchased !== null && purchase.totalHoursPurchased !== undefined
+            ? purchase.totalHoursPurchased
+            : purchase.hoursRemaining,
+      },
+    });
+
+    if (params.paymentId && typeof tx.payment?.update === "function") {
+      await tx.payment.update({
+        where: { id: params.paymentId },
+        data: { addOnPurchaseId: purchase.id },
+      }).catch(() => {});
+    }
+
+    // Link optional SubscriptionAddOn association without altering Subscription dates
+    if (purchase.subscriptionId && typeof tx.subscriptionAddOn?.findFirst === "function") {
+      const existingLink = await tx.subscriptionAddOn.findFirst({
+        where: {
+          subscriptionId: purchase.subscriptionId,
+          addOnId: purchase.addOnId,
+        },
+      });
+      if (!existingLink) {
+        await tx.subscriptionAddOn.create({
+          data: {
+            subscriptionId: purchase.subscriptionId,
+            addOnId: purchase.addOnId,
+          },
+        }).catch(() => {});
+      }
+    }
+
+    await tx.auditLog.create({
+      data: {
+        actorUserId: params.actorUserId,
+        action: "ADDON_PURCHASE_ACTIVATED",
+        entityType: "AddOnPurchase",
+        entityId: purchase.id,
+        metadata: {
+          purchaseNumber: purchase.purchaseNumber,
+          invoiceId: params.invoiceId,
+          paymentId: params.paymentId || null,
+          activatedAt: params.now.toISOString(),
+          expiresAt: expiresAt ? expiresAt.toISOString() : null,
+          totalHoursPurchased: purchase.totalHoursPurchased,
+        },
+      },
+    });
+
+    activated.push(updated);
+  }
+
+  return activated;
+}
+
+/**
+ * Deducts verified hours ONLY when a CareVisit linked to an AddOnPurchase completes.
+ * Cancelled or uncompleted visits never deduct hours.
+ * Prevents negative balances and double deductions via DB uniqueness on AddOnHourUsageLog.
+ */
+export async function deductAddOnHoursOnVisitCompletionInTx(
+  tx: any,
+  params: {
+    careVisitId: string;
+    actorUserId: string | null;
+  }
+): Promise<{ deducted: boolean; hoursDeducted: number; hoursRemaining: number | null }> {
+  if (
+    typeof tx.careVisit?.findUnique !== "function" ||
+    typeof tx.addOnPurchase?.findUnique !== "function"
+  ) {
+    return { deducted: false, hoursDeducted: 0, hoursRemaining: null };
+  }
+
+  const visit = await tx.careVisit.findUnique({
+    where: { id: params.careVisitId },
+    select: {
+      id: true,
+      status: true,
+      addOnPurchaseId: true,
+      approvedServiceHours: true,
+      assignedEmpId: true,
+      scheduledStart: true,
+      scheduledEnd: true,
+      actualStart: true,
+      actualEnd: true,
+    },
+  });
+
+  if (!visit || !visit.addOnPurchaseId || visit.status !== "COMPLETED") {
+    return { deducted: false, hoursDeducted: 0, hoursRemaining: null };
+  }
+
+  const purchase = await tx.addOnPurchase.findUnique({
+    where: { id: visit.addOnPurchaseId },
+  });
+
+  if (!purchase || purchase.status === "REFUNDED" || purchase.status === "CANCELLED") {
+    return { deducted: false, hoursDeducted: 0, hoursRemaining: purchase?.hoursRemaining ?? null };
+  }
+
+  if (purchase.totalHoursPurchased === null || purchase.totalHoursPurchased === undefined) {
+    return { deducted: false, hoursDeducted: 0, hoursRemaining: null };
+  }
+
+  const existingLog = await tx.addOnHourUsageLog.findFirst({
+    where: {
+      purchaseId: purchase.id,
+      careVisitId: visit.id,
+      actionType: "VISIT_COMPLETION",
+    },
+  });
+  if (existingLog) {
+    return {
+      deducted: false,
+      hoursDeducted: 0,
+      hoursRemaining: purchase.hoursRemaining,
+    };
+  }
+
+  let approvedHours =
+    typeof visit.approvedServiceHours === "number" && visit.approvedServiceHours > 0
+      ? visit.approvedServiceHours
+      : null;
+
+  if (approvedHours === null) {
+    const startMs = new Date(visit.actualStart || visit.scheduledStart).getTime();
+    const endMs = new Date(visit.actualEnd || visit.scheduledEnd).getTime();
+    approvedHours = endMs > startMs ? roundCurrency((endMs - startMs) / 3_600_000) : 1;
+  }
+
+  const currentRemaining = Number(purchase.hoursRemaining ?? 0);
+  const actualDeduction = Math.min(currentRemaining, Math.max(0, roundCurrency(approvedHours)));
+  if (actualDeduction <= 0) {
+    return { deducted: false, hoursDeducted: 0, hoursRemaining: currentRemaining };
+  }
+
+  const nextRemaining = Math.max(0, roundCurrency(currentRemaining - actualDeduction));
+  const nextUsed = roundCurrency(Number(purchase.hoursUsed || 0) + actualDeduction);
+
+  await tx.addOnHourUsageLog.create({
+    data: {
+      purchaseId: purchase.id,
+      careVisitId: visit.id,
+      employeeId: visit.assignedEmpId || null,
+      hoursDelta: -actualDeduction,
+      hoursBefore: currentRemaining,
+      hoursAfter: nextRemaining,
+      actionType: "VISIT_COMPLETION",
+      reason: `Verified completed visit (${actualDeduction} hrs)`,
+      actorUserId: params.actorUserId,
+    },
+  });
+
+  await tx.addOnPurchase.update({
+    where: { id: purchase.id },
+    data: {
+      hoursUsed: nextUsed,
+      hoursRemaining: nextRemaining,
+      status: nextRemaining <= 0 ? "DEPLETED" : purchase.status,
+    },
+  });
+
+  return {
+    deducted: true,
+    hoursDeducted: actualDeduction,
+    hoursRemaining: nextRemaining,
+  };
+}
+
+/**
+ * Authorised Admin manual hour adjustment (positive credit or negative correction),
+ * preventing negative remaining hours and requiring an audit reason.
+ */
+export async function adminAdjustAddOnHoursCore(
+  params: {
+    purchaseId: string;
+    hoursDelta: number;
+    reason: string;
+  },
+  actorUserId: string,
+  database: any = defaultDb
+) {
+  if (!params.reason?.trim()) {
+    return { success: false, error: "A mandatory reason is required for manual hour adjustments." };
+  }
+  if (typeof params.hoursDelta !== "number" || Number.isNaN(params.hoursDelta) || params.hoursDelta === 0) {
+    return { success: false, error: "Non-zero hours delta is required." };
+  }
+
+  try {
+    const res = await database.$transaction(async (tx: any) => {
+      const purchase = await tx.addOnPurchase.findUnique({ where: { id: params.purchaseId } });
+      if (!purchase) {
+        return { success: false as const, error: "Add-on purchase not found." };
+      }
+      if (purchase.totalHoursPurchased === null || purchase.totalHoursPurchased === undefined) {
+        return { success: false as const, error: "Hour adjustments only apply to hour-based packages." };
+      }
+
+      const before = Number(purchase.hoursRemaining ?? 0);
+      const after = roundCurrency(before + params.hoursDelta);
+      if (after < 0) {
+        return {
+          success: false as const,
+          error: `Adjustment would result in a negative balance (${after} hrs).`,
+        };
+      }
+
+      const nextStatus =
+        purchase.status === "DEPLETED" && after > 0
+          ? "ACTIVE"
+          : purchase.status === "ACTIVE" && after <= 0
+          ? "DEPLETED"
+          : purchase.status;
+
+      const updated = await tx.addOnPurchase.update({
+        where: { id: purchase.id },
+        data: {
+          hoursRemaining: after,
+          hoursUsed: Math.max(0, roundCurrency(Number(purchase.totalHoursPurchased) - after)),
+          status: nextStatus,
+        },
+      });
+
+      await tx.addOnHourUsageLog.create({
+        data: {
+          purchaseId: purchase.id,
+          hoursDelta: roundCurrency(params.hoursDelta),
+          hoursBefore: before,
+          hoursAfter: after,
+          actionType: "ADMIN_ADJUSTMENT",
+          reason: params.reason.trim(),
+          actorUserId,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actorUserId,
+          action: "ADDON_HOURS_MANUALLY_ADJUSTED",
+          entityType: "AddOnPurchase",
+          entityId: purchase.id,
+          metadata: {
+            purchaseNumber: purchase.purchaseNumber,
+            hoursBefore: before,
+            hoursAfter: after,
+            hoursDelta: roundCurrency(params.hoursDelta),
+            reason: params.reason.trim(),
+          },
+        },
+      });
+
+      return { success: true as const, purchase: updated };
+    });
+
+    return res;
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Failed to adjust hours." };
+  }
+}
+
+export async function adminRefundAddOnPurchaseCore(
+  params: {
+    purchaseId: string;
+    reason: string;
+    refundAmount?: number;
+  },
+  actorUserId: string,
+  deps?: {
+    dbClient?: any;
+    refundRazorpayFn?: (paymentId: string, amountInPaise: number, notes: Record<string, string>) => Promise<{ id: string }>;
+  }
+) {
+  const database = deps?.dbClient || defaultDb;
+  if (!params.reason?.trim()) {
+    return { success: false, error: "Refund reason is mandatory." };
+  }
+
+  const purchase = await database.addOnPurchase.findUnique({
+    where: { id: params.purchaseId },
+    include: {
+      invoice: { include: { payments: true } },
+      payments: true,
+    },
+  });
+
+  if (!purchase) {
+    return { success: false, error: "Add-on purchase not found." };
+  }
+  if (purchase.paymentStatus !== "PAID" || purchase.status === "REFUNDED") {
+    return { success: false, error: "Only PAID, non-refunded purchases can be refunded." };
+  }
+
+  const verifiedPayment =
+    (purchase.payments || []).find((p: any) => p.status === "VERIFIED") ||
+    (purchase.invoice?.payments || []).find((p: any) => p.status === "VERIFIED");
+
+  if (!verifiedPayment) {
+    return { success: false, error: "No verified payment transaction found for this purchase." };
+  }
+
+  const maxRefundable = Number(verifiedPayment.amount);
+  const refundAmount = roundCurrency(
+    params.refundAmount !== undefined ? Number(params.refundAmount) : maxRefundable
+  );
+
+  if (refundAmount <= 0 || refundAmount > maxRefundable) {
+    return {
+      success: false,
+      error: `Refund amount must be between ₹1 and ₹${maxRefundable}.`,
+    };
+  }
+
+  let providerRefundId: string | null = null;
+  if (verifiedPayment.provider === "RAZORPAY" && verifiedPayment.reference) {
+    const amountInPaise = Math.round(refundAmount * 100);
+    if (deps?.refundRazorpayFn) {
+      const r = await deps.refundRazorpayFn(verifiedPayment.reference, amountInPaise, {
+        purchaseId: purchase.id,
+        purchaseNumber: purchase.purchaseNumber,
+        reason: params.reason.trim(),
+      });
+      providerRefundId = r.id;
+    } else {
+      const adapter = new RazorpayAdapter();
+      const r = await adapter.createRefund(verifiedPayment.reference, amountInPaise, {
+        purchaseId: purchase.id,
+        purchaseNumber: purchase.purchaseNumber,
+        reason: params.reason.trim(),
+      });
+      providerRefundId = r.id;
+    }
+  }
+
+  const updated = await database.$transaction(async (tx: any) => {
+    const refund = await tx.addOnRefund.create({
+      data: {
+        purchaseId: purchase.id,
+        paymentId: verifiedPayment.id,
+        amount: new Prisma.Decimal(refundAmount),
+        providerRefundId,
+        reason: params.reason.trim(),
+        status: "PROCESSED",
+        processedById: actorUserId,
+      },
+    });
+
+    const upPurchase = await tx.addOnPurchase.update({
+      where: { id: purchase.id },
+      data: {
+        status: "REFUNDED",
+        paymentStatus: "REFUNDED",
+        hoursRemaining: purchase.totalHoursPurchased !== null ? 0 : purchase.hoursRemaining,
+      },
+    });
+
+    await tx.payment.update({
+      where: { id: verifiedPayment.id },
+      data: {
+        metadata: {
+          ...((verifiedPayment.metadata as any) || {}),
+          refundStatus: "REFUNDED",
+          refundId: refund.id,
+          providerRefundId,
+          refundAmount,
+          refundReason: params.reason.trim(),
+          refundedAt: new Date().toISOString(),
+        },
+      },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        actorUserId,
+        action: "ADDON_PURCHASE_REFUNDED",
+        entityType: "AddOnPurchase",
+        entityId: purchase.id,
+        metadata: {
+          purchaseNumber: purchase.purchaseNumber,
+          paymentId: verifiedPayment.id,
+          providerRefundId,
+          refundAmount,
+          reason: params.reason.trim(),
+        },
+      },
+    });
+
+    return { refund, purchase: upPurchase };
+  });
+
+  return { success: true, ...updated };
+}
+
+export async function getMemberAddOnsStateCore(userId: string, database: any = defaultDb) {
+  await syncExpiredDurationAddOns(database).catch(() => {});
+
+  const [{ taxConfig, addOns }, purchases, subscription] = await Promise.all([
+    getAddOnCatalogCore({ includeInactive: false }, database),
+    database.addOnPurchase.findMany({
+      where: { userId },
+      orderBy: { createdAt: "desc" },
+      include: {
+        addOn: true,
+        invoice: { select: { id: true, invoiceNumber: true, referenceNumber: true, paymentStatus: true, isGstTaxInvoice: true } },
+        usageLogs: {
+          orderBy: { createdAt: "desc" },
+          take: 10,
+          include: {
+            employee: { select: { firstName: true, lastName: true, employeeId: true } },
+          },
+        },
+        refunds: true,
+      },
+    }),
+    database.subscription.findFirst({
+      where: { userId, status: { in: ["ACTIVE", "EXPIRING", "SCHEDULED"] } },
+      orderBy: { createdAt: "desc" },
+      select: { id: true, status: true, startDate: true, endDate: true },
+    }),
+  ]);
+
+  return {
+    taxConfig,
+    catalog: addOns,
+    purchases: purchases || [],
+    activeAddOns: (purchases || []).filter((p: any) => p.status === "ACTIVE"),
+    subscription: subscription || null,
+  };
+}
+
+export async function getAdminAddOnsDashboardDataCore(database: any = defaultDb) {
+  await syncExpiredDurationAddOns(database).catch(() => {});
+
+  const [{ taxConfig, addOns }, purchases, refunds, addOnVisits, activeEmployees] = await Promise.all([
+    getAddOnCatalogCore({ includeInactive: true }, database),
+    database.addOnPurchase.findMany({
+      orderBy: { createdAt: "desc" },
+      include: {
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            memberProfile: {
+              select: {
+                id: true,
+                memberId: true,
+                salutation: true,
+                firstName: true,
+                lastName: true,
+                mobileNumber: true,
+              },
+            },
+          },
+        },
+        addOn: true,
+        durationOption: true,
+        invoice: {
+          select: {
+            id: true,
+            invoiceNumber: true,
+            referenceNumber: true,
+            paymentStatus: true,
+            isGstTaxInvoice: true,
+          },
+        },
+        payments: {
+          orderBy: { createdAt: "desc" },
+          select: { id: true, status: true, amount: true, provider: true, reference: true, paymentMethod: true, createdAt: true },
+        },
+        usageLogs: {
+          orderBy: { createdAt: "desc" },
+          include: {
+            employee: { select: { firstName: true, lastName: true, employeeId: true } },
+          },
+        },
+        refunds: true,
+      },
+    }),
+    database.addOnRefund.findMany({
+      orderBy: { createdAt: "desc" },
+    }),
+    database.careVisit.findMany({
+      where: { addOnPurchaseId: { not: null } },
+      orderBy: { scheduledStart: "desc" },
+      take: 100,
+      include: {
+        assignedEmp: { select: { id: true, employeeId: true, firstName: true, lastName: true } },
+        addOnPurchase: { select: { id: true, purchaseNumber: true, addOnNameSnapshot: true } },
+        careCase: {
+          include: {
+            elder: { select: { firstName: true, lastName: true } },
+          },
+        },
+      },
+    }),
+    database.employee.findMany({
+      where: { status: "ACTIVE" },
+      select: { id: true, employeeId: true, firstName: true, lastName: true, designation: true },
+      orderBy: { firstName: "asc" },
+    }),
+  ]);
+
+  // Build Revenue & Usage Reports reconciled from verified purchases
+  const salesByServiceMap = new Map<string, { name: string; count: number; base: number; tax: number; total: number }>();
+  const salesByDurationMap = new Map<string, { label: string; count: number; total: number }>();
+
+  let totalPurchases = 0;
+  let activeCount = 0;
+  let expiredCount = 0;
+  let depletedCount = 0;
+  let pendingPaymentCount = 0;
+  let paidCount = 0;
+  let refundedCount = 0;
+  let totalPaidRevenue = 0;
+  let totalPaidBase = 0;
+  let totalPaidTax = 0;
+  let totalPendingAmount = 0;
+  let totalRefundedAmount = 0;
+  let totalHoursPurchased = 0;
+  let totalHoursConsumed = 0;
+  let totalHoursRemaining = 0;
+  const activeMembersSet = new Set<string>();
+
+  for (const p of purchases || []) {
+    totalPurchases += 1;
+    const total = Number(p.totalAmount || 0);
+    const base = Number(p.baseAmount || 0);
+    const tax = Number(p.taxAmount || 0);
+
+    if (p.status === "ACTIVE") {
+      activeCount += 1;
+      activeMembersSet.add(p.userId);
+    } else if (p.status === "EXPIRED") {
+      expiredCount += 1;
+    } else if (p.status === "DEPLETED") {
+      depletedCount += 1;
+    } else if (p.status === "REFUNDED") {
+      refundedCount += 1;
+    }
+
+    if (p.paymentStatus === "UNPAID" || p.paymentStatus === "VERIFICATION_PENDING") {
+      pendingPaymentCount += 1;
+      totalPendingAmount = roundCurrency(totalPendingAmount + total);
+    } else if (p.paymentStatus === "PAID") {
+      paidCount += 1;
+      totalPaidRevenue = roundCurrency(totalPaidRevenue + total);
+      totalPaidBase = roundCurrency(totalPaidBase + base);
+      totalPaidTax = roundCurrency(totalPaidTax + tax);
+
+      const svc = salesByServiceMap.get(p.addOnNameSnapshot) || {
+        name: p.addOnNameSnapshot,
+        count: 0,
+        base: 0,
+        tax: 0,
+        total: 0,
+      };
+      svc.count += 1;
+      svc.base = roundCurrency(svc.base + base);
+      svc.tax = roundCurrency(svc.tax + tax);
+      svc.total = roundCurrency(svc.total + total);
+      salesByServiceMap.set(p.addOnNameSnapshot, svc);
+
+      const durLabel =
+        p.billingModel === "RECURRING_DURATION"
+          ? `${p.durationMonths || 1} Month(s)`
+          : p.billingModel === "HOUR_PACKAGE"
+          ? "10 Hours Package"
+          : `${p.quantity || 1} Hr Adhoc`;
+      const dur = salesByDurationMap.get(durLabel) || { label: durLabel, count: 0, total: 0 };
+      dur.count += 1;
+      dur.total = roundCurrency(dur.total + total);
+      salesByDurationMap.set(durLabel, dur);
+
+      if (p.totalHoursPurchased !== null && p.totalHoursPurchased !== undefined) {
+        totalHoursPurchased = roundCurrency(totalHoursPurchased + Number(p.totalHoursPurchased));
+        totalHoursConsumed = roundCurrency(totalHoursConsumed + Number(p.hoursUsed || 0));
+        totalHoursRemaining = roundCurrency(totalHoursRemaining + Number(p.hoursRemaining || 0));
+      }
+    }
+  }
+
+  for (const r of refunds || []) {
+    totalRefundedAmount = roundCurrency(totalRefundedAmount + Number(r.amount || 0));
+  }
+
+  return {
+    taxConfig,
+    addOns,
+    purchases: purchases || [],
+    refunds: refunds || [],
+    addOnVisits: addOnVisits || [],
+    employees: activeEmployees || [],
+    report: {
+      totalPurchases,
+      activeCount,
+      activeMemberCount: activeMembersSet.size,
+      expiredCount,
+      depletedCount,
+      pendingPaymentCount,
+      paidCount,
+      refundedCount,
+      totalPaidRevenue,
+      totalPaidBase,
+      totalPaidTax,
+      totalPendingAmount,
+      totalRefundedAmount,
+      totalHoursPurchased,
+      totalHoursConsumed,
+      totalHoursRemaining,
+      salesByService: Array.from(salesByServiceMap.values()),
+      salesByDuration: Array.from(salesByDurationMap.values()),
+    },
+  };
+}

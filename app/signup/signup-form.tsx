@@ -6,12 +6,15 @@ import { registerUser } from '@/app/actions/auth'
 import { signIn } from 'next-auth/react'
 import Link from 'next/link'
 
-export function SignupForm() {
+export function SignupForm({ addOns = [] }: { addOns?: any[] }) {
   const router = useRouter()
   const searchParams = useSearchParams()
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [sameAsSponsor, setSameAsSponsor] = useState(false)
+  const [selectedAddOns, setSelectedAddOns] = useState<string[]>([])
+  const [addOnDurations, setAddOnDurations] = useState<Record<string, number>>({})
+  const [addOnQuantities, setAddOnQuantities] = useState<Record<string, number>>({})
 
   // Validate callback url to prevent open redirects (including protocol-relative and backslash bypasses)
   const rawCallback = searchParams.get('callbackUrl')
@@ -37,6 +40,19 @@ export function SignupForm() {
       formData.set('emergencyContactMobile', formData.get('sponsorMobile') as string || '')
       formData.set('emergencyContactOther', formData.get('sponsorOther') as string || '')
       formData.set('emergencyContactEmail', formData.get('sponsorEmail') as string || '')
+    }
+
+    if (selectedAddOns.length > 0) {
+      formData.set(
+        'optionalAddOns',
+        JSON.stringify(
+          selectedAddOns.map((id) => ({
+            addOnId: id,
+            durationMonths: addOnDurations[id] || null,
+            quantity: addOnQuantities[id] || 1,
+          }))
+        )
+      )
     }
 
     try {
@@ -267,6 +283,83 @@ export function SignupForm() {
           </div>
         </div>
       </div>
+
+      {addOns.length > 0 && (
+        <div className="space-y-4">
+          <h3 className="font-serif text-xl border-b border-border pb-2">
+            Section G: Optional Add-On Services (OHA)
+          </h3>
+          <p className="text-xs text-foreground/70">
+            Optional — you can also browse and purchase add-ons later from your Member Portal dashboard.
+          </p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {addOns.map((addon) => {
+              const checked = selectedAddOns.includes(addon.id)
+              return (
+                <div
+                  key={addon.id}
+                  className={`rounded-xl border p-4 transition-all ${
+                    checked ? 'border-primary bg-primary/5' : 'border-input bg-background'
+                  }`}
+                >
+                  <label className="flex items-start gap-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() =>
+                        setSelectedAddOns((prev) =>
+                          prev.includes(addon.id) ? prev.filter((x) => x !== addon.id) : [...prev, addon.id]
+                        )
+                      }
+                      className="mt-1 h-4 w-4 rounded border-input text-primary"
+                    />
+                    <div className="flex-1">
+                      <div className="font-semibold text-sm">{addon.name}</div>
+                      {addon.description && (
+                        <div className="text-xs text-foreground/70 mt-0.5">{addon.description}</div>
+                      )}
+                      <div className="text-xs font-semibold text-primary mt-1">
+                        From ₹{Number(addon.price).toLocaleString('en-IN')}
+                      </div>
+                    </div>
+                  </label>
+                  {checked && addon.billingModel === 'RECURRING_DURATION' && addon.durationOptions?.length > 0 && (
+                    <select
+                      value={addOnDurations[addon.id] || addon.durationOptions[0]?.durationMonths || 1}
+                      onChange={(e) =>
+                        setAddOnDurations((prev) => ({ ...prev, [addon.id]: Number(e.target.value) }))
+                      }
+                      className="mt-2 w-full rounded-lg border border-input bg-background px-3 py-1.5 text-xs"
+                    >
+                      {addon.durationOptions.map((o: any) => (
+                        <option key={o.id} value={o.durationMonths}>
+                          {o.label} — ₹{Number(o.totalPrice).toLocaleString('en-IN')}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {checked && addon.billingModel === 'ADHOC_HOURLY' && (
+                    <input
+                      type="number"
+                      min={1}
+                      max={50}
+                      value={addOnQuantities[addon.id] || 1}
+                      onChange={(e) =>
+                        setAddOnQuantities((prev) => ({
+                          ...prev,
+                          [addon.id]: Math.max(1, Number(e.target.value) || 1),
+                        }))
+                      }
+                      className="mt-2 w-full rounded-lg border border-input bg-background px-3 py-1.5 text-xs"
+                      placeholder="Hours"
+                    />
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
 
       <button
         type="submit"

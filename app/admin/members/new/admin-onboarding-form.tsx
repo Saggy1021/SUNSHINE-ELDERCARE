@@ -59,6 +59,8 @@ export function AdminOnboardingForm({ plans, addOns }: { plans: any[], addOns: a
   const [loading, setLoading] = useState(false)
   const [isCustomPrice, setIsCustomPrice] = useState(false)
   const [selectedAddOns, setSelectedAddOns] = useState<string[]>([])
+  const [addOnDurations, setAddOnDurations] = useState<Record<string, number>>({})
+  const [addOnQuantities, setAddOnQuantities] = useState<Record<string, number>>({})
   const [selectedPlanId, setSelectedPlanId] = useState<string>('')
   const [showSpouseSection, setShowSpouseSection] = useState(false)
   const [hadSpouseData, setHadSpouseData] = useState(false)
@@ -200,6 +202,16 @@ export function AdminOnboardingForm({ plans, addOns }: { plans: any[], addOns: a
     submissionData.append('membershipEndDate', endDateStr)
     submissionData.append('isManualEndDate', isManualEndDate ? 'true' : 'false')
     submissionData.append('addOnIds', JSON.stringify(selectedAddOns))
+    submissionData.append(
+      'addOnSelections',
+      JSON.stringify(
+        selectedAddOns.map((id) => ({
+          addOnId: id,
+          durationMonths: addOnDurations[id] || null,
+          quantity: addOnQuantities[id] || 1,
+        }))
+      )
+    )
     if (isCustomPrice) {
       submissionData.append('customPrice', formData.get('customPrice') as string)
       submissionData.append('customPriceReason', formData.get('customPriceReason') as string)
@@ -862,21 +874,43 @@ export function AdminOnboardingForm({ plans, addOns }: { plans: any[], addOns: a
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                 {addOns.map(addon => (
-                  <label key={addon.id} className="cursor-pointer relative">
-                    <input
-                      type="checkbox"
-                      className="peer sr-only"
-                      checked={selectedAddOns.includes(addon.id)}
-                      onChange={() => toggleAddOn(addon.id)}
-                    />
-                    <div className="rounded-lg border border-slate-200 bg-white p-4 hover:bg-slate-50 peer-checked:border-[#091329] peer-checked:ring-2 peer-checked:ring-[#091329]/20 transition-all h-full">
-                      <div className="font-medium text-slate-900 text-sm">{addon.name}</div>
-                      <div className="text-sm font-semibold text-[#091329] mt-1">₹{addon.price.toLocaleString('en-IN')}</div>
+                  <div key={addon.id} className={`relative rounded-lg border p-4 transition-all ${selectedAddOns.includes(addon.id) ? 'border-[#091329] bg-slate-50 ring-2 ring-[#091329]/20' : 'border-slate-200 bg-white hover:bg-slate-50'}`}>
+                    <label className="cursor-pointer block">
+                      <input
+                        type="checkbox"
+                        className="peer sr-only"
+                        checked={selectedAddOns.includes(addon.id)}
+                        onChange={() => toggleAddOn(addon.id)}
+                      />
+                      <div className="font-medium text-slate-900 text-sm pr-6">{addon.name}</div>
+                      <div className="text-sm font-semibold text-[#091329] mt-1">From ₹{Number(addon.price).toLocaleString('en-IN')}</div>
                       {selectedAddOns.includes(addon.id) && (
                         <Check className="absolute top-4 right-4 h-4 w-4 text-[#B08A4A]" />
                       )}
-                    </div>
-                  </label>
+                    </label>
+                    {selectedAddOns.includes(addon.id) && addon.billingModel === 'RECURRING_DURATION' && addon.durationOptions?.length > 0 && (
+                      <select
+                        value={addOnDurations[addon.id] || addon.durationOptions[0]?.durationMonths || 1}
+                        onChange={(e) => setAddOnDurations(prev => ({ ...prev, [addon.id]: Number(e.target.value) }))}
+                        className="mt-2 w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                      >
+                        {addon.durationOptions.map((o: any) => (
+                          <option key={o.id} value={o.durationMonths}>{o.label} — ₹{Number(o.totalPrice).toLocaleString('en-IN')}</option>
+                        ))}
+                      </select>
+                    )}
+                    {selectedAddOns.includes(addon.id) && addon.billingModel === 'ADHOC_HOURLY' && (
+                      <input
+                        type="number"
+                        min={1}
+                        max={50}
+                        value={addOnQuantities[addon.id] || 1}
+                        onChange={(e) => setAddOnQuantities(prev => ({ ...prev, [addon.id]: Math.max(1, Number(e.target.value) || 1) }))}
+                        className="mt-2 w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                        placeholder="Hours"
+                      />
+                    )}
+                  </div>
                 ))}
               </div>
             )}

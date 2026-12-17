@@ -1,0 +1,417 @@
+"use server";
+
+import { auth } from "@/auth";
+import { db } from "@/lib/db";
+import { revalidatePath } from "next/cache";
+import { AuthorizationService } from "@/lib/services/authorization";
+import { PERMISSIONS, PermissionCode } from "@/lib/auth/permissions";
+import { RateLimitService } from "@/lib/services/rate-limit";
+import {
+  getAddOnCatalogCore,
+  adminUpdateAddOnServiceCore,
+  adminUpdateAddOnOptionPricingCore,
+} from "@/lib/services/add-ons/catalog";
+import {
+  getCompanyTaxConfig,
+  updateCompanyTaxConfigCore,
+} from "@/lib/services/add-ons/tax-config";
+import {
+  previewAddOnQuoteCore,
+  createAddOnPurchaseOrderCore,
+  adminAdjustAddOnHoursCore,
+  adminRefundAddOnPurchaseCore,
+  getMemberAddOnsStateCore,
+  getAdminAddOnsDashboardDataCore,
+} from "@/lib/services/add-ons/purchases";
+import { scheduleAddOnVisitCore } from "@/lib/services/add-ons/scheduling";
+import { adminVerifyPayment, submitOfflinePayment } from "@/lib/services/payment";
+
+async function requireAdminPermission(permissions: PermissionCode[]) {
+  const session = await auth();
+  if (!session?.user?.id) {
+    throw new Error("Unauthorized");
+  }
+  await AuthorizationService.requireAny(
+    session.user.id,
+    permissions,
+    session.user.email
+  );
+  return {
+    userId: session.user.id,
+    email: session.user.email || null,
+  };
+}
+
+export async function getPublicAddOnCatalogAction() {
+  const [catalog, taxConfig] = await Promise.all([
+    getAddOnCatalogCore({ includeInactive: false }, db),
+    getCompanyTaxConfig(db),
+  ]);
+  return { success: true, catalog: catalog.addOns, taxConfig };
+}
+
+export async function previewAddOnQuoteAction(input: {
+  addOnIdOrSlug: string;
+  durationMonths?: number | null;
+  quantity?: number | null;
+}) {
+  return previewAddOnQuoteCore(
+    {
+      addOnIdOrSlug: input.addOnIdOrSlug,
+      durationMonths: input.durationMonths ?? undefined,
+      quantity: input.quantity ?? undefined,
+    },
+    db
+  );
+}
+
+export async function getMemberAddOnsStateAction() {
+  const session = await auth();
+  if (!session?.user?.id) {
+    return { success: false, error: "Please sign in to view your add-on services." };
+  }
+  const state = await getMemberAddOnsStateCore(session.user.id, db);
+  return { success: true, ...state };
+}
+
+export async function createMemberAddOnCheckoutAction(input: {
+  addOnIdOrSlug: string;
+  durationMonths?: number | null;
+  quantity?: number | null;
+  idempotencyKey?: string;
+  notes?: string | null;
+}) {
+  const session = await auth();
+  if (!session?.user?.id) {
+    return { success: false, error: "Unauthorized. Please log in to purchase add-ons." };
+  }
+
+  await RateLimitService.checkLimit("FINANCIAL");
+
+  const activeSub = await db.subscription.findFirst({
+    where: { userId: session.user.id, status: { in: ["ACTIVE", "PAUSED"] } },
+    orderBy: { createdAt: "desc" },
+    select: { id: true },
+  });
+
+  const result = await createAddOnPurchaseOrderCore(
+    {
+      userId: session.user.id,
+      subscriptionId: activeSub?.id || null,
+      addOnIdOrSlug: input.addOnIdOrSlug,
+      durationMonths: input.durationMonths ?? undefined,
+      quantity: input.quantity ?? 1,
+      source: "MEMBER_PORTAL",
+      idempotencyKey: input.idempotencyKey,
+      notes: input.notes || null,
+      actorUserId: session.user.id,
+    },
+    db
+  );
+
+  if (result.success && result.invoice) {
+    revalidatePath("/dashboard/add-ons");
+    revalidatePath("/dashboard");
+    return {
+      success: true,
+      purchaseId: result.purchase.id,
+      invoiceId: result.invoice.id,
+      checkoutUrl: `/checkout/${result.invoice.id}`,
+    };
+  }
+
+  return result;
+}
+
+export async function getAdminAddOnsDashboardAction() {
+  await requireAdminPermission([
+    PERMISSIONS.PLAN_VIEW,
+    PERMISSIONS.PLAN_MANAGE,
+    PERMISSIONS.PAYMENT_VIEW,
+    PERMISSIONS.INVOICE_VIEW,
+  ]);
+
+  const data = await getAdminAddOnsDashboardDataCore(db);
+  return { success: true, ...data };
+}
+
+export async function adminUpdateAddOnServiceAction(input: {
+  addOnId: string;
+  name?: string;
+  description?: string | null;
+  active?: boolean;
+  requiresScheduling?: boolean;
+  allowMultipleActive?: boolean;
+  taxMode?: "STANDARD_GST" | "EXEMPT" | "ZERO_RATED";
+}) {
+  const admin = await requireAdminPermission([PERMISSIONS.PLAN_MANAGE]);
+  const res = await adminUpdateAddOnServiceCore(input, admin.userId, db);
+  if (res.success) {
+    revalidatePath("/admin/add-ons");
+    revalidatePath("/dashboard/add-ons");
+    revalidatePath("/membership");
+  }
+  return res;
+}
+
+export async function adminUpdateAddOnOptionPricingAction(input: {
+  optionId: string;
+  baseAmount: number;
+  taxRate?: number;
+  active?: boolean;
+  reason: string;
+}) {
+  const admin = await requireAdminPermission([PERMISSIONS.PLAN_MANAGE]);
+  const res = await adminUpdateAddOnOptionPricingCore(input, admin.userId, db);
+  if (res.success) {
+    revalidatePath("/admin/add-ons");
+    revalidatePath("/dashboard/add-ons");
+    revalidatePath("/membership");
+  }
+  return res;
+}
+
+export async function adminUpdateCompanyTaxConfigAction(input: {
+  gstRegistered: boolean;
+  gstin?: string | null;
+  gstReviewStatus?: "PENDING_REVIEW" | "VERIFIED_GST_REGISTERED" | "NON_GST_EXEMPT";
+  gstRatePercent?: number;
+}) {
+  const admin = await requireAdminPermission([
+    PERMISSIONS.PLAN_MANAGE,
+    PERMISSIONS.PAYMENT_VERIFY,
+  ]);
+  const res = await updateCompanyTaxConfigCore(
+    {
+      gstRegistered: input.gstRegistered,
+      gstin: input.gstin,
+      gstReviewStatus: input.gstReviewStatus,
+      gstRatePercent: input.gstRatePercent,
+    },
+    admin.userId,
+    db
+  );
+  if (res.success) {
+    revalidatePath("/admin/add-ons");
+    revalidatePath("/dashboard/add-ons");
+  }
+  return res;
+}
+
+export async function adminSearchMembersForAddOnAction(query: string) {
+  await requireAdminPermission([
+    PERMISSIONS.MEMBER_VIEW,
+    PERMISSIONS.PLAN_VIEW,
+    PERMISSIONS.PLAN_MANAGE,
+  ]);
+
+  const q = (query || "").trim();
+  const users = await db.user.findMany({
+    where: {
+      role: "MEMBER",
+      status: { not: "DELETED" },
+      memberProfile: { isNot: null },
+      OR: q
+        ? [
+            { email: { contains: q, mode: "insensitive" } },
+            { name: { contains: q, mode: "insensitive" } },
+            { memberProfile: { memberId: { contains: q, mode: "insensitive" } } },
+            { memberProfile: { firstName: { contains: q, mode: "insensitive" } } },
+            { memberProfile: { lastName: { contains: q, mode: "insensitive" } } },
+            { memberProfile: { mobileNumber: { contains: q } } },
+          ]
+        : undefined,
+    },
+    include: {
+      memberProfile: {
+        select: {
+          id: true,
+          memberId: true,
+          salutation: true,
+          firstName: true,
+          lastName: true,
+          mobileNumber: true,
+        },
+      },
+      subscriptions: {
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: {
+          id: true,
+          status: true,
+          endDate: true,
+          carePlan: { select: { name: true } },
+        },
+      },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 25,
+  });
+
+  return {
+    success: true,
+    members: users.map((u) => {
+      const p = u.memberProfile;
+      const sub = u.subscriptions?.[0];
+      return {
+        userId: u.id,
+        memberProfileId: p?.id || null,
+        memberId: p?.memberId || null,
+        fullName: p
+          ? `${p.salutation ? p.salutation + " " : ""}${p.firstName} ${p.lastName}`.trim()
+          : u.name || "Member",
+        email: u.email || null,
+        mobile: p?.mobileNumber || null,
+        subscription: sub
+          ? {
+              id: sub.id,
+              status: sub.status,
+              planName: sub.carePlan?.name || "Care Plan",
+              endDate: sub.endDate ? sub.endDate.toISOString() : null,
+            }
+          : null,
+      };
+    }),
+  };
+}
+
+export async function adminCreateManualAddOnPurchaseAction(input: {
+  userId: string;
+  addOnIdOrSlug: string;
+  durationMonths?: number | null;
+  quantity?: number | null;
+  notes?: string | null;
+  markVerifiedOffline?: boolean;
+  paymentReference?: string | null;
+}) {
+  const admin = await requireAdminPermission([
+    PERMISSIONS.PLAN_MANAGE,
+    PERMISSIONS.MEMBER_EDIT,
+    PERMISSIONS.PAYMENT_VERIFY,
+  ]);
+
+  if (input.markVerifiedOffline) {
+    await AuthorizationService.require(
+      admin.userId,
+      PERMISSIONS.PAYMENT_VERIFY,
+      admin.email
+    );
+    if (!input.paymentReference?.trim()) {
+      return {
+        success: false,
+        error: "Payment reference / UTR is required when marking payment verified immediately.",
+      };
+    }
+  }
+
+  const sub = await db.subscription.findFirst({
+    where: { userId: input.userId },
+    orderBy: { createdAt: "desc" },
+    select: { id: true },
+  });
+
+  const orderRes = await createAddOnPurchaseOrderCore(
+    {
+      userId: input.userId,
+      subscriptionId: sub?.id || null,
+      addOnIdOrSlug: input.addOnIdOrSlug,
+      durationMonths: input.durationMonths ?? undefined,
+      quantity: input.quantity ?? 1,
+      source: "ADMIN_MANUAL",
+      notes: input.notes || null,
+      actorUserId: admin.userId,
+    },
+    db
+  );
+
+  if (!orderRes.success || !orderRes.invoice) {
+    return orderRes;
+  }
+
+  if (input.markVerifiedOffline && input.paymentReference?.trim()) {
+    const payment = await submitOfflinePayment(
+      input.userId,
+      orderRes.invoice.id,
+      null,
+      Number(orderRes.invoice.total),
+      input.paymentReference.trim()
+    );
+    await adminVerifyPayment(payment.id, admin.userId);
+  }
+
+  revalidatePath("/admin/add-ons");
+  revalidatePath(`/admin/members/${input.userId}`);
+  revalidatePath("/dashboard/add-ons");
+
+  return {
+    success: true,
+    purchaseId: orderRes.purchase.id,
+    invoiceId: orderRes.invoice.id,
+    checkoutUrl: `/checkout/${orderRes.invoice.id}`,
+  };
+}
+
+export async function adminAdjustAddOnHoursAction(input: {
+  purchaseId: string;
+  hoursDelta: number;
+  reason: string;
+}) {
+  const admin = await requireAdminPermission([
+    PERMISSIONS.PLAN_MANAGE,
+    PERMISSIONS.CARE_VISIT_MANAGE,
+  ]);
+  const res = await adminAdjustAddOnHoursCore(input, admin.userId, db);
+  if (res.success) {
+    revalidatePath("/admin/add-ons");
+    revalidatePath("/dashboard/add-ons");
+  }
+  return res;
+}
+
+export async function adminRefundAddOnPurchaseAction(input: {
+  purchaseId: string;
+  reason: string;
+  refundAmount?: number;
+}) {
+  const admin = await requireAdminPermission([PERMISSIONS.PAYMENT_VERIFY]);
+  const res = await adminRefundAddOnPurchaseCore(input, admin.userId);
+  if (res.success) {
+    revalidatePath("/admin/add-ons");
+    revalidatePath("/dashboard/add-ons");
+    revalidatePath("/admin/payments");
+  }
+  return res;
+}
+
+export async function adminScheduleAddOnVisitAction(input: {
+  purchaseId: string;
+  scheduledStartIso: string;
+  scheduledEndIso: string;
+  assignedEmpId?: string | null;
+  operationalNotes?: string | null;
+  approvedServiceHours?: number | null;
+}) {
+  const admin = await requireAdminPermission([
+    PERMISSIONS.CARE_VISIT_MANAGE,
+    PERMISSIONS.CARE_ASSIGNMENT_MANAGE,
+  ]);
+  const res = await scheduleAddOnVisitCore(
+    {
+      purchaseId: input.purchaseId,
+      scheduledStart: new Date(input.scheduledStartIso),
+      scheduledEnd: new Date(input.scheduledEndIso),
+      assignedEmpId: input.assignedEmpId || null,
+      operationalNotes: input.operationalNotes || null,
+      approvedServiceHours: input.approvedServiceHours ?? null,
+    },
+    admin.userId,
+    db
+  );
+  if (res.success) {
+    revalidatePath("/admin/add-ons");
+    revalidatePath("/admin/schedule");
+    revalidatePath("/admin/care");
+    revalidatePath("/employee/visits");
+  }
+  return res;
+}

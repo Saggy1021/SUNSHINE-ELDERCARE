@@ -151,10 +151,34 @@ export async function submitRenewalRequest(
 }
 
 export async function getActiveAddOns() {
-  return db.addOn.findMany({
-    where: { active: true },
-    orderBy: { name: 'asc' }
-  })
+  const { getAddOnCatalogCore } = await import('@/lib/services/add-ons/catalog')
+  const { addOns } = await getAddOnCatalogCore({ includeInactive: false }, db)
+  return addOns.map((a: any) => ({
+    id: a.id,
+    slug: a.slug || '',
+    name: a.name,
+    description: a.description,
+    billingModel: a.billingModel,
+    taxMode: a.taxMode,
+    defaultHours: a.defaultHours ?? null,
+    price: Number(a.price || 0),
+    active: Boolean(a.active),
+    durationOptions: (a.options || []).map((o: any) => ({
+      id: o.id,
+      label:
+        o.durationMonths > 0
+          ? `${o.durationMonths} Month${o.durationMonths > 1 ? 's' : ''}`
+          : o.hoursIncluded
+          ? `${o.hoursIncluded} Hour${o.hoursIncluded > 1 ? 's' : ''}`
+          : 'Standard',
+      durationMonths: o.durationMonths ?? 0,
+      hoursIncluded: o.hoursIncluded ?? null,
+      basePrice: Number(o.storedBaseAmount || 0),
+      taxRate: Number(o.storedTaxRate || 0),
+      totalPrice: Number(o.storedTotalAmount || 0),
+      isActive: Boolean(o.active),
+    })),
+  }))
 }
 
 export async function getFeedbackHistory() {

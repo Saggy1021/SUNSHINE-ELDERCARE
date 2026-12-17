@@ -11,7 +11,7 @@ import { RateLimitService } from '@/lib/services/rate-limit'
 
 export async function processOfflinePayment(
   invoiceId: string,
-  renewalRequestId: string,
+  renewalRequestId: string | null,
   amount: number,
   reference: string
 ) {
@@ -26,7 +26,7 @@ export async function processOfflinePayment(
   await submitOfflinePayment(
     session.user.id,
     invoiceId,
-    renewalRequestId,
+    renewalRequestId || null,
     amount,
     reference
   )

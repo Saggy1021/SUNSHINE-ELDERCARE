@@ -26,6 +26,7 @@ import {
 } from "@/lib/services/visit-schedule-presentation";
 import { formatFullNameWithSalutation } from "@/lib/utils/salutation";
 import { findSuspendingOutOfStationRequest } from "@/lib/services/out-of-station/date-utils";
+import { deductAddOnHoursOnVisitCompletionInTx } from "@/lib/services/add-ons/purchases";
 
 export interface ScheduleVisitDTO {
   id: string;
@@ -1744,6 +1745,13 @@ export async function updateCareVisitDetails(
         data: dataToUpdate,
       });
 
+      if (targetStatus === "COMPLETED") {
+        await deductAddOnHoursOnVisitCompletionInTx(tx, {
+          careVisitId: visitId,
+          actorUserId: admin.userId,
+        });
+      }
+
       if (input.assignedEmpId !== undefined) {
         // Sync assignments table
         await tx.visitAssignment.deleteMany({ where: { visitId } });
@@ -1969,6 +1977,15 @@ export async function updateCareVisitStatus(
         where: { id: { in: targetIds } },
         data: dataToUpdate,
       });
+
+      if (newStatus === "COMPLETED") {
+        for (const tid of targetIds) {
+          await deductAddOnHoursOnVisitCompletionInTx(tx, {
+            careVisitId: tid,
+            actorUserId: admin.userId,
+          });
+        }
+      }
 
       await tx.auditLog.create({
         data: {
