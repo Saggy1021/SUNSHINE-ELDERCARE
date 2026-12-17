@@ -343,6 +343,11 @@ async function runTests() {
     calculatorSrc.includes("calculatePublicPlanAndAddOnsAction"),
     "PriceCalculator recalculates via authoritative server action"
   );
+  assert(
+    !configuratorSrc.includes("@/components/yoga/care-plans-section") &&
+      !configuratorSrc.includes("@/lib/db"),
+    "Client configurator must NEVER import server modules containing PrismaClient/db"
+  );
 
   // 2. Encode / Decode / Carry-over URL Parameters
   const encoded = encodeAddOnConfigParam([

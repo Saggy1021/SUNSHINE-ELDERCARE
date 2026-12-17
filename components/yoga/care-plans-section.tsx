@@ -1,15 +1,11 @@
 import { Reveal } from '@/components/yoga/reveal'
 import { Eyebrow } from '@/components/yoga/ornaments'
 import { carePricingService } from '@/lib/services/care-plans'
+import { PLAN_IMAGES } from '@/lib/constants/care-plans'
 import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
 
-// Plan card images — maintained in order matching DB sortOrder
-export const PLAN_IMAGES: Record<string, string> = {
-  'shield-shine': '/images/care-plan-shield-shine.jpg',
-  'semi-shield-shine': '/images/care-plan-semi-shield-shine.jpg',
-  'life-line-care': '/images/care-plan-life-line-care.jpg',
-}
+export { PLAN_IMAGES }
 
 function formatINR(amount: number): string {
   return `₹${amount.toLocaleString('en-IN')}`

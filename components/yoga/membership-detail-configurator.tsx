@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { CheckCircle, Clock, Minus, Plus, Sparkles, Check } from 'lucide-react'
 import type { CarePlanCatalogEntry } from '@/lib/services/care-plans'
-import { PLAN_IMAGES } from '@/components/yoga/care-plans-section'
+import { PLAN_IMAGES } from '@/lib/constants/care-plans'
 import { PriceCalculator } from '@/components/yoga/price-calculator'
 import type { SelectedPublicAddOn } from '@/lib/services/add-ons/selection-helpers'
 
