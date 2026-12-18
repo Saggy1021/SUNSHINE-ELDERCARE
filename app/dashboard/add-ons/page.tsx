@@ -68,7 +68,9 @@ export default async function MemberAddOnsPage() {
       paymentStatus: p.paymentStatus,
       purchasedAt: new Date(p.purchasedAt).toISOString(),
       activatedAt: p.activatedAt ? new Date(p.activatedAt).toISOString() : null,
+      serviceStartDate: p.serviceStartDate ? new Date(p.serviceStartDate).toISOString() : null,
       expiresAt: p.expiresAt ? new Date(p.expiresAt).toISOString() : null,
+      notes: p.notes || null,
       invoice: p.invoice
         ? {
             id: p.invoice.id,

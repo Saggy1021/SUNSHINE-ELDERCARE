@@ -2214,11 +2214,13 @@ model AddOnPurchase {
   source              String    @default("MEMBER_PORTAL") // MEMBER_PORTAL | SIGNUP | RENEWAL | PUBLIC_CHECKOUT | ADMIN_MANUAL
   invoiceId      String?
   idempotencyKey String?   @unique
-  purchasedAt    DateTime  @default(now())
-  activatedAt    DateTime?
-  expiresAt      DateTime?
-  notes          String?   @db.Text
-  createdById    String?
+  purchasedAt      DateTime  @default(now())
+  activatedAt      DateTime?
+  serviceStartDate DateTime?
+  expiresAt        DateTime?
+  notes            String?   @db.Text
+  adminRemarks     String?   @db.Text
+  createdById      String?
 
   user           User                 @relation("AddOnPurchaseMember", fields: [userId], references: [id], onDelete: Cascade)
   memberProfile  MemberProfile?       @relation(fields: [memberProfileId], references: [id], onDelete: SetNull)

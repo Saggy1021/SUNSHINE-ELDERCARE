@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
@@ -24,6 +24,7 @@ import {
 import {
   adminAdjustAddOnHoursAction,
   adminCreateManualAddOnPurchaseAction,
+  adminEditAddOnPurchaseAction,
   adminRefundAddOnPurchaseAction,
   adminScheduleAddOnVisitAction,
   adminSearchMembersForAddOnAction,
@@ -31,6 +32,37 @@ import {
   adminUpdateAddOnServiceAction,
   adminUpdateCompanyTaxConfigAction,
 } from "@/app/actions/add-ons";
+import { formatCalendarDate, toCalendarDateInputValue } from "@/lib/utils/calendar-date";
+
+function getTodayIstKey(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+/**
+ * Computes inclusive End Date YYYY-MM-DD (Start + N calendar months - 1 day).
+ * Example: 2026-12-18 + 6 months -> 2027-06-17.
+ */
+function calculateInclusiveEndDateKey(startKey: string, durationMonths: number): string {
+  const m = startKey.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return "";
+  const y = Number(m[1]);
+  const mon = Number(m[2]) - 1;
+  const d = Number(m[3]);
+  const result = new Date(Date.UTC(y, mon, d, 0, 0, 0, 0));
+  const targetMonth = result.getUTCMonth() + Math.max(1, Math.floor(durationMonths || 1));
+  const expectedMonth = ((targetMonth % 12) + 12) % 12;
+  result.setUTCMonth(targetMonth);
+  if (result.getUTCMonth() !== expectedMonth) {
+    result.setUTCDate(0);
+  }
+  result.setUTCDate(result.getUTCDate() - 1);
+  return result.toISOString().slice(0, 10);
+}
 
 export interface SerializedAdminAddOnsData {
   taxConfig: {
@@ -69,6 +101,7 @@ export interface SerializedAdminAddOnsData {
     id: string;
     purchaseNumber: string;
     userId: string;
+    addOnId: string;
     addOnNameSnapshot: string;
     billingModel: string;
     durationMonths: number | null;
@@ -88,8 +121,10 @@ export interface SerializedAdminAddOnsData {
     source: string;
     purchasedAt: string;
     activatedAt: string | null;
+    serviceStartDate: string | null;
     expiresAt: string | null;
     notes: string | null;
+    adminRemarks: string | null;
     memberName: string;
     memberId: string | null;
     memberEmail: string | null;
@@ -126,6 +161,15 @@ export interface SerializedAdminAddOnsData {
       reason: string;
       status: string;
       providerRefundId: string | null;
+      createdAt: string;
+    }>;
+    editLogs: Array<{
+      id: string;
+      action: string;
+      actorUserId: string | null;
+      actorName: string;
+      actorEmail: string | null;
+      metadata: any;
       createdAt: string;
     }>;
   }>;
@@ -180,6 +224,8 @@ function formatINR(val: number): string {
 
 function formatDate(iso: string | null): string {
   if (!iso) return "—";
+  const cal = formatCalendarDate(iso, "short");
+  if (cal && cal !== "-") return cal;
   return new Date(iso).toLocaleDateString("en-IN", {
     day: "2-digit",
     month: "short",
@@ -221,6 +267,7 @@ export function AdminAddOnsClient({
     canVerifyPayment: boolean;
     canScheduleVisit: boolean;
     canCreateManual: boolean;
+    canEditPurchase: boolean;
   };
 }) {
   const router = useRouter();
@@ -238,9 +285,31 @@ export function AdminAddOnsClient({
   const [manualAddOnId, setManualAddOnId] = useState<string>(data.addOns[0]?.id || "");
   const [manualDuration, setManualDuration] = useState<number>(1);
   const [manualQuantity, setManualQuantity] = useState<number>(1);
+  const [manualStartDate, setManualStartDate] = useState<string>(() => getTodayIstKey());
+  const [manualEndDate, setManualEndDate] = useState<string>(() =>
+    calculateInclusiveEndDateKey(getTodayIstKey(), 1)
+  );
+  const [manualEndOverridden, setManualEndOverridden] = useState<boolean>(false);
   const [manualNotes, setManualNotes] = useState("");
+  const [manualAdminRemarks, setManualAdminRemarks] = useState("");
   const [manualMarkPaid, setManualMarkPaid] = useState(false);
   const [manualPayRef, setManualPayRef] = useState("");
+
+  // Edit Purchase modal
+  const [editPurchase, setEditPurchase] = useState<SerializedAdminAddOnsData["purchases"][0] | null>(null);
+  const [editAddOnId, setEditAddOnId] = useState("");
+  const [editDurationMonths, setEditDurationMonths] = useState<number>(1);
+  const [editStartDate, setEditStartDate] = useState("");
+  const [editEndDate, setEditEndDate] = useState("");
+  const [editEndOverridden, setEditEndOverridden] = useState(true);
+  const [editTotalHours, setEditTotalHours] = useState("");
+  const [editStatus, setEditStatus] = useState("ACTIVE");
+  const [editNotes, setEditNotes] = useState("");
+  const [editAdminRemarks, setEditAdminRemarks] = useState("");
+  const [editReason, setEditReason] = useState("");
+  const [editConfirmSignificant, setEditConfirmSignificant] = useState(false);
+  const [editApproveCommercialVariance, setEditApproveCommercialVariance] = useState(false);
+  const [editModalError, setEditModalError] = useState<string | null>(null);
 
   // Edit Service modal
   const [editingService, setEditingService] = useState<SerializedAdminAddOnsData["addOns"][0] | null>(null);
@@ -308,6 +377,199 @@ export function AdminAddOnsClient({
     [data.addOns, manualAddOnId]
   );
 
+  // Auto-calculate manual assignment end date unless admin manually overrode it
+  useEffect(() => {
+    if (!selectedManualService || manualEndOverridden) return;
+    if (selectedManualService.billingModel === "RECURRING_DURATION") {
+      if (manualStartDate) {
+        setManualEndDate(calculateInclusiveEndDateKey(manualStartDate, manualDuration));
+      } else {
+        setManualEndDate("");
+      }
+    } else {
+      // Hour-based services do not treat hours as a monthly subscription
+      setManualEndDate("");
+    }
+  }, [selectedManualService, manualStartDate, manualDuration, manualEndOverridden]);
+
+  const manualDateError = useMemo(() => {
+    if (!manualStartDate) return "Service Start Date is required.";
+    if (
+      selectedManualService?.billingModel === "RECURRING_DURATION" &&
+      !manualEndDate
+    ) {
+      return "Service End Date is required for duration-based services.";
+    }
+    if (manualStartDate && manualEndDate && manualEndDate < manualStartDate) {
+      return "Service End Date cannot be earlier than Service Start Date.";
+    }
+    return null;
+  }, [manualStartDate, manualEndDate, selectedManualService]);
+
+  const editSelectedService = useMemo(
+    () => data.addOns.find((a) => a.id === editAddOnId) || data.addOns[0],
+    [data.addOns, editAddOnId]
+  );
+
+  useEffect(() => {
+    if (!editPurchase || !editSelectedService || editEndOverridden) return;
+    if (editSelectedService.billingModel === "RECURRING_DURATION" && editStartDate) {
+      setEditEndDate(calculateInclusiveEndDateKey(editStartDate, editDurationMonths));
+    }
+  }, [editPurchase, editSelectedService, editStartDate, editDurationMonths, editEndOverridden]);
+
+  const editCommercialEstimate = useMemo(() => {
+    if (!editPurchase || !editSelectedService) return null;
+    const isCatalogChanged =
+      editSelectedService.id !== editPurchase.addOnId ||
+      (editSelectedService.billingModel === "RECURRING_DURATION" &&
+        editDurationMonths !== (editPurchase.durationMonths ?? null));
+    if (!isCatalogChanged) {
+      return {
+        isCatalogChanged: false,
+        estimatedTotal: editPurchase.totalAmount,
+        variance: 0,
+      };
+    }
+    const opt =
+      editSelectedService.billingModel === "RECURRING_DURATION"
+        ? editSelectedService.durationOptions.find((o) => o.durationMonths === editDurationMonths) ||
+          editSelectedService.durationOptions[0]
+        : editSelectedService.durationOptions[0];
+    if (!opt) {
+      return {
+        isCatalogChanged: true,
+        estimatedTotal: editPurchase.totalAmount,
+        variance: 0,
+      };
+    }
+    const qty =
+      editSelectedService.billingModel === "ADHOC_HOURLY"
+        ? Math.max(1, Number(editTotalHours || editPurchase.quantity || 1))
+        : 1;
+    const unitBase = opt.basePrice;
+    const base = Math.round(unitBase * qty * 100) / 100;
+    const rate =
+      data.taxConfig.gstRegistered && editSelectedService.taxMode === "STANDARD_GST"
+        ? opt.taxRate ?? data.taxConfig.gstRatePercent
+        : 0;
+    const tax = Math.round(((base * rate) / 100) * 100) / 100;
+    const estTotal = Math.round((base + tax) * 100) / 100;
+    return {
+      isCatalogChanged: true,
+      estimatedTotal: estTotal,
+      variance: Math.round((estTotal - editPurchase.totalAmount) * 100) / 100,
+    };
+  }, [editPurchase, editSelectedService, editDurationMonths, editTotalHours, data.taxConfig]);
+
+  const editDiffRows = useMemo(() => {
+    if (!editPurchase || !editSelectedService) return [];
+    const diffs: Array<{ label: string; original: string; proposed: string; significant?: boolean }> = [];
+    const origStart = toCalendarDateInputValue(editPurchase.serviceStartDate || editPurchase.activatedAt);
+    const origEnd = toCalendarDateInputValue(editPurchase.expiresAt);
+    if (editSelectedService.id !== editPurchase.addOnId) {
+      diffs.push({
+        label: "Service",
+        original: editPurchase.addOnNameSnapshot,
+        proposed: editSelectedService.name,
+        significant: true,
+      });
+    }
+    const nextDur =
+      editSelectedService.billingModel === "RECURRING_DURATION" ? editDurationMonths : null;
+    if ((editPurchase.durationMonths ?? null) !== nextDur) {
+      diffs.push({
+        label: "Duration",
+        original: editPurchase.durationMonths ? `${editPurchase.durationMonths} Month(s)` : "N/A",
+        proposed: nextDur ? `${nextDur} Month(s)` : "N/A",
+        significant: true,
+      });
+    }
+    if (origStart !== editStartDate) {
+      diffs.push({
+        label: "Start Date",
+        original: origStart ? formatCalendarDate(origStart) : "Unset",
+        proposed: editStartDate ? formatCalendarDate(editStartDate) : "Unset",
+        significant: true,
+      });
+    }
+    if (origEnd !== editEndDate) {
+      diffs.push({
+        label: "End Date",
+        original: origEnd ? formatCalendarDate(origEnd) : "Unset",
+        proposed: editEndDate ? formatCalendarDate(editEndDate) : "Unset",
+        significant: true,
+      });
+    }
+    const isHourly =
+      editSelectedService.billingModel === "HOUR_PACKAGE" ||
+      editSelectedService.billingModel === "ADHOC_HOURLY";
+    const proposedHours = isHourly && editTotalHours !== "" ? Number(editTotalHours) : null;
+    if ((editPurchase.totalHoursPurchased ?? null) !== proposedHours) {
+      diffs.push({
+        label: "Purchased Hours",
+        original:
+          editPurchase.totalHoursPurchased !== null
+            ? `${editPurchase.totalHoursPurchased} hrs`
+            : "N/A",
+        proposed: proposedHours !== null ? `${proposedHours} hrs` : "N/A",
+        significant: true,
+      });
+    }
+    if (editStatus !== editPurchase.status) {
+      diffs.push({
+        label: "Status",
+        original: editPurchase.status,
+        proposed: editStatus,
+        significant: true,
+      });
+    }
+    if ((editNotes || "") !== (editPurchase.notes || "")) {
+      diffs.push({
+        label: "Service Notes",
+        original: editPurchase.notes || "—",
+        proposed: editNotes || "—",
+      });
+    }
+    if ((editAdminRemarks || "") !== (editPurchase.adminRemarks || "")) {
+      diffs.push({
+        label: "Admin Remarks",
+        original: editPurchase.adminRemarks || "—",
+        proposed: editAdminRemarks || "—",
+      });
+    }
+    return diffs;
+  }, [
+    editPurchase,
+    editSelectedService,
+    editDurationMonths,
+    editStartDate,
+    editEndDate,
+    editTotalHours,
+    editStatus,
+    editNotes,
+    editAdminRemarks,
+  ]);
+
+  function openEditPurchaseModal(p: SerializedAdminAddOnsData["purchases"][0]) {
+    const startVal = toCalendarDateInputValue(p.serviceStartDate || p.activatedAt || p.purchasedAt);
+    const endVal = toCalendarDateInputValue(p.expiresAt);
+    setEditPurchase(p);
+    setEditAddOnId(p.addOnId);
+    setEditDurationMonths(p.durationMonths || 1);
+    setEditStartDate(startVal);
+    setEditEndDate(endVal);
+    setEditEndOverridden(true);
+    setEditTotalHours(p.totalHoursPurchased !== null ? String(p.totalHoursPurchased) : "");
+    setEditStatus(p.status);
+    setEditNotes(p.notes || "");
+    setEditAdminRemarks(p.adminRemarks || "");
+    setEditReason("");
+    setEditConfirmSignificant(false);
+    setEditApproveCommercialVariance(false);
+    setEditModalError(null);
+  }
+
   const manualQuotePreview = useMemo(() => {
     if (!selectedManualService) return null;
     if (selectedManualService.billingModel === "RECURRING_DURATION") {
@@ -349,6 +611,10 @@ export function AdminAddOnsClient({
       setFeedback({ type: "error", text: "Please select both a member and an add-on service." });
       return;
     }
+    if (manualDateError) {
+      setFeedback({ type: "error", text: manualDateError });
+      return;
+    }
     setBusy(true);
     setFeedback(null);
     try {
@@ -358,7 +624,10 @@ export function AdminAddOnsClient({
         durationMonths:
           selectedManualService.billingModel === "RECURRING_DURATION" ? manualDuration : null,
         quantity: selectedManualService.billingModel === "ADHOC_HOURLY" ? manualQuantity : 1,
+        serviceStartDate: manualStartDate,
+        expiresAt: manualEndDate || null,
         notes: manualNotes || null,
+        adminRemarks: manualAdminRemarks || null,
         markVerifiedOffline: manualMarkPaid,
         paymentReference: manualPayRef || null,
       });
@@ -367,14 +636,82 @@ export function AdminAddOnsClient({
       } else {
         setShowManualModal(false);
         setSelectedMember(null);
+        setManualStartDate(getTodayIstKey());
+        setManualEndOverridden(false);
         setManualNotes("");
+        setManualAdminRemarks("");
         setManualMarkPaid(false);
         setManualPayRef("");
-        setFeedback({ type: "success", text: "Add-on purchase created successfully." });
+        setFeedback({ type: "success", text: "Add-on purchase created with service validity dates." });
         router.refresh();
       }
     } catch (err: any) {
       setFeedback({ type: "error", text: err?.message || "Failed to assign add-on." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveEditPurchase(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editPurchase || !editSelectedService) return;
+    setEditModalError(null);
+
+    if (editReason.trim().length < 3) {
+      setEditModalError("Please provide a modification reason (at least 3 characters).");
+      return;
+    }
+    if (editStartDate && editEndDate && editEndDate < editStartDate) {
+      setEditModalError("Service end date cannot be earlier than service start date.");
+      return;
+    }
+    const hasSignificant = editDiffRows.some((d) => d.significant);
+    if (hasSignificant && !editConfirmSignificant) {
+      setEditModalError("Please confirm the proposed changes before saving.");
+      return;
+    }
+    const hasCommercialVariance =
+      editCommercialEstimate && Math.abs(editCommercialEstimate.variance) > 0.01;
+    if (hasCommercialVariance && !editApproveCommercialVariance) {
+      setEditModalError(
+        "Please acknowledge that historical payments & invoices remain immutable before saving this operational change."
+      );
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const isHourly =
+        editSelectedService.billingModel === "HOUR_PACKAGE" ||
+        editSelectedService.billingModel === "ADHOC_HOURLY";
+      const res = await adminEditAddOnPurchaseAction({
+        purchaseId: editPurchase.id,
+        addOnId: editSelectedService.id,
+        durationMonths:
+          editSelectedService.billingModel === "RECURRING_DURATION" ? editDurationMonths : null,
+        serviceStartDate: editStartDate || null,
+        expiresAt: editEndDate || null,
+        totalHoursPurchased: isHourly && editTotalHours !== "" ? Number(editTotalHours) : null,
+        status: editStatus,
+        notes: editNotes,
+        adminRemarks: editAdminRemarks,
+        reason: editReason.trim(),
+        confirmSignificantChanges: editConfirmSignificant,
+        financialAdjustmentApproved: editApproveCommercialVariance,
+      });
+
+      if (!res.success) {
+        setEditModalError((res as any).error || "Failed to update purchase.");
+      } else {
+        setEditPurchase(null);
+        setFeedback({
+          type: "success",
+          text: `Purchase ${editPurchase.purchaseNumber} updated & audit logged.`,
+        });
+        router.refresh();
+      }
+    } catch (err: any) {
+      setEditModalError(err?.message || "Unexpected error saving changes.");
     } finally {
       setBusy(false);
     }
@@ -755,18 +1092,28 @@ export function AdminAddOnsClient({
                       </td>
                       <td className="px-4 py-3 align-top text-xs">
                         {p.billingModel === "RECURRING_DURATION" ? (
-                          <div>
-                            <div className="text-slate-700">Expires: {formatDate(p.expiresAt)}</div>
-                            {p.activatedAt && (
-                              <div className="text-slate-400">Active since: {formatDate(p.activatedAt)}</div>
+                          <div className="space-y-0.5">
+                            {(p.serviceStartDate || p.activatedAt) && (
+                              <div className="text-slate-600">
+                                Start: {formatDate(p.serviceStartDate || p.activatedAt)}
+                              </div>
                             )}
+                            <div className="font-medium text-slate-800">
+                              End: {formatDate(p.expiresAt)}
+                            </div>
                           </div>
                         ) : p.totalHoursPurchased !== null ? (
-                          <div>
+                          <div className="space-y-0.5">
                             <div className="font-semibold text-slate-900">
                               {p.hoursRemaining ?? 0} / {p.totalHoursPurchased} hrs left
                             </div>
                             <div className="text-slate-400">Used: {p.hoursUsed} hrs</div>
+                            {(p.serviceStartDate || p.expiresAt) && (
+                              <div className="text-[11px] text-slate-500">
+                                {p.serviceStartDate ? `From ${formatDate(p.serviceStartDate)}` : ""}
+                                {p.expiresAt ? `${p.serviceStartDate ? " · " : ""}Until ${formatDate(p.expiresAt)}` : ""}
+                              </div>
+                            )}
                           </div>
                         ) : (
                           <span>—</span>
@@ -799,6 +1146,17 @@ export function AdminAddOnsClient({
                           >
                             Logs
                           </button>
+                          {permissions.canEditPurchase &&
+                            p.status !== "REFUNDED" &&
+                            p.paymentStatus !== "REFUNDED" && (
+                              <button
+                                type="button"
+                                onClick={() => openEditPurchaseModal(p)}
+                                className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded border border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100 font-medium"
+                              >
+                                <Edit3 className="h-3 w-3" /> Edit
+                              </button>
+                            )}
                           {p.invoice && (
                             <a
                               href={`/api/invoices/${p.invoice.id}/download`}
@@ -1189,7 +1547,10 @@ export function AdminAddOnsClient({
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Add-On Service *</label>
                 <select
                   value={manualAddOnId}
-                  onChange={(e) => setManualAddOnId(e.target.value)}
+                  onChange={(e) => {
+                    setManualAddOnId(e.target.value);
+                    setManualEndOverridden(false);
+                  }}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 >
                   {data.addOns.filter((a) => a.active).map((a) => (
@@ -1205,7 +1566,10 @@ export function AdminAddOnsClient({
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Duration *</label>
                   <select
                     value={manualDuration}
-                    onChange={(e) => setManualDuration(Number(e.target.value))}
+                    onChange={(e) => {
+                      setManualDuration(Number(e.target.value));
+                      setManualEndOverridden(false);
+                    }}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                   >
                     {selectedManualService.durationOptions.filter((o) => o.isActive).map((o) => (
@@ -1231,6 +1595,83 @@ export function AdminAddOnsClient({
                 </div>
               )}
 
+              {/* Service Validity Dates */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Service Start Date *
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={manualStartDate}
+                    onChange={(e) => setManualStartDate(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Service End Date{" "}
+                      {selectedManualService?.billingModel === "RECURRING_DURATION" ? "*" : "(Optional)"}
+                    </label>
+                    {manualEndOverridden &&
+                      selectedManualService?.billingModel === "RECURRING_DURATION" && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setManualEndOverridden(false);
+                            setManualEndDate(
+                              calculateInclusiveEndDateKey(manualStartDate, manualDuration)
+                            );
+                          }}
+                          className="text-[11px] text-blue-700 hover:underline font-medium"
+                        >
+                          Reset Auto-Calc
+                        </button>
+                      )}
+                  </div>
+                  <input
+                    type="date"
+                    required={selectedManualService?.billingModel === "RECURRING_DURATION"}
+                    min={manualStartDate || undefined}
+                    value={manualEndDate}
+                    onChange={(e) => {
+                      setManualEndOverridden(true);
+                      setManualEndDate(e.target.value);
+                    }}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                  {selectedManualService?.billingModel !== "RECURRING_DURATION" && (
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      Leave blank for no fixed expiry; purchased hours stay tracked independently.
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {manualDateError && (
+                <div className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-700">
+                  {manualDateError}
+                </div>
+              )}
+
+              {!manualDateError && manualStartDate && (
+                <div className="rounded-lg bg-emerald-50/70 border border-emerald-200 px-3 py-2 text-xs text-emerald-900">
+                  <strong>Service Validity Preview:</strong>{" "}
+                  {formatCalendarDate(manualStartDate)}
+                  {manualEndDate
+                    ? ` – ${formatCalendarDate(manualEndDate)} (inclusive)`
+                    : " (No fixed end date — hour balance tracked independently)"}
+                  {selectedManualService?.billingModel === "RECURRING_DURATION" &&
+                    manualEndOverridden && (
+                      <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-semibold">
+                        Custom Override
+                      </span>
+                    )}
+                </div>
+              )}
+
               {manualQuotePreview && (
                 <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs space-y-1">
                   <div className="flex justify-between"><span>Base Amount:</span><span>{formatINR(manualQuotePreview.base)}</span></div>
@@ -1250,6 +1691,17 @@ export function AdminAddOnsClient({
                   type="text"
                   value={manualNotes}
                   onChange={(e) => setManualNotes(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Administrative Remarks</label>
+                <input
+                  type="text"
+                  value={manualAdminRemarks}
+                  onChange={(e) => setManualAdminRemarks(e.target.value)}
+                  placeholder="Optional internal audit/operations note..."
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
@@ -1466,6 +1918,20 @@ export function AdminAddOnsClient({
             <div className="text-xs space-y-1.5 bg-slate-50 p-3 rounded-lg">
               <div><strong>Member:</strong> {inspectPurchase.memberName} ({inspectPurchase.memberId || "N/A"})</div>
               <div><strong>Service:</strong> {inspectPurchase.addOnNameSnapshot}</div>
+              <div>
+                <strong>Service Validity:</strong>{" "}
+                {inspectPurchase.serviceStartDate || inspectPurchase.activatedAt
+                  ? formatDate(inspectPurchase.serviceStartDate || inspectPurchase.activatedAt)
+                  : "Unset"}{" "}
+                –{" "}
+                {inspectPurchase.expiresAt ? formatDate(inspectPurchase.expiresAt) : "No fixed expiry"}
+              </div>
+              {inspectPurchase.notes && (
+                <div><strong>Service Notes:</strong> {inspectPurchase.notes}</div>
+              )}
+              {inspectPurchase.adminRemarks && (
+                <div><strong>Admin Remarks:</strong> {inspectPurchase.adminRemarks}</div>
+              )}
               <div><strong>Tax Treatment:</strong> {inspectPurchase.taxTreatmentSnapshot} {inspectPurchase.gstinSnapshot ? `(GSTIN: ${inspectPurchase.gstinSnapshot})` : ""}</div>
               <div><strong>Invoice:</strong> {inspectPurchase.invoice?.invoiceNumber || inspectPurchase.invoice?.referenceNumber || "—"}</div>
             </div>
@@ -1507,6 +1973,342 @@ export function AdminAddOnsClient({
                 )}
               </div>
             )}
+
+            <div>
+              <h4 className="text-xs font-bold uppercase text-slate-500 mb-2">
+                Audit &amp; Modification History
+              </h4>
+              {inspectPurchase.editLogs.length === 0 ? (
+                <p className="text-xs text-slate-400">No administrative audit entries logged yet.</p>
+              ) : (
+                <div className="space-y-2 text-xs">
+                  {inspectPurchase.editLogs.map((log) => (
+                    <div key={log.id} className="border border-slate-200 rounded-lg p-2.5 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-slate-900">{log.action}</span>
+                        <span className="text-[11px] text-slate-400">{formatDate(log.createdAt)}</span>
+                      </div>
+                      <div className="text-[11px] text-slate-600">
+                        By: <strong>{log.actorName}</strong>
+                        {log.actorEmail ? ` (${log.actorEmail})` : ""}
+                      </div>
+                      {log.metadata?.reason && (
+                        <div className="text-slate-700">
+                          <strong>Reason:</strong> {log.metadata.reason}
+                        </div>
+                      )}
+                      {log.metadata?.previousValues && log.metadata?.updatedValues && (
+                        <div className="bg-slate-50 rounded p-2 text-[11px] space-y-0.5 border border-slate-100">
+                          {Object.keys(log.metadata.updatedValues).map((k) => {
+                            const prevV = log.metadata.previousValues[k];
+                            const nextV = log.metadata.updatedValues[k];
+                            if (JSON.stringify(prevV) === JSON.stringify(nextV)) return null;
+                            return (
+                              <div key={k} className="flex flex-wrap gap-1">
+                                <span className="font-semibold text-slate-600">{k}:</span>
+                                <span className="line-through text-rose-600">{String(prevV ?? "—")}</span>
+                                <span>→</span>
+                                <span className="text-emerald-700 font-semibold">{String(nextV ?? "—")}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: EDIT PURCHASE */}
+      {editPurchase && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto shadow-xl">
+            <div className="flex justify-between items-center border-b pb-3">
+              <div>
+                <h3 className="font-bold text-lg text-slate-900">
+                  Edit Purchase — {editPurchase.purchaseNumber}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {editPurchase.memberName} ({editPurchase.memberId || "Member"}) • Paid Total:{" "}
+                  <strong>{formatINR(editPurchase.totalAmount)}</strong> ({editPurchase.paymentStatus})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditPurchase(null)}
+                className="text-xs text-slate-500 hover:text-slate-800"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="rounded-lg border border-blue-200 bg-blue-50/70 p-3 text-xs text-blue-900 flex items-start gap-2">
+              <ShieldCheck className="h-4 w-4 text-blue-700 shrink-0 mt-0.5" />
+              <span>
+                <strong>Financial Protection Active:</strong> Editing operational details here will
+                preserve historical invoices, Razorpay/verified payment transactions, and the
+                original purchase total ({formatINR(editPurchase.totalAmount)}) untouched.
+              </span>
+            </div>
+
+            {editModalError && (
+              <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+                {editModalError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveEditPurchase} className="space-y-4 text-sm">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Add-On Service *
+                  </label>
+                  <select
+                    value={editAddOnId}
+                    onChange={(e) => {
+                      setEditAddOnId(e.target.value);
+                      setEditEndOverridden(false);
+                    }}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  >
+                    {data.addOns.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name} ({a.billingModel})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {editSelectedService?.billingModel === "RECURRING_DURATION" ? (
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Duration *
+                    </label>
+                    <select
+                      value={editDurationMonths}
+                      onChange={(e) => {
+                        setEditDurationMonths(Number(e.target.value));
+                        setEditEndOverridden(false);
+                      }}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    >
+                      {editSelectedService.durationOptions.map((o) => (
+                        <option key={o.id} value={o.durationMonths || 1}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Purchased Hours (Used: {editPurchase.hoursUsed} hrs)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min={editPurchase.hoursUsed}
+                      value={editTotalHours}
+                      onChange={(e) => setEditTotalHours(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Service Start Date
+                  </label>
+                  <input
+                    type="date"
+                    value={editStartDate}
+                    onChange={(e) => setEditStartDate(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Service End Date{" "}
+                      {editSelectedService?.billingModel === "RECURRING_DURATION" ? "*" : "(Optional)"}
+                    </label>
+                    {editSelectedService?.billingModel === "RECURRING_DURATION" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditEndOverridden(false);
+                          if (editStartDate) {
+                            setEditEndDate(
+                              calculateInclusiveEndDateKey(editStartDate, editDurationMonths)
+                            );
+                          }
+                        }}
+                        className="text-[11px] text-blue-700 hover:underline"
+                      >
+                        Auto-Calc End Date
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="date"
+                    required={editSelectedService?.billingModel === "RECURRING_DURATION"}
+                    min={editStartDate || undefined}
+                    value={editEndDate}
+                    onChange={(e) => {
+                      setEditEndOverridden(true);
+                      setEditEndDate(e.target.value);
+                    }}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Operational Status
+                  </label>
+                  <select
+                    value={editStatus}
+                    onChange={(e) => setEditStatus(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  >
+                    {editPurchase.paymentStatus === "PAID" ? (
+                      <>
+                        <option value="ACTIVE">ACTIVE</option>
+                        <option value="EXPIRED">EXPIRED</option>
+                        <option value="DEPLETED">DEPLETED</option>
+                        <option value="PENDING_APPROVAL">PENDING_APPROVAL</option>
+                        <option value="CANCELLED">CANCELLED</option>
+                      </>
+                    ) : (
+                      <>
+                        <option value="PENDING_PAYMENT">PENDING_PAYMENT</option>
+                        <option value="CANCELLED">CANCELLED</option>
+                      </>
+                    )}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Service Notes
+                  </label>
+                  <input
+                    type="text"
+                    value={editNotes}
+                    onChange={(e) => setEditNotes(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Administrative Remarks
+                </label>
+                <input
+                  type="text"
+                  value={editAdminRemarks}
+                  onChange={(e) => setEditAdminRemarks(e.target.value)}
+                  placeholder="Operational context or approval remarks..."
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Mandatory Reason for Modification *
+                </label>
+                <textarea
+                  rows={2}
+                  required
+                  value={editReason}
+                  onChange={(e) => setEditReason(e.target.value)}
+                  placeholder="Explain why this purchase is being modified (recorded in audit logs)..."
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              {/* Original vs Proposed Summary */}
+              {editDiffRows.length > 0 && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs">
+                  <div className="font-bold text-slate-800 uppercase tracking-wide text-[11px]">
+                    Original vs Proposed Changes ({editDiffRows.length})
+                  </div>
+                  <div className="divide-y divide-slate-200">
+                    {editDiffRows.map((d) => (
+                      <div key={d.label} className="py-1.5 grid grid-cols-3 gap-2 items-center">
+                        <span className="font-semibold text-slate-700">{d.label}</span>
+                        <span className="text-slate-500 line-through">{d.original}</span>
+                        <span className="font-semibold text-emerald-700">{d.proposed}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {editCommercialEstimate && Math.abs(editCommercialEstimate.variance) > 0.01 && (
+                <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 space-y-2">
+                  <p>
+                    <strong>Commercial Variance Detected:</strong> New catalog pricing is{" "}
+                    <strong>{formatINR(editCommercialEstimate.estimatedTotal)}</strong> vs original{" "}
+                    <strong>{formatINR(editPurchase.totalAmount)}</strong> (difference:{" "}
+                    {editCommercialEstimate.variance > 0 ? "+" : ""}
+                    {formatINR(editCommercialEstimate.variance)}). Historical invoice &amp; verified
+                    payment records will remain untouched. Process any monetary adjustment separately.
+                  </p>
+                  <label className="flex items-start gap-2 font-semibold">
+                    <input
+                      type="checkbox"
+                      checked={editApproveCommercialVariance}
+                      onChange={(e) => setEditApproveCommercialVariance(e.target.checked)}
+                      className="mt-0.5"
+                    />
+                    <span>
+                      I confirm this is an operational adjustment only and original financial records
+                      must remain preserved.
+                    </span>
+                  </label>
+                </div>
+              )}
+
+              {editDiffRows.some((d) => d.significant) && (
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-800 bg-slate-100 rounded-lg p-2.5">
+                  <input
+                    type="checkbox"
+                    checked={editConfirmSignificant}
+                    onChange={(e) => setEditConfirmSignificant(e.target.checked)}
+                  />
+                  <span>
+                    I confirm the proposed service/date/hour changes for{" "}
+                    {editPurchase.purchaseNumber}.
+                  </span>
+                </label>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2 border-t">
+                <button
+                  type="button"
+                  onClick={() => setEditPurchase(null)}
+                  className="px-4 py-2 text-xs font-semibold border rounded-lg"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy || editDiffRows.length === 0}
+                  className="px-4 py-2 text-xs font-semibold bg-slate-900 text-white rounded-lg disabled:opacity-50"
+                >
+                  {busy ? "Saving..." : "Save Audit-Logged Changes"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

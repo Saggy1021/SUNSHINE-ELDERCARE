@@ -18,6 +18,7 @@ import {
 import {
   previewAddOnQuoteCore,
   createAddOnPurchaseOrderCore,
+  adminEditAddOnPurchaseCore,
   adminAdjustAddOnHoursCore,
   adminRefundAddOnPurchaseCore,
   getMemberAddOnsStateCore,
@@ -294,7 +295,10 @@ export async function adminCreateManualAddOnPurchaseAction(input: {
   addOnIdOrSlug: string;
   durationMonths?: number | null;
   quantity?: number | null;
+  serviceStartDate?: string | null;
+  expiresAt?: string | null;
   notes?: string | null;
+  adminRemarks?: string | null;
   markVerifiedOffline?: boolean;
   paymentReference?: string | null;
 }) {
@@ -331,8 +335,11 @@ export async function adminCreateManualAddOnPurchaseAction(input: {
       addOnIdOrSlug: input.addOnIdOrSlug,
       durationMonths: input.durationMonths ?? undefined,
       quantity: input.quantity ?? 1,
+      serviceStartDate: input.serviceStartDate ?? null,
+      expiresAt: input.expiresAt ?? null,
       source: "ADMIN_MANUAL",
       notes: input.notes || null,
+      adminRemarks: input.adminRemarks || null,
       actorUserId: admin.userId,
     },
     db
@@ -356,6 +363,7 @@ export async function adminCreateManualAddOnPurchaseAction(input: {
   revalidatePath("/admin/add-ons");
   revalidatePath(`/admin/members/${input.userId}`);
   revalidatePath("/dashboard/add-ons");
+  revalidatePath("/dashboard");
 
   return {
     success: true,
@@ -363,6 +371,45 @@ export async function adminCreateManualAddOnPurchaseAction(input: {
     invoiceId: orderRes.invoice.id,
     checkoutUrl: `/checkout/${orderRes.invoice.id}`,
   };
+}
+
+export async function adminEditAddOnPurchaseAction(input: {
+  purchaseId: string;
+  addOnId?: string | null;
+  durationMonths?: number | null;
+  serviceStartDate?: string | null;
+  expiresAt?: string | null;
+  totalHoursPurchased?: number | null;
+  notes?: string | null;
+  adminRemarks?: string | null;
+  status?: string | null;
+  reason: string;
+  confirmSignificantChanges?: boolean;
+  financialAdjustmentApproved?: boolean;
+}) {
+  const admin = await requireAdminPermission([
+    PERMISSIONS.PLAN_MANAGE,
+    PERMISSIONS.PAYMENT_VERIFY,
+  ]);
+
+  if (input.financialAdjustmentApproved) {
+    await AuthorizationService.requireAny(
+      admin.userId,
+      [PERMISSIONS.PAYMENT_VERIFY, PERMISSIONS.PLAN_MANAGE],
+      admin.email
+    );
+  }
+
+  const res = await adminEditAddOnPurchaseCore(input, admin.userId, db);
+  if (res.success && res.purchase) {
+    revalidatePath("/admin/add-ons");
+    revalidatePath("/admin/orders");
+    revalidatePath(`/admin/members/${res.purchase.userId}`);
+    revalidatePath("/dashboard/add-ons");
+    revalidatePath("/dashboard");
+    revalidatePath("/dashboard/membership");
+  }
+  return res;
 }
 
 export async function adminAdjustAddOnHoursAction(input: {

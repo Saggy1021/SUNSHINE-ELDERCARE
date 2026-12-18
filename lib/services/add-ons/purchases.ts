@@ -1,6 +1,12 @@
 import { Prisma } from "@prisma/client";
 import { db as defaultDb } from "@/lib/db";
 import { calculateEndDate } from "@/lib/services/dates";
+import { getBusinessTodayKey } from "@/lib/services/out-of-station/date-utils";
+import {
+  formatCalendarDate,
+  parseCalendarDateKey,
+  parseCalendarDateToUTC,
+} from "@/lib/utils/calendar-date";
 import { RazorpayAdapter } from "@/lib/services/payment/razorpay-adapter";
 import {
   ensureAddOnCatalogSeeded,
@@ -40,19 +46,79 @@ function getMemberDisplayName(user: any): string {
 }
 
 /**
- * Transitions ACTIVE duration-based add-ons whose independent `expiresAt` has elapsed to EXPIRED.
- * Strictly independent of main Subscription.endDate.
+ * Computes inclusive validity end date from a start date & duration in months
+ * using the canonical calendar-date convention (Start + N months - 1 day).
+ * Example: 18 Dec 2026 + 6 months -> 17 Jun 2027.
+ */
+export function calculateAddOnValidityEndDate(
+  startInput: string | Date,
+  durationMonths: number
+): Date {
+  const startUtc = parseCalendarDateToUTC(startInput);
+  if (!startUtc) {
+    throw new Error("Invalid service start date.");
+  }
+  const safeMonths = Math.max(1, Math.floor(Number(durationMonths || 1)));
+  return calculateEndDate(startUtc, safeMonths);
+}
+
+/**
+ * Resolves the canonical effective status of a purchase given its payment status,
+ * billing model, remaining hours, and inclusive `expiresAt` calendar date.
+ */
+export function resolveEffectiveAddOnPurchaseStatus(params: {
+  currentStatus: string;
+  paymentStatus: string;
+  billingModel: string;
+  expiresAt?: Date | null;
+  totalHoursPurchased?: number | null;
+  hoursRemaining?: number | null;
+  now?: Date;
+}): string {
+  const { currentStatus, paymentStatus, expiresAt, totalHoursPurchased, hoursRemaining } = params;
+  if (
+    currentStatus === "REFUNDED" ||
+    paymentStatus === "REFUNDED" ||
+    currentStatus === "CANCELLED" ||
+    currentStatus === "PENDING_APPROVAL"
+  ) {
+    return currentStatus;
+  }
+  if (paymentStatus !== "PAID") {
+    return currentStatus === "PENDING_PAYMENT" ? "PENDING_PAYMENT" : currentStatus;
+  }
+  const todayStart = parseCalendarDateToUTC(getBusinessTodayKey(params.now || new Date()));
+  const expUtc = expiresAt ? parseCalendarDateToUTC(expiresAt) : null;
+  if (expUtc && todayStart && expUtc.getTime() < todayStart.getTime()) {
+    return "EXPIRED";
+  }
+  if (
+    totalHoursPurchased !== null &&
+    totalHoursPurchased !== undefined &&
+    Number(hoursRemaining ?? 0) <= 0
+  ) {
+    return "DEPLETED";
+  }
+  if (currentStatus === "EXPIRED" || currentStatus === "DEPLETED" || currentStatus === "ACTIVE") {
+    return "ACTIVE";
+  }
+  return currentStatus;
+}
+
+/**
+ * Transitions ACTIVE add-ons whose inclusive `expiresAt` calendar date has elapsed to EXPIRED.
+ * Leaves remaining hours untouched and strictly independent of main Subscription.endDate.
  */
 export async function syncExpiredDurationAddOns(
   database: any = defaultDb,
   now: Date = new Date()
 ) {
   if (typeof database.addOnPurchase?.updateMany !== "function") return 0;
+  const todayStart = parseCalendarDateToUTC(getBusinessTodayKey(now)) || now;
   const res = await database.addOnPurchase.updateMany({
     where: {
       status: "ACTIVE",
-      billingModel: "RECURRING_DURATION",
-      expiresAt: { lte: now },
+      expiresAt: { not: null, lt: todayStart },
     },
     data: { status: "EXPIRED" },
   });
@@ -68,7 +134,10 @@ export interface AddOnOrderInput {
   renewalRequestId?: string | null;
   source?: "MEMBER_PORTAL" | "SIGNUP" | "RENEWAL" | "ADMIN_MANUAL";
   idempotencyKey?: string | null;
+  serviceStartDate?: string | Date | null;
+  expiresAt?: string | Date | null;
   notes?: string | null;
+  adminRemarks?: string | null;
   markPaidOffline?: boolean;
   offlineReference?: string | null;
   actorUserId?: string | null;
@@ -204,6 +273,32 @@ export async function createAddOnPurchaseOrderCore(
 
   const { addOn, option, quantity, quote } = quoteRes;
 
+  let resolvedStartDate: Date | null = null;
+  if (input.serviceStartDate !== undefined && input.serviceStartDate !== null && input.serviceStartDate !== "") {
+    resolvedStartDate = parseCalendarDateToUTC(input.serviceStartDate);
+    if (!resolvedStartDate) {
+      return { success: false, error: "Invalid service start date." };
+    }
+  } else if (source === "ADMIN_MANUAL") {
+    resolvedStartDate = parseCalendarDateToUTC(getBusinessTodayKey());
+  }
+
+  let resolvedEndDate: Date | null = null;
+  if (input.expiresAt !== undefined && input.expiresAt !== null && input.expiresAt !== "") {
+    resolvedEndDate = parseCalendarDateToUTC(input.expiresAt);
+    if (!resolvedEndDate) {
+      return { success: false, error: "Invalid service end date." };
+    }
+    if (resolvedStartDate && resolvedEndDate.getTime() < resolvedStartDate.getTime()) {
+      return {
+        success: false,
+        error: "Service end date cannot be earlier than service start date.",
+      };
+    }
+  } else if (addOn.billingModel === "RECURRING_DURATION" && resolvedStartDate && option.durationMonths) {
+    resolvedEndDate = calculateAddOnValidityEndDate(resolvedStartDate, option.durationMonths);
+  }
+
   try {
     const result = await database.$transaction(async (tx: any) => {
       const user = await tx.user.findUnique({
@@ -256,6 +351,18 @@ export async function createAddOnPurchaseOrderCore(
 
       const description = `Add-on Service: ${addOn.name} (${labelSuffix})`;
       const invoiceRef = generateTempInvoiceRef();
+      const validitySummaryNote =
+        resolvedStartDate && resolvedEndDate
+          ? `Service Validity: ${formatCalendarDate(resolvedStartDate)} - ${formatCalendarDate(resolvedEndDate)}`
+          : resolvedStartDate
+          ? `Service Start: ${formatCalendarDate(resolvedStartDate)}`
+          : null;
+      const lineDiscountNote = [
+        totalHoursPurchased !== null ? `Service Hours Included: ${totalHoursPurchased} hrs` : null,
+        validitySummaryNote,
+      ]
+        .filter(Boolean)
+        .join(" | ") || null;
 
       const invoice = await tx.invoice.create({
         data: {
@@ -285,10 +392,7 @@ export async function createAddOnPurchaseOrderCore(
                 variantType: addOn.billingModel,
                 durationMonths:
                   addOn.billingModel === "RECURRING_DURATION" ? option.durationMonths : null,
-                discountNote:
-                  totalHoursPurchased !== null
-                    ? `Service Hours Included: ${totalHoursPurchased} hrs`
-                    : null,
+                discountNote: lineDiscountNote,
                 quantity,
                 unitPrice: new Prisma.Decimal(roundCurrency(quote.baseAmount / quantity)),
                 discount: new Prisma.Decimal(0),
@@ -333,7 +437,10 @@ export async function createAddOnPurchaseOrderCore(
           source,
           invoiceId: invoice.id,
           idempotencyKey: cleanIdempotencyKey,
+          serviceStartDate: resolvedStartDate,
+          expiresAt: resolvedEndDate,
           notes: input.notes?.trim() || null,
+          adminRemarks: input.adminRemarks?.trim() || null,
           createdById: actorUserId,
         },
         include: {
@@ -363,6 +470,8 @@ export async function createAddOnPurchaseOrderCore(
             taxAmount: quote.taxAmount,
             totalAmount: quote.totalAmount,
             taxTreatment: quote.taxTreatment,
+            serviceStartDate: resolvedStartDate ? parseCalendarDateKey(resolvedStartDate) : null,
+            expiresAt: resolvedEndDate ? parseCalendarDateKey(resolvedEndDate) : null,
             source,
           },
         },
@@ -681,20 +790,53 @@ export async function activateAddOnPurchasesForInvoiceInTx(
       Boolean(purchase.addOn?.requiresApproval) ||
       purchase.approvalStatus === "PENDING_APPROVAL";
 
-    let expiresAt: Date | null = null;
-    if (!awaitsAdminApproval && purchase.billingModel === "RECURRING_DURATION" && purchase.durationMonths) {
-      expiresAt = calculateEndDate(params.now, purchase.durationMonths);
+    let serviceStartDate: Date | null = purchase.serviceStartDate
+      ? parseCalendarDateToUTC(purchase.serviceStartDate)
+      : null;
+    let expiresAt: Date | null = purchase.expiresAt
+      ? parseCalendarDateToUTC(purchase.expiresAt) || new Date(purchase.expiresAt)
+      : null;
+
+    if (!awaitsAdminApproval) {
+      if (!serviceStartDate) {
+        serviceStartDate = parseCalendarDateToUTC(getBusinessTodayKey(params.now));
+      }
+      if (
+        !expiresAt &&
+        purchase.billingModel === "RECURRING_DURATION" &&
+        purchase.durationMonths
+      ) {
+        expiresAt = calculateAddOnValidityEndDate(
+          serviceStartDate || params.now,
+          purchase.durationMonths
+        );
+      }
     }
 
     const resolvedSubscriptionId = purchase.subscriptionId || params.subscriptionId || null;
+    const computedStatus = awaitsAdminApproval
+      ? "PENDING_APPROVAL"
+      : resolveEffectiveAddOnPurchaseStatus({
+          currentStatus: "ACTIVE",
+          paymentStatus: "PAID",
+          billingModel: purchase.billingModel,
+          expiresAt,
+          totalHoursPurchased: purchase.totalHoursPurchased,
+          hoursRemaining:
+            purchase.totalHoursPurchased !== null && purchase.totalHoursPurchased !== undefined
+              ? purchase.totalHoursPurchased
+              : purchase.hoursRemaining,
+          now: params.now,
+        });
 
     const updated = await tx.addOnPurchase.update({
       where: { id: purchase.id },
       data: {
-        status: awaitsAdminApproval ? "PENDING_APPROVAL" : "ACTIVE",
+        status: computedStatus,
         paymentStatus: "PAID",
         approvalStatus: awaitsAdminApproval ? "PENDING_APPROVAL" : "APPROVED",
-        activatedAt: awaitsAdminApproval ? null : params.now,
+        activatedAt: awaitsAdminApproval ? null : purchase.activatedAt || params.now,
+        serviceStartDate,
         expiresAt,
         ...(resolvedSubscriptionId && !purchase.subscriptionId
           ? { subscriptionId: resolvedSubscriptionId }
@@ -743,6 +885,7 @@ export async function activateAddOnPurchasesForInvoiceInTx(
           paymentId: params.paymentId || null,
           awaitsAdminApproval,
           activatedAt: awaitsAdminApproval ? null : params.now.toISOString(),
+          serviceStartDate: serviceStartDate ? parseCalendarDateKey(serviceStartDate) : null,
           expiresAt: expiresAt ? expiresAt.toISOString() : null,
           totalHoursPurchased: purchase.totalHoursPurchased,
         },
@@ -1094,6 +1237,448 @@ export async function adminRefundAddOnPurchaseCore(
   return { success: true, ...updated };
 }
 
+export interface AdminEditAddOnPurchaseInput {
+  purchaseId: string;
+  addOnId?: string | null;
+  durationMonths?: number | null;
+  serviceStartDate?: string | null;
+  expiresAt?: string | null;
+  totalHoursPurchased?: number | null;
+  notes?: string | null;
+  adminRemarks?: string | null;
+  status?: string | null;
+  reason: string;
+  confirmSignificantChanges?: boolean;
+  financialAdjustmentApproved?: boolean;
+}
+
+const ALLOWED_ADMIN_EDIT_STATUSES = new Set([
+  "PENDING_PAYMENT",
+  "PENDING_APPROVAL",
+  "ACTIVE",
+  "EXPIRED",
+  "DEPLETED",
+  "CANCELLED",
+]);
+
+/**
+ * Edits an existing AddOnPurchase safely with strict financial-protection rules:
+ * - Never modifies historical Invoice, InvoiceLineItem, Payment, Razorpay records,
+ *   or original purchase commercial amounts (`baseAmount`, `taxRate`, `taxAmount`, `totalAmount`).
+ * - Blocks editing refunded purchases as active services.
+ * - Preserves completed CareVisit records and prevents negative remaining hour balances.
+ * - Records full before/after audit diff in AuditLog with mandatory reason.
+ */
+export async function adminEditAddOnPurchaseCore(
+  input: AdminEditAddOnPurchaseInput,
+  actorUserId: string,
+  database: any = defaultDb,
+  now: Date = new Date()
+): Promise<{
+  success: boolean;
+  error?: string;
+  requiresConfirmation?: boolean;
+  requiresFinancialAdjustmentConfirmation?: boolean;
+  purchase?: any;
+}> {
+  const cleanReason = (input.reason || "").trim();
+  if (cleanReason.length < 3) {
+    return {
+      success: false,
+      error: "A clear modification reason (at least 3 characters) is required for audit compliance.",
+    };
+  }
+
+  try {
+    const res = await database.$transaction(async (tx: any) => {
+      const purchase = await tx.addOnPurchase.findUnique({
+        where: { id: input.purchaseId },
+        include: {
+          addOn: {
+            include: { durationOptions: true },
+          },
+          durationOption: true,
+          user: {
+            select: {
+              id: true,
+              memberProfile: { select: { id: true, memberId: true } },
+            },
+          },
+          refunds: true,
+          careVisits: {
+            where: { status: "COMPLETED" },
+            select: { id: true, approvedServiceHours: true },
+          },
+        },
+      });
+
+      if (!purchase) {
+        return { success: false as const, error: "Add-on purchase record not found." };
+      }
+
+      const hasCompletedOrInitiatedRefund = (purchase.refunds || []).some(
+        (r: any) => r.status === "COMPLETED" || r.status === "INITIATED"
+      );
+      if (
+        purchase.status === "REFUNDED" ||
+        purchase.paymentStatus === "REFUNDED" ||
+        hasCompletedOrInitiatedRefund
+      ) {
+        return {
+          success: false as const,
+          error: "Refunded purchases cannot be edited as active services.",
+        };
+      }
+
+      // Resolve target service/add-on
+      let targetAddOn = purchase.addOn;
+      if (input.addOnId && input.addOnId !== purchase.addOnId) {
+        const foundAddOn = await tx.addOn.findUnique({
+          where: { id: input.addOnId },
+          include: { durationOptions: { orderBy: { durationMonths: "asc" } } },
+        });
+        if (!foundAddOn) {
+          return { success: false as const, error: "Selected add-on service was not found." };
+        }
+        targetAddOn = foundAddOn;
+      }
+
+      const targetBillingModel = targetAddOn?.billingModel || purchase.billingModel;
+
+      // Resolve duration & matching durationOption
+      let nextDurationMonths: number | null =
+        targetBillingModel === "RECURRING_DURATION"
+          ? input.durationMonths !== undefined
+            ? input.durationMonths !== null
+              ? Number(input.durationMonths)
+              : purchase.durationMonths || 1
+            : purchase.durationMonths || 1
+          : null;
+
+      let nextDurationOptionId: string | null = purchase.durationOptionId || null;
+      let matchingOption: any = purchase.durationOption || null;
+
+      if (targetAddOn?.durationOptions && targetAddOn.durationOptions.length > 0) {
+        if (targetBillingModel === "RECURRING_DURATION") {
+          const foundOpt = targetAddOn.durationOptions.find(
+            (o: any) => o.durationMonths === nextDurationMonths
+          );
+          if (!foundOpt) {
+            return {
+              success: false as const,
+              error: `Invalid duration (${nextDurationMonths} months) for ${targetAddOn.name}.`,
+            };
+          }
+          matchingOption = foundOpt;
+          nextDurationOptionId = foundOpt.id;
+        } else {
+          const nonDurationOpt =
+            targetAddOn.durationOptions.find((o: any) => (o.durationMonths ?? 0) === 0) ||
+            targetAddOn.durationOptions[0];
+          matchingOption = nonDurationOpt || null;
+          nextDurationOptionId = nonDurationOpt?.id || null;
+        }
+      }
+
+      // Commercial price comparison guard (protects verified payments & original invoice totals)
+      const isCatalogChanged =
+        (targetAddOn && targetAddOn.id !== purchase.addOnId) ||
+        (targetBillingModel === "RECURRING_DURATION" &&
+          nextDurationMonths !== purchase.durationMonths);
+
+      let commercialVariance = 0;
+      if (isCatalogChanged && matchingOption) {
+        const taxConfig = await getCompanyTaxConfig(tx);
+        const targetQty =
+          targetBillingModel === "ADHOC_HOURLY"
+            ? Number(
+                input.totalHoursPurchased !== undefined && input.totalHoursPurchased !== null
+                  ? input.totalHoursPurchased
+                  : purchase.quantity || 1
+              )
+            : 1;
+        const estimatedQuote = calculateAddOnLineAmounts({
+          billingModel: targetBillingModel,
+          taxMode: targetAddOn?.taxMode || "STANDARD_GST",
+          unitBaseAmount: Number(matchingOption.baseAmount || 0),
+          unitTotalAmount: Number(matchingOption.totalAmount || 0),
+          quantity: targetQty,
+          taxConfig,
+        });
+        commercialVariance = roundCurrency(
+          estimatedQuote.totalAmount - Number(purchase.totalAmount || 0)
+        );
+      }
+
+      if (Math.abs(commercialVariance) > 0.01 && !input.financialAdjustmentApproved) {
+        return {
+          success: false as const,
+          requiresFinancialAdjustmentConfirmation: true,
+          error: `This operational change alters the commercial catalog total by ₹${Math.abs(commercialVariance).toFixed(2)} compared to the original amount (₹${Number(purchase.totalAmount).toFixed(2)}). Historical payments and invoices are preserved immutable; confirm financial-adjustment acknowledgement to apply operational updates only.`,
+        };
+      }
+
+      // Resolve Start & End dates
+      let nextStartDate: Date | null = purchase.serviceStartDate
+        ? parseCalendarDateToUTC(purchase.serviceStartDate)
+        : null;
+      if (input.serviceStartDate !== undefined) {
+        if (input.serviceStartDate === null || input.serviceStartDate === "") {
+          nextStartDate = null;
+        } else {
+          const parsed = parseCalendarDateToUTC(input.serviceStartDate);
+          if (!parsed) {
+            return { success: false as const, error: "Invalid service start date." };
+          }
+          nextStartDate = parsed;
+        }
+      }
+
+      let nextExpiresAt: Date | null = purchase.expiresAt
+        ? parseCalendarDateToUTC(purchase.expiresAt) || new Date(purchase.expiresAt)
+        : null;
+      if (input.expiresAt !== undefined) {
+        if (input.expiresAt === null || input.expiresAt === "") {
+          if (targetBillingModel === "RECURRING_DURATION") {
+            return {
+              success: false as const,
+              error: "Service end date is required for duration-based add-ons.",
+            };
+          }
+          nextExpiresAt = null;
+        } else {
+          const parsed = parseCalendarDateToUTC(input.expiresAt);
+          if (!parsed) {
+            return { success: false as const, error: "Invalid service end date." };
+          }
+          nextExpiresAt = parsed;
+        }
+      }
+
+      if (nextStartDate && nextExpiresAt && nextExpiresAt.getTime() < nextStartDate.getTime()) {
+        return {
+          success: false as const,
+          error: "Service end date cannot be earlier than service start date.",
+        };
+      }
+
+      // Purchased hours & negative-balance guard
+      const hoursUsed = Number(purchase.hoursUsed || 0);
+      let nextTotalHours: number | null =
+        purchase.totalHoursPurchased !== null && purchase.totalHoursPurchased !== undefined
+          ? Number(purchase.totalHoursPurchased)
+          : null;
+      let nextHoursRemaining: number | null =
+        purchase.hoursRemaining !== null && purchase.hoursRemaining !== undefined
+          ? Number(purchase.hoursRemaining)
+          : null;
+
+      const isTargetHourly =
+        targetBillingModel === "HOUR_PACKAGE" || targetBillingModel === "ADHOC_HOURLY";
+
+      if (input.totalHoursPurchased !== undefined) {
+        if (input.totalHoursPurchased === null) {
+          if (isTargetHourly) {
+            return {
+              success: false as const,
+              error: "Purchased hours must be specified for hour-based services.",
+            };
+          }
+          nextTotalHours = null;
+          nextHoursRemaining = null;
+        } else {
+          const numHours = Number(input.totalHoursPurchased);
+          if (Number.isNaN(numHours) || numHours < 0) {
+            return {
+              success: false as const,
+              error: "Purchased hours cannot be negative.",
+            };
+          }
+          if (roundCurrency(numHours - hoursUsed) < 0) {
+            return {
+              success: false as const,
+              error: `Purchased hours (${numHours}) cannot be less than hours already used (${hoursUsed} hrs).`,
+            };
+          }
+          nextTotalHours = roundCurrency(numHours);
+          nextHoursRemaining = Math.max(0, roundCurrency(nextTotalHours - hoursUsed));
+        }
+      } else if (targetBillingModel === "RECURRING_DURATION") {
+        // Duration plans remain cleanly distinct from hourly packages
+        nextTotalHours = null;
+        nextHoursRemaining = null;
+      } else if (isTargetHourly && nextTotalHours === null) {
+        const defaultH =
+          matchingOption?.hoursIncluded ??
+          targetAddOn?.defaultHours ??
+          (targetBillingModel === "HOUR_PACKAGE" ? 10 : 1);
+        nextTotalHours = roundCurrency(Number(defaultH));
+        nextHoursRemaining = Math.max(0, roundCurrency(nextTotalHours - hoursUsed));
+      }
+
+      // Guard operational status transitions
+      let nextStatus = (input.status || purchase.status).trim().toUpperCase();
+      if (!ALLOWED_ADMIN_EDIT_STATUSES.has(nextStatus)) {
+        return {
+          success: false as const,
+          error: `Status "${nextStatus}" cannot be assigned directly via Edit.`,
+        };
+      }
+      if (purchase.paymentStatus !== "PAID" && nextStatus === "ACTIVE") {
+        return {
+          success: false as const,
+          error: "Unpaid purchases cannot be marked ACTIVE without payment verification.",
+        };
+      }
+
+      // Automatically recalculate ACTIVE <-> EXPIRED when dates or active status change on paid purchases
+      if (purchase.paymentStatus === "PAID" && nextStatus !== "CANCELLED") {
+        nextStatus = resolveEffectiveAddOnPurchaseStatus({
+          currentStatus: nextStatus,
+          paymentStatus: purchase.paymentStatus,
+          billingModel: targetBillingModel,
+          expiresAt: nextExpiresAt,
+          totalHoursPurchased: nextTotalHours,
+          hoursRemaining: nextHoursRemaining,
+          now,
+        });
+      }
+
+      const prevStartKey = parseCalendarDateKey(purchase.serviceStartDate);
+      const nextStartKey = parseCalendarDateKey(nextStartDate);
+      const prevEndKey = parseCalendarDateKey(purchase.expiresAt);
+      const nextEndKey = parseCalendarDateKey(nextExpiresAt);
+
+      const isSignificantChange =
+        isCatalogChanged ||
+        prevStartKey !== nextStartKey ||
+        prevEndKey !== nextEndKey ||
+        nextTotalHours !== (purchase.totalHoursPurchased ?? null) ||
+        nextStatus !== purchase.status;
+
+      if (isSignificantChange && input.confirmSignificantChanges === false) {
+        return {
+          success: false as const,
+          requiresConfirmation: true,
+          error: "Confirmation is required before saving significant purchase changes.",
+        };
+      }
+
+      const previousValues = {
+        addOnId: purchase.addOnId,
+        addOnName: purchase.addOnNameSnapshot,
+        billingModel: purchase.billingModel,
+        durationMonths: purchase.durationMonths ?? null,
+        serviceStartDate: prevStartKey,
+        expiresAt: prevEndKey,
+        totalHoursPurchased: purchase.totalHoursPurchased ?? null,
+        hoursUsed,
+        hoursRemaining: purchase.hoursRemaining ?? null,
+        status: purchase.status,
+        notes: purchase.notes ?? null,
+        adminRemarks: purchase.adminRemarks ?? null,
+      };
+
+      const nextNotes =
+        input.notes !== undefined ? input.notes?.trim() || null : purchase.notes;
+      const nextAdminRemarks =
+        input.adminRemarks !== undefined
+          ? input.adminRemarks?.trim() || null
+          : purchase.adminRemarks;
+
+      const updated = await tx.addOnPurchase.update({
+        where: { id: purchase.id },
+        data: {
+          addOnId: targetAddOn.id,
+          addOnNameSnapshot: targetAddOn.name,
+          billingModel: targetBillingModel,
+          durationOptionId: nextDurationOptionId,
+          durationMonths: nextDurationMonths,
+          serviceStartDate: nextStartDate,
+          expiresAt: nextExpiresAt,
+          totalHoursPurchased: nextTotalHours,
+          hoursRemaining: nextHoursRemaining,
+          notes: nextNotes,
+          adminRemarks: nextAdminRemarks,
+          status: nextStatus,
+        },
+        include: {
+          addOn: true,
+          durationOption: true,
+          invoice: true,
+        },
+      });
+
+      // Record hour delta in usage log if total hours changed
+      const prevRemaining = purchase.hoursRemaining ?? null;
+      if (
+        prevRemaining !== null &&
+        nextHoursRemaining !== null &&
+        Math.abs(nextHoursRemaining - prevRemaining) > 0.001
+      ) {
+        await tx.addOnHourUsageLog.create({
+          data: {
+            purchaseId: purchase.id,
+            hoursDelta: roundCurrency(nextHoursRemaining - prevRemaining),
+            hoursBefore: prevRemaining,
+            hoursAfter: nextHoursRemaining,
+            actionType: "ADMIN_ADJUSTMENT",
+            reason: `Purchase edit: ${cleanReason}`,
+            actorUserId,
+          },
+        });
+      }
+
+      const updatedValues = {
+        addOnId: updated.addOnId,
+        addOnName: updated.addOnNameSnapshot,
+        billingModel: updated.billingModel,
+        durationMonths: updated.durationMonths ?? null,
+        serviceStartDate: parseCalendarDateKey(updated.serviceStartDate),
+        expiresAt: parseCalendarDateKey(updated.expiresAt),
+        totalHoursPurchased: updated.totalHoursPurchased ?? null,
+        hoursUsed,
+        hoursRemaining: updated.hoursRemaining ?? null,
+        status: updated.status,
+        notes: updated.notes ?? null,
+        adminRemarks: updated.adminRemarks ?? null,
+      };
+
+      await tx.auditLog.create({
+        data: {
+          actorUserId,
+          action: "ADDON_PURCHASE_EDITED",
+          entityType: "AddOnPurchase",
+          entityId: purchase.id,
+          metadata: {
+            purchaseId: purchase.id,
+            purchaseNumber: purchase.purchaseNumber,
+            userId: purchase.userId,
+            memberId: purchase.user?.memberProfile?.memberId || null,
+            reason: cleanReason,
+            previousValues,
+            updatedValues,
+            financialRecordsPreserved: true,
+            originalTotalAmount: Number(purchase.totalAmount || 0),
+            commercialPriceVariance: commercialVariance,
+            completedVisitsPreserved: (purchase.careVisits || []).length,
+            editedAt: now.toISOString(),
+          },
+        },
+      });
+
+      return { success: true as const, purchase: updated };
+    });
+
+    return res;
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err?.message || "Failed to update add-on purchase.",
+    };
+  }
+}
+
 export async function getMemberAddOnsStateCore(userId: string, database: any = defaultDb) {
   await syncExpiredDurationAddOns(database).catch(() => {});
 
@@ -1134,7 +1719,7 @@ export async function getMemberAddOnsStateCore(userId: string, database: any = d
 export async function getAdminAddOnsDashboardDataCore(database: any = defaultDb) {
   await syncExpiredDurationAddOns(database).catch(() => {});
 
-  const [{ taxConfig, addOns }, purchases, refunds, addOnVisits, activeEmployees] = await Promise.all([
+  const [{ taxConfig, addOns }, purchases, refunds, addOnVisits, activeEmployees, auditLogs] = await Promise.all([
     getAddOnCatalogCore({ includeInactive: true }, database),
     database.addOnPurchase.findMany({
       orderBy: { createdAt: "desc" },
@@ -1202,7 +1787,39 @@ export async function getAdminAddOnsDashboardDataCore(database: any = defaultDb)
       select: { id: true, employeeId: true, firstName: true, lastName: true, designation: true },
       orderBy: { firstName: "asc" },
     }),
+    typeof database.auditLog?.findMany === "function"
+      ? database.auditLog.findMany({
+          where: {
+            entityType: "AddOnPurchase",
+          },
+          orderBy: { createdAt: "desc" },
+          take: 500,
+          include: {
+            actor: { select: { id: true, name: true, email: true } },
+          },
+        })
+      : Promise.resolve([]),
   ]);
+
+  const auditLogsByPurchase = new Map<string, any[]>();
+  for (const log of auditLogs || []) {
+    const arr = auditLogsByPurchase.get(log.entityId) || [];
+    arr.push({
+      id: log.id,
+      action: log.action,
+      actorUserId: log.actorUserId || null,
+      actorName: log.actor?.name || log.actor?.email || log.actorUserId || "System",
+      actorEmail: log.actor?.email || null,
+      metadata: log.metadata || null,
+      createdAt: log.createdAt,
+    });
+    auditLogsByPurchase.set(log.entityId, arr);
+  }
+
+  const enrichedPurchases = (purchases || []).map((p: any) => ({
+    ...p,
+    editLogs: auditLogsByPurchase.get(p.id) || [],
+  }));
 
   // Build Revenue & Usage Reports reconciled from verified purchases
   const salesByServiceMap = new Map<string, { name: string; count: number; base: number; tax: number; total: number }>();
@@ -1290,7 +1907,7 @@ export async function getAdminAddOnsDashboardDataCore(database: any = defaultDb)
   return {
     taxConfig,
     addOns,
-    purchases: purchases || [],
+    purchases: enrichedPurchases,
     refunds: refunds || [],
     addOnVisits: addOnVisits || [],
     employees: activeEmployees || [],

@@ -86,6 +86,7 @@ export default async function AdminAddOnsPage() {
         id: p.id,
         purchaseNumber: p.purchaseNumber,
         userId: p.userId,
+        addOnId: p.addOnId,
         addOnNameSnapshot: p.addOnNameSnapshot,
         billingModel: p.billingModel,
         durationMonths: p.durationMonths ?? null,
@@ -105,8 +106,10 @@ export default async function AdminAddOnsPage() {
         source: p.source,
         purchasedAt: new Date(p.purchasedAt).toISOString(),
         activatedAt: p.activatedAt ? new Date(p.activatedAt).toISOString() : null,
+        serviceStartDate: p.serviceStartDate ? new Date(p.serviceStartDate).toISOString() : null,
         expiresAt: p.expiresAt ? new Date(p.expiresAt).toISOString() : null,
         notes: p.notes || null,
+        adminRemarks: p.adminRemarks || null,
         memberName,
         memberId: mp?.memberId || null,
         memberEmail: p.user?.email || null,
@@ -149,6 +152,15 @@ export default async function AdminAddOnsPage() {
           providerRefundId: r.providerRefundId || null,
           createdAt: new Date(r.createdAt).toISOString(),
         })),
+        editLogs: (p.editLogs || []).map((l: any) => ({
+          id: l.id,
+          action: l.action,
+          actorUserId: l.actorUserId || null,
+          actorName: l.actorName || "Admin",
+          actorEmail: l.actorEmail || null,
+          metadata: l.metadata || null,
+          createdAt: new Date(l.createdAt).toISOString(),
+        })),
       };
     }),
     addOnVisits: raw.addOnVisits.map((v: any) => ({
@@ -183,6 +195,7 @@ export default async function AdminAddOnsPage() {
     canManagePlan ||
     canVerifyPayment ||
     Boolean(userPerms?.has(PERMISSIONS.MEMBER_EDIT));
+  const canEditPurchase = isOwner || canManagePlan || canVerifyPayment;
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
@@ -193,6 +206,7 @@ export default async function AdminAddOnsPage() {
           canVerifyPayment,
           canScheduleVisit,
           canCreateManual,
+          canEditPurchase,
         }}
       />
     </div>

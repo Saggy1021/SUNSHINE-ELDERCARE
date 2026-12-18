@@ -44,6 +44,7 @@ export default async function DashboardPage({
             status: true,
             paymentStatus: true,
             approvalStatus: true,
+            serviceStartDate: true,
             expiresAt: true,
             totalHoursPurchased: true,
             hoursRemaining: true,
@@ -366,9 +367,9 @@ export default async function DashboardPage({
                 </div>
                 <p className="text-slate-600">
                   {a.billingModel === "RECURRING_DURATION"
-                    ? `Independent Expiry: ${a.expiresAt ? new Date(a.expiresAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "Active"}`
+                    ? `${a.serviceStartDate ? `Valid ${formatDisplayDate(a.serviceStartDate)} – ` : "Independent Expiry: "}${a.expiresAt ? formatDisplayDate(a.expiresAt) : "Active"}`
                     : a.totalHoursPurchased !== null
-                    ? `Balance: ${a.hoursRemaining ?? 0} / ${a.totalHoursPurchased} hrs remaining`
+                    ? `Balance: ${a.hoursRemaining ?? 0} / ${a.totalHoursPurchased} hrs remaining${a.expiresAt ? ` · Valid until ${formatDisplayDate(a.expiresAt)}` : ""}`
                     : "Active"}
                 </p>
               </div>

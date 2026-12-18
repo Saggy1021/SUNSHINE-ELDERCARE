@@ -548,9 +548,9 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
                       <p className="text-xs text-slate-500 mt-0.5">
                         ₹{Number(addon.totalAmount).toLocaleString("en-IN")} •{" "}
                         {addon.billingModel === "RECURRING_DURATION"
-                          ? `Expires ${addon.expiresAt ? new Date(addon.expiresAt).toLocaleDateString("en-IN") : "Pending activation"}`
+                          ? `${addon.serviceStartDate ? `From ${formatMembershipDate(addon.serviceStartDate)} · ` : ""}Expires ${addon.expiresAt ? formatMembershipDate(addon.expiresAt) : "Pending activation"}`
                           : addon.totalHoursPurchased !== null
-                          ? `${addon.hoursRemaining ?? 0} / ${addon.totalHoursPurchased} hrs remaining`
+                          ? `${addon.hoursRemaining ?? 0} / ${addon.totalHoursPurchased} hrs remaining${addon.expiresAt ? ` · Valid until ${formatMembershipDate(addon.expiresAt)}` : ""}`
                           : `${addon.quantity} unit(s)`}
                       </p>
                     </div>

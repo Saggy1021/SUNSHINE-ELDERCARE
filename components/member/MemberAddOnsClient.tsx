@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
+import { formatCalendarDate } from "@/lib/utils/calendar-date";
 import { createMemberAddOnCheckoutAction } from "@/app/actions/add-ons";
 
 export interface SerializedMemberAddOnsState {
@@ -59,7 +60,9 @@ export interface SerializedMemberAddOnsState {
     paymentStatus: string;
     purchasedAt: string;
     activatedAt: string | null;
+    serviceStartDate: string | null;
     expiresAt: string | null;
+    notes: string | null;
     invoice: {
       id: string;
       invoiceNumber: string | null;
@@ -90,12 +93,8 @@ function formatINR(val: number): string {
 
 function formatDate(iso: string | null): string {
   if (!iso) return "Pending";
-  return new Date(iso).toLocaleDateString("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    timeZone: "Asia/Kolkata",
-  });
+  const cal = formatCalendarDate(iso, "short");
+  return cal === "-" ? "Pending" : cal;
 }
 
 export function MemberAddOnsClient({ data }: { data: SerializedMemberAddOnsState }) {
@@ -225,13 +224,17 @@ export function MemberAddOnsClient({ data }: { data: SerializedMemberAddOnsState
                 </div>
 
                 {p.billingModel === "RECURRING_DURATION" ? (
-                  <div className="grid grid-cols-2 gap-2 bg-slate-50 rounded-lg p-3 text-xs">
+                  <div className="grid grid-cols-3 gap-2 bg-slate-50 rounded-lg p-3 text-xs">
                     <div>
                       <span className="text-slate-500 block">Duration</span>
                       <span className="font-semibold text-slate-900">{p.durationMonths} Month(s)</span>
                     </div>
                     <div>
-                      <span className="text-slate-500 block">Independent Expiry</span>
+                      <span className="text-slate-500 block">Start Date</span>
+                      <span className="font-semibold text-slate-900">{formatDate(p.serviceStartDate || p.activatedAt)}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Valid Until</span>
                       <span className="font-semibold text-slate-900">{formatDate(p.expiresAt)}</span>
                     </div>
                   </div>
@@ -256,6 +259,12 @@ export function MemberAddOnsClient({ data }: { data: SerializedMemberAddOnsState
                         }}
                       />
                     </div>
+                    {(p.serviceStartDate || p.expiresAt) && (
+                      <div className="flex justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-200/70">
+                        <span>Start: {formatDate(p.serviceStartDate || p.activatedAt)}</span>
+                        <span>{p.expiresAt ? `Valid Until: ${formatDate(p.expiresAt)}` : "No Fixed Expiry"}</span>
+                      </div>
+                    )}
                   </div>
                 ) : null}
 
@@ -437,11 +446,29 @@ export function MemberAddOnsClient({ data }: { data: SerializedMemberAddOnsState
                         <div className="text-xs text-slate-500">{formatDate(p.purchasedAt)}</div>
                       </td>
                       <td className="px-4 py-3 text-xs">
-                        {p.billingModel === "RECURRING_DURATION"
-                          ? `Expires ${formatDate(p.expiresAt)}`
-                          : p.totalHoursPurchased !== null
-                          ? `${p.hoursRemaining ?? 0} / ${p.totalHoursPurchased} hrs left`
-                          : "—"}
+                        {p.billingModel === "RECURRING_DURATION" ? (
+                          <div>
+                            <div className="font-medium text-slate-800">
+                              {p.serviceStartDate ? `${formatDate(p.serviceStartDate)} – ` : ""}
+                              {formatDate(p.expiresAt)}
+                            </div>
+                            <div className="text-[11px] text-slate-400">{p.durationMonths} Month(s)</div>
+                          </div>
+                        ) : p.totalHoursPurchased !== null ? (
+                          <div>
+                            <div className="font-medium text-slate-800">
+                              {p.hoursRemaining ?? 0} / {p.totalHoursPurchased} hrs left
+                            </div>
+                            {(p.serviceStartDate || p.expiresAt) && (
+                              <div className="text-[11px] text-slate-400">
+                                {p.serviceStartDate ? `From ${formatDate(p.serviceStartDate)}` : ""}
+                                {p.expiresAt ? `${p.serviceStartDate ? " · " : ""}Until ${formatDate(p.expiresAt)}` : ""}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          "—"
+                        )}
                       </td>
                       <td className="px-4 py-3 text-right font-semibold">{formatINR(p.totalAmount)}</td>
                       <td className="px-4 py-3 text-xs">{p.paymentStatus}</td>
