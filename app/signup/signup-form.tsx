@@ -404,6 +404,15 @@ export function SignupForm({ addOns = [] }: { addOns?: any[] }) {
                       {addon.description && (
                         <div className="text-xs text-foreground/70 mt-0.5">{addon.description}</div>
                       )}
+                      {addon.billingModel === 'RECURRING_DURATION' && (
+                        <div className="text-[11px] font-semibold text-amber-800 mt-1">
+                          {addon.slug === 'oha-lite'
+                            ? 'Includes 5 dedicated service hours per month.'
+                            : addon.slug === 'oha'
+                            ? 'Includes 10 dedicated service hours per month.'
+                            : null}
+                        </div>
+                      )}
                       <div className="text-xs font-semibold text-primary mt-1">
                         From ₹{Number(addon.price).toLocaleString('en-IN')}
                       </div>

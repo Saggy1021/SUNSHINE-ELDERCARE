@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 import { db as defaultDb } from "@/lib/db";
 import { carePricingService } from "@/lib/services/care-plans";
 import { taxService } from "@/lib/services/tax";
-import { ensureAddOnCatalogSeeded } from "@/lib/services/add-ons/catalog";
+import { ensureAddOnCatalogSeeded, resolveAddOnServiceHours } from "@/lib/services/add-ons/catalog";
 import { previewAddOnQuoteCore } from "@/lib/services/add-ons/purchases";
 import { roundCurrency } from "@/lib/services/add-ons/tax-config";
 import { logger } from "@/lib/logger";
@@ -146,15 +146,18 @@ export async function createCombinedCheckoutOrderCore(
           addOnIdOrSlug: item.addOnIdOrSlug,
           durationMonths: item.durationMonths ?? undefined,
           quantity: item.quantity ?? 1,
+          allowAdminOnly: false,
         },
         database
       );
       if (!qRes.success) {
         return { success: false, error: qRes.error, correlationId };
       }
-      const unitHours = qRes.option.hoursIncluded ?? qRes.addOn.defaultHours ?? null;
-      const totalHoursPurchased =
-        unitHours !== null ? roundCurrency(Number(unitHours) * qRes.quantity) : null;
+      const { unitHours, totalHoursPurchased } = resolveAddOnServiceHours({
+        addOn: qRes.addOn,
+        option: qRes.option,
+        quantity: qRes.quantity,
+      });
       quotedAddOns.push({
         addOn: qRes.addOn,
         option: qRes.option,

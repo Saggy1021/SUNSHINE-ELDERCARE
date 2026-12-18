@@ -369,7 +369,9 @@ export function PriceCalculator({
                         <span className="font-semibold text-foreground">{item.name}</span>
                         <span className="block text-[11px] text-foreground/60">
                           {item.billingModel === 'RECURRING_DURATION'
-                            ? `${item.durationMonths} Month${(item.durationMonths || 1) > 1 ? 's' : ''}`
+                            ? `${item.durationMonths} Month${(item.durationMonths || 1) > 1 ? 's' : ''}${
+                                item.hoursIncluded ? ` · ${item.hoursIncluded} dedicated hrs included` : ''
+                              }`
                             : item.billingModel === 'ADHOC_HOURLY'
                             ? `${item.quantity} Hour${item.quantity > 1 ? 's' : ''}`
                             : `${item.hoursIncluded || 10} Hours Package`}

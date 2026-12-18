@@ -95,6 +95,34 @@ function makeMockDb() {
         ],
       },
       {
+        id: "addon-oha",
+        slug: "oha",
+        name: "OHA",
+        description: "Comprehensive OHA (10 dedicated service hours/month)",
+        price: 5900,
+        billingModel: "RECURRING_DURATION",
+        taxMode: "STANDARD_GST",
+        defaultHours: 10,
+        requiresScheduling: true,
+        requiresApproval: false,
+        allowMultipleActive: true,
+        active: true,
+        sortOrder: 2,
+        options: [
+          {
+            id: "opt-oha-1",
+            addOnId: "addon-oha",
+            durationMonths: 1,
+            hoursIncluded: 10,
+            baseAmount: new Prisma.Decimal(5900),
+            taxRate: new Prisma.Decimal(0),
+            taxAmount: new Prisma.Decimal(0),
+            totalAmount: new Prisma.Decimal(5900),
+            active: true,
+          },
+        ],
+      },
+      {
         id: "addon-adhoc",
         slug: "adhoc-oha",
         name: "Adhoc OHA - 1 Hour",
@@ -500,8 +528,20 @@ async function runTests() {
   assert.strictEqual(parsedCb.selections[1].quantity, 2);
   console.log("  ✓ Checkout callback parameters preserved identically");
 
-  // 2. Combined Order Creation + Idempotency
+  // 2. Combined Order Creation + Idempotency (and admin-only rejection)
   console.log("[2] Verifying atomic combined order creation & idempotency...");
+  const blockedPublicAdhoc = await createCombinedCheckoutOrderCore(
+    {
+      userId: "usr-checkout-1",
+      planSlug: "shield-shine",
+      variantType: "SINGLE",
+      months: 1,
+      addOns: [{ addOnIdOrSlug: "addon-adhoc", quantity: 2 }],
+    },
+    mockDb
+  );
+  assert.strictEqual(blockedPublicAdhoc.success, false, "Admin-only hourly add-on must be rejected on public checkout");
+
   const order1 = await createCombinedCheckoutOrderCore(
     {
       userId: "usr-checkout-1",
@@ -510,7 +550,7 @@ async function runTests() {
       months: 1,
       addOns: [
         { addOnIdOrSlug: "addon-oha-lite", durationMonths: 1, quantity: 1 },
-        { addOnIdOrSlug: "addon-adhoc", quantity: 2 },
+        { addOnIdOrSlug: "addon-oha", durationMonths: 1, quantity: 1 },
       ],
       idempotencyKey: "idem-pubchk-test-1",
       correlationId: "chk_test_corr_1",
@@ -519,12 +559,13 @@ async function runTests() {
   );
   assert.strictEqual(order1.success, true);
   assert.strictEqual(order1.invoice.source, "PUBLIC_CHECKOUT");
-  // Shield Shine (4720) + OHA Lite 1M (2950) + Adhoc OHA x2 (424 * 2 = 848, GST Rs 0 since non-GST registered) = 8518
-  assert.strictEqual(Number(order1.invoice.total), 8518);
+  // Shield Shine (4720) + OHA Lite 1M (2950) + OHA 1M (5900) = 13570
+  assert.strictEqual(Number(order1.invoice.total), 13570);
   assert.strictEqual(state.invoiceLineItems.length, 3, "Must preserve 3 distinct line items");
   assert.strictEqual(state.addOnPurchases.length, 2, "Must preserve 2 distinct add-on records");
   assert.strictEqual(state.addOnPurchases[0].approvalStatus, "PENDING_APPROVAL");
-  assert.strictEqual(state.addOnPurchases[1].totalHoursPurchased, 2);
+  assert.strictEqual(state.addOnPurchases[0].totalHoursPurchased, 5);
+  assert.strictEqual(state.addOnPurchases[1].totalHoursPurchased, 10);
 
   // Retry with identical idempotencyKey creates ZERO duplicates
   const orderRetry = await createCombinedCheckoutOrderCore(

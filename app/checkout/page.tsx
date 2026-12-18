@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { pricingService } from '@/lib/services/pricing'
 import { carePricingService } from '@/lib/services/care-plans'
 import { taxService } from '@/lib/services/tax'
-import { ensureAddOnCatalogSeeded } from '@/lib/services/add-ons/catalog'
+import { ensureAddOnCatalogSeeded, resolveAddOnServiceHours } from '@/lib/services/add-ons/catalog'
 import { previewAddOnQuoteCore } from '@/lib/services/add-ons/purchases'
 import { getCompanyTaxConfig, roundCurrency } from '@/lib/services/add-ons/tax-config'
 import {
@@ -71,16 +71,16 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
               addOnIdOrSlug: sel.addOnId,
               durationMonths: sel.durationMonths ?? undefined,
               quantity: sel.quantity ?? 1,
+              allowAdminOnly: false,
             },
             db
           )
           if (!q.success) continue
-          const hoursIncluded =
-            q.option.hoursIncluded !== null && q.option.hoursIncluded !== undefined
-              ? roundCurrency(Number(q.option.hoursIncluded) * q.quantity)
-              : q.addOn.defaultHours
-              ? roundCurrency(Number(q.addOn.defaultHours) * q.quantity)
-              : null
+          const { totalHoursPurchased: hoursIncluded } = resolveAddOnServiceHours({
+            addOn: q.addOn,
+            option: q.option,
+            quantity: q.quantity,
+          })
 
           addOnItems.push({
             addOnId: q.addOn.id,

@@ -51,7 +51,7 @@ function formatINR(amount: number) {
 
 export function MembershipDetailConfigurator({
   plan,
-  addOns,
+  addOns: rawAddOns,
   gstRegistered,
   gstRatePercent,
   isAuthenticated,
@@ -60,6 +60,11 @@ export function MembershipDetailConfigurator({
   initialAddOnConfig,
   initialAddOnsRaw,
 }: MembershipDetailConfiguratorProps) {
+  const addOns = rawAddOns.filter((a) => {
+    const slug = String(a.slug || '').toLowerCase().trim()
+    if (slug === 'oha-10-hours' || slug === 'adhoc-oha-1-hour') return false
+    return a.billingModel === 'RECURRING_DURATION'
+  })
   const parsedInitialSelections = decodeAddOnConfigParam(initialAddOnConfig, initialAddOnsRaw)
   const resolvedInitialSelections: SelectedPublicAddOn[] = parsedInitialSelections
     .map((sel) => {
@@ -305,6 +310,26 @@ export function MembershipDetailConfigurator({
                 const amounts = computeCardDisplayAmounts(addon)
                 const selectedDur = durationChoiceById[addon.id] || addon.options[0]?.durationMonths || 1
                 const currentQty = Math.max(1, quantityById[addon.id] || 1)
+                const slug = String(addon.slug || '').toLowerCase().trim()
+                const monthlyHours =
+                  slug === 'oha-lite'
+                    ? 5
+                    : slug === 'oha'
+                    ? 10
+                    : addon.defaultHours ?? null
+                const selectedOpt =
+                  addon.options.find((o) => o.durationMonths === selectedDur) || addon.options[0]
+                const totalIncludedHours =
+                  selectedOpt?.hoursIncluded ??
+                  (monthlyHours !== null ? monthlyHours * selectedDur : null)
+                const allocationLine =
+                  monthlyHours === 5
+                    ? 'Includes 5 dedicated service hours per month.'
+                    : monthlyHours === 10
+                    ? 'Includes 10 dedicated service hours per month.'
+                    : monthlyHours !== null
+                    ? `Includes ${monthlyHours} dedicated service hours per month.`
+                    : null
 
                 return (
                   <div
@@ -316,7 +341,7 @@ export function MembershipDetailConfigurator({
                     }`}
                   >
                     <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-                      <div className="space-y-1.5 flex-1">
+                      <div className="space-y-2 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <h3 className="font-display text-lg font-bold text-foreground">
                             {addon.name}
@@ -332,6 +357,17 @@ export function MembershipDetailConfigurator({
                         <p className="text-xs text-foreground/70 leading-relaxed">
                           {addon.description || 'Optional Sunshine Eldercare On-Call Home Assistant support.'}
                         </p>
+                        {allocationLine && (
+                          <div className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-gold/40 bg-[#091329] px-3 py-1.5 text-xs font-medium text-white shadow-xs">
+                            <Clock className="h-3.5 w-3.5 text-gold shrink-0" />
+                            <span>{allocationLine}</span>
+                            {totalIncludedHours !== null && (
+                              <span className="rounded bg-gold/20 px-1.5 py-0.5 text-[11px] font-semibold text-gold">
+                                {totalIncludedHours} hrs total for {selectedDur}M
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
 
                       <div className="text-left sm:text-right shrink-0">

@@ -88,6 +88,32 @@ function createApplicationMockDb() {
         ],
       },
       {
+        id: "addon-oha",
+        slug: "oha",
+        name: "OHA",
+        price: 5900,
+        billingModel: "RECURRING_DURATION",
+        taxMode: "STANDARD_GST",
+        defaultHours: 10,
+        requiresScheduling: true,
+        allowMultipleActive: true,
+        active: true,
+        sortOrder: 2,
+        options: [
+          {
+            id: "opt-oha-1",
+            addOnId: "addon-oha",
+            durationMonths: 1,
+            hoursIncluded: 10,
+            baseAmount: new Prisma.Decimal(5000),
+            taxRate: new Prisma.Decimal(18),
+            taxAmount: new Prisma.Decimal(900),
+            totalAmount: new Prisma.Decimal(5900),
+            active: true,
+          },
+        ],
+      },
+      {
         id: "addon-adhoc",
         slug: "adhoc-oha",
         name: "Adhoc OHA - 1 Hour",
@@ -386,6 +412,20 @@ async function runTests() {
     services: [{ serviceName: "Daily Check-in", serviceNote: null }],
   });
 
+  // Admin-only hourly add-ons cannot be submitted via customer membership applications
+  const blockedAppSubmit = await submitMembershipApplicationCore(
+    {
+      userId: "usr-app-1",
+      planSlug: "shield-shine",
+      variantType: "SINGLE",
+      months: 1,
+      addOns: [{ addOnIdOrSlug: "addon-adhoc", quantity: 2 }],
+    },
+    mockDb
+  );
+  assert.strictEqual(blockedAppSubmit.success, false);
+  assert.ok((blockedAppSubmit.error || "").includes("administrative service"));
+
   // 1. Customer submits application -> zero invoices / zero Razorpay orders created
   console.log("[1] Customer submits application (zero payable orders or Razorpay sessions)...");
   const submitRes = await submitMembershipApplicationCore(
@@ -396,7 +436,7 @@ async function runTests() {
       months: 1,
       addOns: [
         { addOnIdOrSlug: "addon-oha-lite", durationMonths: 1, quantity: 1 },
-        { addOnIdOrSlug: "addon-adhoc", quantity: 2 },
+        { addOnIdOrSlug: "addon-oha", durationMonths: 1, quantity: 1 },
       ],
       applicantNotes: "Prefer morning visits",
       idempotencyKey: "app-idem-1",

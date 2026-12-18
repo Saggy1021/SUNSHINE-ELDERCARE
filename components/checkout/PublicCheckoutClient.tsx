@@ -320,6 +320,10 @@ export function PublicCheckoutClient({
                         {item.billingModel === 'RECURRING_DURATION'
                           ? `${item.durationMonths} Month${
                               (item.durationMonths || 1) > 1 ? 's' : ''
+                            }${
+                              item.hoursIncluded
+                                ? ` · ${item.hoursIncluded} dedicated service hours included`
+                                : ''
                             }`
                           : item.billingModel === 'ADHOC_HOURLY'
                           ? `${item.quantity} Hour${item.quantity > 1 ? 's' : ''}`

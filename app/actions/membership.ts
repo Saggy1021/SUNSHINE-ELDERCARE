@@ -163,7 +163,7 @@ export async function submitRenewalRequest(
 
 export async function getActiveAddOns() {
   const { getAddOnCatalogCore } = await import('@/lib/services/add-ons/catalog')
-  const { addOns } = await getAddOnCatalogCore({ includeInactive: false }, db)
+  const { addOns } = await getAddOnCatalogCore({ includeInactive: false, publicOnly: true }, db)
   return addOns.map((a: any) => ({
     id: a.id,
     slug: a.slug || '',

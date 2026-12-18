@@ -44,7 +44,7 @@ export default async function CarePlanDetailPage({ params, searchParams }: Props
 
   const [catalog, addOnCatalogRes] = await Promise.all([
     carePricingService.getCatalog(),
-    getAddOnCatalogCore({ includeInactive: false }, db),
+    getAddOnCatalogCore({ includeInactive: false, publicOnly: true }, db),
   ])
   const plan = catalog.find((p) => p.slug === slug)
 

@@ -45,7 +45,7 @@ async function requireAdminPermission(permissions: PermissionCode[]) {
 
 export async function getPublicAddOnCatalogAction() {
   const [catalog, taxConfig] = await Promise.all([
-    getAddOnCatalogCore({ includeInactive: false }, db),
+    getAddOnCatalogCore({ includeInactive: false, publicOnly: true }, db),
     getCompanyTaxConfig(db),
   ]);
   return { success: true, catalog: catalog.addOns, taxConfig };
@@ -61,6 +61,7 @@ export async function previewAddOnQuoteAction(input: {
       addOnIdOrSlug: input.addOnIdOrSlug,
       durationMonths: input.durationMonths ?? undefined,
       quantity: input.quantity ?? undefined,
+      allowAdminOnly: false,
     },
     db
   );

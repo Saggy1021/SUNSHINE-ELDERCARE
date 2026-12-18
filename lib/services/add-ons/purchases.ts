@@ -11,6 +11,8 @@ import { RazorpayAdapter } from "@/lib/services/payment/razorpay-adapter";
 import {
   ensureAddOnCatalogSeeded,
   getAddOnCatalogCore,
+  isAdminOnlyAddOn,
+  resolveAddOnServiceHours,
 } from "./catalog";
 import {
   calculateAddOnLineAmounts,
@@ -151,6 +153,7 @@ export async function previewAddOnQuoteCore(
     addOnIdOrSlug: string;
     durationMonths?: number;
     quantity?: number;
+    allowAdminOnly?: boolean;
   },
   database: any = defaultDb
 ): Promise<
@@ -182,6 +185,13 @@ export async function previewAddOnQuoteCore(
 
   if (!addOn || !addOn.active) {
     return { success: false, error: "Selected add-on service is unavailable." };
+  }
+
+  if (params.allowAdminOnly === false && isAdminOnlyAddOn(addOn)) {
+    return {
+      success: false,
+      error: `${addOn.name} is an administrative service and cannot be self-selected publicly.`,
+    };
   }
 
   const isDuration = addOn.billingModel === "RECURRING_DURATION";
@@ -264,6 +274,7 @@ export async function createAddOnPurchaseOrderCore(
       addOnIdOrSlug: input.addOnIdOrSlug,
       durationMonths: input.durationMonths,
       quantity: input.quantity,
+      allowAdminOnly: source === "ADMIN_MANUAL",
     },
     database
   );
@@ -338,9 +349,11 @@ export async function createAddOnPurchaseOrderCore(
         null;
 
       const purchaseNumber = await allocateAddOnPurchaseNumber(tx);
-      const unitHours = option.hoursIncluded ?? addOn.defaultHours ?? null;
-      const totalHoursPurchased =
-        unitHours !== null ? roundCurrency(Number(unitHours) * quantity) : null;
+      const { unitHours, totalHoursPurchased } = resolveAddOnServiceHours({
+        addOn,
+        option,
+        quantity,
+      });
 
       const labelSuffix =
         addOn.billingModel === "RECURRING_DURATION"
@@ -571,6 +584,7 @@ export async function attachRenewalAddOnsToInvoiceCore(
         addOnIdOrSlug: item.addOnIdOrSlug,
         durationMonths: item.durationMonths ?? undefined,
         quantity: item.quantity ?? 1,
+        allowAdminOnly: orderSource !== "PUBLIC_CHECKOUT",
       },
       database
     );
@@ -627,9 +641,11 @@ export async function attachRenewalAddOnsToInvoiceCore(
 
       const { addOn, option, quantity, quote, idempotencyKey } = qItem;
       const purchaseNumber = await allocateAddOnPurchaseNumber(tx);
-      const unitHours = option.hoursIncluded ?? addOn.defaultHours ?? null;
-      const totalHoursPurchased =
-        unitHours !== null ? roundCurrency(Number(unitHours) * quantity) : null;
+      const { unitHours, totalHoursPurchased } = resolveAddOnServiceHours({
+        addOn,
+        option,
+        quantity,
+      });
 
       const labelSuffix =
         addOn.billingModel === "RECURRING_DURATION"
@@ -1503,10 +1519,22 @@ export async function adminEditAddOnPurchaseCore(
           nextTotalHours = roundCurrency(numHours);
           nextHoursRemaining = Math.max(0, roundCurrency(nextTotalHours - hoursUsed));
         }
-      } else if (targetBillingModel === "RECURRING_DURATION") {
-        // Duration plans remain cleanly distinct from hourly packages
-        nextTotalHours = null;
-        nextHoursRemaining = null;
+      } else if (isCatalogChanged) {
+        const hoursInfo = resolveAddOnServiceHours({
+          addOn: targetAddOn,
+          option: matchingOption,
+          quantity: purchase.quantity,
+        });
+        if (hoursInfo.totalHoursPurchased !== null) {
+          if (roundCurrency(hoursInfo.totalHoursPurchased - hoursUsed) < 0) {
+            return {
+              success: false as const,
+              error: `Updated service hours (${hoursInfo.totalHoursPurchased} hrs) cannot be less than hours already used (${hoursUsed} hrs).`,
+            };
+          }
+          nextTotalHours = hoursInfo.totalHoursPurchased;
+          nextHoursRemaining = Math.max(0, roundCurrency(nextTotalHours - hoursUsed));
+        }
       } else if (isTargetHourly && nextTotalHours === null) {
         const defaultH =
           matchingOption?.hoursIncluded ??
@@ -1683,7 +1711,7 @@ export async function getMemberAddOnsStateCore(userId: string, database: any = d
   await syncExpiredDurationAddOns(database).catch(() => {});
 
   const [{ taxConfig, addOns }, purchases, subscription] = await Promise.all([
-    getAddOnCatalogCore({ includeInactive: false }, database),
+    getAddOnCatalogCore({ includeInactive: false, publicOnly: true }, database),
     database.addOnPurchase.findMany({
       where: { userId },
       orderBy: { createdAt: "desc" },

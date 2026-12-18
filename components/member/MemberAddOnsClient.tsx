@@ -224,19 +224,44 @@ export function MemberAddOnsClient({ data }: { data: SerializedMemberAddOnsState
                 </div>
 
                 {p.billingModel === "RECURRING_DURATION" ? (
-                  <div className="grid grid-cols-3 gap-2 bg-slate-50 rounded-lg p-3 text-xs">
-                    <div>
-                      <span className="text-slate-500 block">Duration</span>
-                      <span className="font-semibold text-slate-900">{p.durationMonths} Month(s)</span>
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-3 gap-2 bg-slate-50 rounded-lg p-3 text-xs">
+                      <div>
+                        <span className="text-slate-500 block">Duration</span>
+                        <span className="font-semibold text-slate-900">{p.durationMonths} Month(s)</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">Start Date</span>
+                        <span className="font-semibold text-slate-900">{formatDate(p.serviceStartDate || p.activatedAt)}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">Valid Until</span>
+                        <span className="font-semibold text-slate-900">{formatDate(p.expiresAt)}</span>
+                      </div>
                     </div>
-                    <div>
-                      <span className="text-slate-500 block">Start Date</span>
-                      <span className="font-semibold text-slate-900">{formatDate(p.serviceStartDate || p.activatedAt)}</span>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block">Valid Until</span>
-                      <span className="font-semibold text-slate-900">{formatDate(p.expiresAt)}</span>
-                    </div>
+                    {p.totalHoursPurchased !== null && (
+                      <div className="bg-slate-50 rounded-lg p-3 text-xs space-y-1.5">
+                        <div className="flex justify-between">
+                          <span className="text-slate-600 flex items-center gap-1">
+                            <Clock className="h-3.5 w-3.5 text-[#B08A4A]" /> Included Service Hours
+                          </span>
+                          <span className="font-bold text-slate-900">
+                            {p.hoursRemaining ?? 0} / {p.totalHoursPurchased} hrs
+                          </span>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                          <div
+                            className="h-full bg-emerald-600 rounded-full"
+                            style={{
+                              width: `${Math.min(
+                                100,
+                                Math.max(0, ((p.hoursRemaining ?? 0) / p.totalHoursPurchased) * 100)
+                              )}%`,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ) : p.totalHoursPurchased !== null ? (
                   <div className="space-y-2 bg-slate-50 rounded-lg p-3 text-xs">
@@ -304,6 +329,13 @@ export function MemberAddOnsClient({ data }: { data: SerializedMemberAddOnsState
                       <p className="text-xs text-slate-500 mt-1">
                         {svc.description || "Supplementary Sunshine Eldercare add-on service."}
                       </p>
+                      {(svc.slug === "oha-lite" || svc.slug === "oha" || svc.defaultHours) &&
+                        svc.billingModel === "RECURRING_DURATION" && (
+                          <p className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-[#091329] px-2.5 py-1 text-[11px] font-semibold text-[#F6E2B3]">
+                            <Clock className="h-3 w-3 text-[#B08A4A]" />
+                            Includes {svc.slug === "oha-lite" ? 5 : svc.slug === "oha" ? 10 : svc.defaultHours} dedicated service hours per month.
+                          </p>
+                        )}
                     </div>
                     <span className="shrink-0 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
                       {svc.billingModel === "RECURRING_DURATION"

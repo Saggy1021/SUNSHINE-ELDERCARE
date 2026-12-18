@@ -90,6 +90,7 @@ export async function calculatePublicPlanAndAddOnsAction(input: {
     const { db } = await import('@/lib/db')
     const { getCompanyTaxConfig, roundCurrency } = await import('@/lib/services/add-ons/tax-config')
     const { previewAddOnQuoteCore } = await import('@/lib/services/add-ons/purchases')
+    const { resolveAddOnServiceHours } = await import('@/lib/services/add-ons/catalog')
 
     const taxConfig = await getCompanyTaxConfig(db)
 
@@ -125,18 +126,18 @@ export async function calculatePublicPlanAndAddOnsAction(input: {
           addOnIdOrSlug: reqItem.addOnIdOrSlug,
           durationMonths: reqItem.durationMonths ?? undefined,
           quantity: reqItem.quantity ?? 1,
+          allowAdminOnly: false,
         },
         db
       )
       if (!q.success) {
         return { success: false as const, error: q.error }
       }
-      const hoursIncluded =
-        q.option.hoursIncluded !== null && q.option.hoursIncluded !== undefined
-          ? roundCurrency(Number(q.option.hoursIncluded) * q.quantity)
-          : q.addOn.defaultHours
-          ? roundCurrency(Number(q.addOn.defaultHours) * q.quantity)
-          : null
+      const { totalHoursPurchased: hoursIncluded } = resolveAddOnServiceHours({
+        addOn: q.addOn,
+        option: q.option,
+        quantity: q.quantity,
+      })
 
       addOnItems.push({
         addOnId: q.addOn.id,

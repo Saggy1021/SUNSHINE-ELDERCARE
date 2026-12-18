@@ -737,14 +737,27 @@ async function runTests() {
   const gstPdfBytes = await pdfSvc.generateInvoicePdf(invOha10);
   assert(gstPdfBytes.length > 500, "GST invoice PDF generated");
 
-  // Also test unregistered non-GST invoice PDF generation
+  // Also verify admin-only hourly add-ons cannot be purchased directly via customer MEMBER_PORTAL
+  const blockedCustomerAdhoc = await createAddOnPurchaseOrderCore(
+    { userId: "user-member-1", addOnIdOrSlug: "adhoc-oha-1-hour", quantity: 2, source: "MEMBER_PORTAL" },
+    db
+  );
+  assert.strictEqual(blockedCustomerAdhoc.success, false);
+
+  // Also test unregistered non-GST invoice PDF generation via Admin assignment
   await updateCompanyTaxConfigCore(
     { gstRegistered: false, gstin: null },
     "user-admin-1",
     db
   );
   const adhocNonGstOrder = await createAddOnPurchaseOrderCore(
-    { userId: "user-member-1", addOnIdOrSlug: "adhoc-oha-1-hour", quantity: 2 },
+    {
+      userId: "user-member-1",
+      addOnIdOrSlug: "adhoc-oha-1-hour",
+      quantity: 2,
+      source: "ADMIN_MANUAL",
+      actorUserId: "user-admin-1",
+    },
     db
   );
   assert.strictEqual(Number(adhocNonGstOrder.invoice.taxAmount), 0);

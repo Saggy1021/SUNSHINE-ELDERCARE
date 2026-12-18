@@ -1101,6 +1101,11 @@ export function AdminAddOnsClient({
                             <div className="font-medium text-slate-800">
                               End: {formatDate(p.expiresAt)}
                             </div>
+                            {p.totalHoursPurchased !== null && (
+                              <div className="text-[11px] text-emerald-700 font-semibold">
+                                {p.hoursRemaining ?? 0} / {p.totalHoursPurchased} hrs left
+                              </div>
+                            )}
                           </div>
                         ) : p.totalHoursPurchased !== null ? (
                           <div className="space-y-0.5">

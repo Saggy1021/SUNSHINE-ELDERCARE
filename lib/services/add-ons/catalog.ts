@@ -32,45 +32,136 @@ export interface AddOnSeedSpec {
   }>;
 }
 
+export const PUBLIC_MEMBERSHIP_ADDON_SLUGS = new Set(["oha-lite", "oha"]);
+export const ADMIN_ONLY_ADDON_SLUGS = new Set(["oha-10-hours", "adhoc-oha-1-hour"]);
+
+/**
+ * Identifies add-on services restricted strictly to Administrator assignment
+ * (excluded from all public membership pages, signup, and customer checkout flows).
+ */
+export function isAdminOnlyAddOn(addon: {
+  slug?: string | null;
+  billingModel?: string | null;
+} | null | undefined): boolean {
+  if (!addon) return false;
+  const slug = String(addon.slug || "").toLowerCase().trim();
+  if (ADMIN_ONLY_ADDON_SLUGS.has(slug)) return true;
+  if (PUBLIC_MEMBERSHIP_ADDON_SLUGS.has(slug)) return false;
+  return addon.billingModel === "HOUR_PACKAGE" || addon.billingModel === "ADHOC_HOURLY";
+}
+
+/**
+ * Resolves authoritative service-hour entitlements:
+ * - OHA Lite: 5 hours per purchased month (1M=5, 3M=15, 6M=30, 12M=60)
+ * - OHA: 10 hours per purchased month (1M=10, 3M=30, 6M=60, 12M=120)
+ * - Hourly packages / Adhoc hourly: option.hoursIncluded (or defaultHours) * quantity
+ */
+export function resolveAddOnServiceHours(params: {
+  addOn: {
+    slug?: string | null;
+    billingModel?: string | null;
+    defaultHours?: number | null;
+  };
+  option?: {
+    durationMonths?: number | null;
+    hoursIncluded?: number | null;
+  } | null;
+  quantity?: number | null;
+}): {
+  unitHours: number | null;
+  totalHoursPurchased: number | null;
+  hoursPerMonth: number | null;
+} {
+  const slug = String(params.addOn?.slug || "").toLowerCase().trim();
+  const billingModel = params.addOn?.billingModel || "RECURRING_DURATION";
+  const qty = Math.max(1, Math.floor(Number(params.quantity || 1)));
+
+  if (billingModel === "RECURRING_DURATION") {
+    const months = Math.max(1, Math.floor(Number(params.option?.durationMonths || 1)));
+    const canonicalPerMonth =
+      slug === "oha-lite"
+        ? 5
+        : slug === "oha"
+        ? 10
+        : params.addOn?.defaultHours !== null && params.addOn?.defaultHours !== undefined
+        ? Number(params.addOn.defaultHours)
+        : null;
+    const optionHours =
+      params.option?.hoursIncluded !== null && params.option?.hoursIncluded !== undefined
+        ? Number(params.option.hoursIncluded)
+        : null;
+    const totalHours =
+      optionHours !== null && optionHours > 0
+        ? roundCurrency(optionHours)
+        : canonicalPerMonth !== null
+        ? roundCurrency(canonicalPerMonth * months)
+        : null;
+    const hoursPerMonth =
+      canonicalPerMonth !== null
+        ? canonicalPerMonth
+        : totalHours !== null
+        ? roundCurrency(totalHours / months)
+        : null;
+    return {
+      unitHours: hoursPerMonth,
+      totalHoursPurchased: totalHours,
+      hoursPerMonth,
+    };
+  }
+
+  const unitHours =
+    params.option?.hoursIncluded !== null && params.option?.hoursIncluded !== undefined
+      ? Number(params.option.hoursIncluded)
+      : params.addOn?.defaultHours !== null && params.addOn?.defaultHours !== undefined
+      ? Number(params.addOn.defaultHours)
+      : null;
+
+  return {
+    unitHours,
+    totalHoursPurchased: unitHours !== null ? roundCurrency(unitHours * qty) : null,
+    hoursPerMonth: null,
+  };
+}
+
 export const OFFICIAL_ADDON_CATALOG_SEED: AddOnSeedSpec[] = [
   {
     slug: "oha-lite",
     name: "OHA Lite",
     description:
-      "Periodic Online/On-call Health Assistance (OHA Lite) subscription add-on available in 1, 3, 6, and 12 month durations.",
+      "Periodic Online/On-call Health Assistance (OHA Lite) subscription add-on. Includes 5 dedicated service hours per month across 1, 3, 6, and 12 month plans.",
     price: 2950,
     pricingType: "RECURRING",
     billingModel: "RECURRING_DURATION",
     taxMode: "STANDARD_GST",
-    defaultHours: null,
+    defaultHours: 5,
     requiresScheduling: true,
     allowMultipleActive: true,
     sortOrder: 1,
     options: [
-      { durationMonths: 1, hoursIncluded: null, baseAmount: 2500, taxRate: 18, taxAmount: 450, totalAmount: 2950 },
-      { durationMonths: 3, hoursIncluded: null, baseAmount: 7500, taxRate: 18, taxAmount: 1350, totalAmount: 8850 },
-      { durationMonths: 6, hoursIncluded: null, baseAmount: 15000, taxRate: 18, taxAmount: 2700, totalAmount: 17700 },
-      { durationMonths: 12, hoursIncluded: null, baseAmount: 30000, taxRate: 18, taxAmount: 5400, totalAmount: 35400 },
+      { durationMonths: 1, hoursIncluded: 5, baseAmount: 2500, taxRate: 18, taxAmount: 450, totalAmount: 2950 },
+      { durationMonths: 3, hoursIncluded: 15, baseAmount: 7500, taxRate: 18, taxAmount: 1350, totalAmount: 8850 },
+      { durationMonths: 6, hoursIncluded: 30, baseAmount: 15000, taxRate: 18, taxAmount: 2700, totalAmount: 17700 },
+      { durationMonths: 12, hoursIncluded: 60, baseAmount: 30000, taxRate: 18, taxAmount: 5400, totalAmount: 35400 },
     ],
   },
   {
     slug: "oha",
     name: "OHA",
     description:
-      "Comprehensive Health Assistance (OHA) subscription add-on available in 1, 3, 6, and 12 month durations.",
+      "Comprehensive Health Assistance (OHA) subscription add-on. Includes 10 dedicated service hours per month across 1, 3, 6, and 12 month plans.",
     price: 5900,
     pricingType: "RECURRING",
     billingModel: "RECURRING_DURATION",
     taxMode: "STANDARD_GST",
-    defaultHours: null,
+    defaultHours: 10,
     requiresScheduling: true,
     allowMultipleActive: true,
     sortOrder: 2,
     options: [
-      { durationMonths: 1, hoursIncluded: null, baseAmount: 5000, taxRate: 18, taxAmount: 900, totalAmount: 5900 },
-      { durationMonths: 3, hoursIncluded: null, baseAmount: 15000, taxRate: 18, taxAmount: 2700, totalAmount: 17700 },
-      { durationMonths: 6, hoursIncluded: null, baseAmount: 30000, taxRate: 18, taxAmount: 5400, totalAmount: 35400 },
-      { durationMonths: 12, hoursIncluded: null, baseAmount: 60000, taxRate: 18, taxAmount: 10800, totalAmount: 70800 },
+      { durationMonths: 1, hoursIncluded: 10, baseAmount: 5000, taxRate: 18, taxAmount: 900, totalAmount: 5900 },
+      { durationMonths: 3, hoursIncluded: 30, baseAmount: 15000, taxRate: 18, taxAmount: 2700, totalAmount: 17700 },
+      { durationMonths: 6, hoursIncluded: 60, baseAmount: 30000, taxRate: 18, taxAmount: 5400, totalAmount: 35400 },
+      { durationMonths: 12, hoursIncluded: 120, baseAmount: 60000, taxRate: 18, taxAmount: 10800, totalAmount: 70800 },
     ],
   },
   {
@@ -176,6 +267,18 @@ export async function ensureAddOnCatalogSeeded(database: any = defaultDb, forceC
           },
           include: { durationOptions: true },
         });
+      } else if (
+        spec.defaultHours !== null &&
+        (addOn.defaultHours === null || addOn.defaultHours === undefined) &&
+        typeof database.addOn?.update === "function"
+      ) {
+        addOn = await database.addOn
+          .update({
+            where: { id: addOn.id },
+            data: { defaultHours: spec.defaultHours },
+            include: { durationOptions: true },
+          })
+          .catch(() => addOn);
       }
 
       if (typeof database.addOnDurationOption?.findUnique === "function") {
@@ -196,6 +299,17 @@ export async function ensureAddOnCatalogSeeded(database: any = defaultDb, forceC
                 active: true,
               },
             }).catch(() => {});
+          } else if (
+            opt.hoursIncluded !== null &&
+            (existingOpt.hoursIncluded === null || existingOpt.hoursIncluded === undefined) &&
+            typeof database.addOnDurationOption?.update === "function"
+          ) {
+            await database.addOnDurationOption
+              .update({
+                where: { id: existingOpt.id },
+                data: { hoursIncluded: opt.hoursIncluded },
+              })
+              .catch(() => {});
           }
         }
       }
@@ -237,7 +351,7 @@ export interface AddOnCatalogItemDto {
 }
 
 export async function getAddOnCatalogCore(
-  options?: { includeInactive?: boolean },
+  options?: { includeInactive?: boolean; publicOnly?: boolean },
   database: any = defaultDb
 ): Promise<{ taxConfig: CompanyTaxConfig; addOns: AddOnCatalogItemDto[] }> {
   await ensureAddOnCatalogSeeded(database);
@@ -256,44 +370,64 @@ export async function getAddOnCatalogCore(
     }),
   ]);
 
-  const addOns: AddOnCatalogItemDto[] = (rows || []).map((row: any) => ({
-    id: row.id,
-    slug: row.slug || null,
-    name: row.name,
-    description: row.description || null,
-    price: Number(row.price),
-    pricingType: row.pricingType,
-    billingModel: row.billingModel || "RECURRING_DURATION",
-    taxMode: row.taxMode || "STANDARD_GST",
-    defaultHours: row.defaultHours ?? null,
-    requiresScheduling: row.requiresScheduling ?? true,
-    allowMultipleActive: row.allowMultipleActive ?? true,
-    sortOrder: row.sortOrder ?? 0,
-    active: Boolean(row.active),
-    options: (row.durationOptions || []).map((opt: any) => {
-      const storedBase = Number(opt.baseAmount);
-      const storedTotal = Number(opt.totalAmount);
-      const computedQuote = calculateAddOnLineAmounts({
-        billingModel: row.billingModel || "RECURRING_DURATION",
-        taxMode: row.taxMode || "STANDARD_GST",
-        unitBaseAmount: storedBase,
-        unitTotalAmount: storedTotal,
-        quantity: 1,
-        taxConfig,
-      });
-      return {
-        id: opt.id,
-        durationMonths: opt.durationMonths,
-        hoursIncluded: opt.hoursIncluded ?? null,
-        active: Boolean(opt.active),
-        storedBaseAmount: storedBase,
-        storedTaxRate: Number(opt.taxRate),
-        storedTaxAmount: Number(opt.taxAmount),
-        storedTotalAmount: storedTotal,
-        computedQuote,
-      };
-    }),
-  }));
+  const filteredRows = options?.publicOnly
+    ? (rows || []).filter((r: any) => !isAdminOnlyAddOn(r))
+    : rows || [];
+
+  const addOns: AddOnCatalogItemDto[] = filteredRows.map((row: any) => {
+    const rowSlug = String(row.slug || "").toLowerCase().trim();
+    const resolvedDefaultHours =
+      row.defaultHours !== null && row.defaultHours !== undefined
+        ? Number(row.defaultHours)
+        : rowSlug === "oha-lite"
+        ? 5
+        : rowSlug === "oha"
+        ? 10
+        : null;
+    return {
+      id: row.id,
+      slug: row.slug || null,
+      name: row.name,
+      description: row.description || null,
+      price: Number(row.price),
+      pricingType: row.pricingType,
+      billingModel: row.billingModel || "RECURRING_DURATION",
+      taxMode: row.taxMode || "STANDARD_GST",
+      defaultHours: resolvedDefaultHours,
+      requiresScheduling: row.requiresScheduling ?? true,
+      allowMultipleActive: row.allowMultipleActive ?? true,
+      sortOrder: row.sortOrder ?? 0,
+      active: Boolean(row.active),
+      options: (row.durationOptions || []).map((opt: any) => {
+        const storedBase = Number(opt.baseAmount);
+        const storedTotal = Number(opt.totalAmount);
+        const computedQuote = calculateAddOnLineAmounts({
+          billingModel: row.billingModel || "RECURRING_DURATION",
+          taxMode: row.taxMode || "STANDARD_GST",
+          unitBaseAmount: storedBase,
+          unitTotalAmount: storedTotal,
+          quantity: 1,
+          taxConfig,
+        });
+        const hrs = resolveAddOnServiceHours({
+          addOn: { ...row, defaultHours: resolvedDefaultHours },
+          option: opt,
+          quantity: 1,
+        });
+        return {
+          id: opt.id,
+          durationMonths: opt.durationMonths,
+          hoursIncluded: hrs.totalHoursPurchased,
+          active: Boolean(opt.active),
+          storedBaseAmount: storedBase,
+          storedTaxRate: Number(opt.taxRate),
+          storedTaxAmount: Number(opt.taxAmount),
+          storedTotalAmount: storedTotal,
+          computedQuote,
+        };
+      }),
+    };
+  });
 
   return { taxConfig, addOns };
 }

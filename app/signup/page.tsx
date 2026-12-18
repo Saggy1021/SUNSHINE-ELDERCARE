@@ -12,7 +12,10 @@ export const metadata: Metadata = {
 }
 
 export default async function SignupPage() {
-  const { addOns: rawAddOns } = await getAddOnCatalogCore({ includeInactive: false }, db).catch(() => ({
+  const { addOns: rawAddOns } = await getAddOnCatalogCore(
+    { includeInactive: false, publicOnly: true },
+    db
+  ).catch(() => ({
     addOns: [],
   }))
   const addOns = (rawAddOns || []).map((a: any) => ({
