@@ -15,7 +15,28 @@ export class CmsService {
     });
   }
 
+  private static getCachedPublishedPageBySlug = unstable_cache(
+    async (slug: string) => {
+      const page = await db.websitePage.findUnique({
+        where: { slug },
+        include: { seoMetadata: true }
+      });
+      if (!page || page.status !== 'PUBLISHED') return null;
+      return page;
+    },
+    ['cms-published-page-by-slug'],
+    { revalidate: 1800, tags: ['cms-pages'] }
+  );
+
   static async getPageBySlug(slug: string, requirePublished: boolean = true) {
+    if (requirePublished) {
+      try {
+        return await CmsService.getCachedPublishedPageBySlug(slug);
+      } catch {
+        // Fallback outside Next.js incrementalCache
+      }
+    }
+
     const page = await db.websitePage.findUnique({
       where: { slug },
       include: { seoMetadata: true }
@@ -50,6 +71,11 @@ export class CmsService {
         metadata: { slug: page.slug }
       }
     });
+
+    try {
+      (revalidateTag as any)('cms-pages', 'default');
+      revalidatePath('/', 'layout');
+    } catch {}
 
     return page;
   }
@@ -97,22 +123,41 @@ export class CmsService {
       }
     });
 
+    try {
+      (revalidateTag as any)('cms-pages', 'default');
+      revalidatePath('/', 'layout');
+    } catch {}
+
     return updated;
   }
 
   // ==========================================
   // FAQS
   // ==========================================
+
+  private static getCachedPublishedFaqs = unstable_cache(
+    async () =>
+      db.faqEntry.findMany({
+        where: { status: 'PUBLISHED' },
+        orderBy: { sortOrder: 'asc' }
+      }),
+    ['cms-published-faqs-v1'],
+    { revalidate: 1800, tags: ['cms-faqs'] }
+  );
   
   static async getFaqs(actorUserId?: string) {
     if (actorUserId) {
       await AuthorizationService.require(actorUserId, 'CONTENT_VIEW');
       return db.faqEntry.findMany({ orderBy: { sortOrder: 'asc' } });
     } else {
-      return db.faqEntry.findMany({
-        where: { status: 'PUBLISHED' },
-        orderBy: { sortOrder: 'asc' }
-      });
+      try {
+        return await CmsService.getCachedPublishedFaqs();
+      } catch {
+        return db.faqEntry.findMany({
+          where: { status: 'PUBLISHED' },
+          orderBy: { sortOrder: 'asc' }
+        });
+      }
     }
   }
 
@@ -128,6 +173,7 @@ export class CmsService {
     await db.auditLog.create({
       data: { actorUserId, action: 'FAQ_CREATED', entityType: 'FAQ', entityId: faq.id }
     });
+    try { (revalidateTag as any)('cms-faqs', 'default'); } catch {}
     return faq;
   }
 
@@ -151,6 +197,7 @@ export class CmsService {
     await db.auditLog.create({
       data: { actorUserId, action, entityType: 'FAQ', entityId: faq.id }
     });
+    try { (revalidateTag as any)('cms-faqs', 'default'); } catch {}
     return faq;
   }
 
@@ -158,15 +205,29 @@ export class CmsService {
   // TESTIMONIALS
   // ==========================================
 
+  private static getCachedPublishedTestimonials = unstable_cache(
+    async () =>
+      db.testimonial.findMany({
+        where: { status: 'PUBLISHED' },
+        orderBy: { sortOrder: 'asc' }
+      }),
+    ['cms-published-testimonials-v1'],
+    { revalidate: 1800, tags: ['cms-testimonials'] }
+  );
+
   static async getTestimonials(actorUserId?: string) {
     if (actorUserId) {
       await AuthorizationService.require(actorUserId, 'CONTENT_VIEW');
       return db.testimonial.findMany({ orderBy: { sortOrder: 'asc' } });
     } else {
-      return db.testimonial.findMany({
-        where: { status: 'PUBLISHED' },
-        orderBy: { sortOrder: 'asc' }
-      });
+      try {
+        return await CmsService.getCachedPublishedTestimonials();
+      } catch {
+        return db.testimonial.findMany({
+          where: { status: 'PUBLISHED' },
+          orderBy: { sortOrder: 'asc' }
+        });
+      }
     }
   }
 
@@ -182,6 +243,7 @@ export class CmsService {
     await db.auditLog.create({
       data: { actorUserId, action: 'TESTIMONIAL_CREATED', entityType: 'TESTIMONIAL', entityId: testimonial.id }
     });
+    try { (revalidateTag as any)('cms-testimonials', 'default'); } catch {}
     return testimonial;
   }
 
@@ -205,6 +267,7 @@ export class CmsService {
     await db.auditLog.create({
       data: { actorUserId, action, entityType: 'TESTIMONIAL', entityId: testimonial.id }
     });
+    try { (revalidateTag as any)('cms-testimonials', 'default'); } catch {}
     return testimonial;
   }
 

@@ -103,6 +103,7 @@ export function PriceCalculator({
 
   const activeSelections = selectedAddOnSelections ?? localAddOns
   const reqCounterRef = useRef(0)
+  const skippedInitialFetchRef = useRef(false)
 
   const selectedVariant = plan.variants.find((v) => v.variantType === variantType)
   const availableDurations = selectedVariant?.durations.map((d) => d.months) ?? [1]
@@ -162,8 +163,19 @@ export function PriceCalculator({
     }
   }
 
-  // Immediately recalculate authoritative server pricing when plan type, duration, or add-ons change
+  // Recalculate authoritative server pricing when user modifies selections (skip redundant initial mount call when initial server quote already matches)
   useEffect(() => {
+    if (
+      !skippedInitialFetchRef.current &&
+      variantType === initialVariantType &&
+      months === initialMonths &&
+      activeSelections.length === 0 &&
+      initialLookupResult
+    ) {
+      skippedInitialFetchRef.current = true
+      return
+    }
+    skippedInitialFetchRef.current = true
     runServerCalculation(variantType, months, activeSelections)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [plan.slug, variantType, months, selectionSignature])

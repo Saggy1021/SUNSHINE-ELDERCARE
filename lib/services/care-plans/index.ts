@@ -1,4 +1,6 @@
 import { db } from '@/lib/db'
+import { cache } from 'react'
+import { unstable_cache, revalidateTag } from 'next/cache'
 import { z } from 'zod'
 
 // ---------------------------------------------------------------------------
@@ -65,20 +67,14 @@ export class CarePricingService {
 
   invalidateCatalogCache() {
     this.catalogCache = null
+    try {
+      (revalidateTag as any)('care-plans', 'default')
+    } catch {
+      // Ignored outside Next.js request context
+    }
   }
 
-  /**
-   * Returns the full active catalog of care plans with all variants and durations.
-   * Safe for public consumption — no auth required.
-   * All prices come from the database (seeded from source document).
-   * Defence-in-depth: Explicitly excludes the retired demo service (slug: 'internal-razorpay-demo').
-   */
-  async getCatalog(): Promise<CarePlanCatalogEntry[]> {
-    const now = Date.now()
-    if (process.env.NODE_ENV === 'production' && this.catalogCache && now < this.catalogCache.expiresAt) {
-      return this.catalogCache.data
-    }
-
+  private async queryCatalogFromDb(): Promise<CarePlanCatalogEntry[]> {
     const plans = await db.carePlan.findMany({
       where: {
         active: true,
@@ -96,7 +92,7 @@ export class CarePricingService {
       },
     })
 
-    const mapped = plans.map((plan) => ({
+    return plans.map((plan) => ({
       id: plan.id,
       slug: plan.slug,
       name: plan.name,
@@ -120,12 +116,42 @@ export class CarePricingService {
         })),
       })),
     }))
+  }
+
+  private getNextCachedCatalog = unstable_cache(
+    async () => this.queryCatalogFromDb(),
+    ['care-plans-catalog-v1'],
+    { revalidate: 3600, tags: ['care-plans'] }
+  )
+
+  private getRequestMemoizedCatalog = cache(async (): Promise<CarePlanCatalogEntry[]> => {
+    const now = Date.now()
+    if (process.env.NODE_ENV === 'production' && this.catalogCache && now < this.catalogCache.expiresAt) {
+      return this.catalogCache.data
+    }
+
+    let mapped: CarePlanCatalogEntry[]
+    try {
+      mapped = await this.getNextCachedCatalog()
+    } catch {
+      mapped = await this.queryCatalogFromDb()
+    }
 
     if (process.env.NODE_ENV === 'production') {
-      this.catalogCache = { data: mapped, expiresAt: now + 30_000 }
+      this.catalogCache = { data: mapped, expiresAt: now + 60_000 }
     }
 
     return mapped
+  })
+
+  /**
+   * Returns the full active catalog of care plans with all variants and durations.
+   * Safe for public consumption — no auth required.
+   * Cached across serverless instances and memoized per request lifecycle.
+   * Defence-in-depth: Explicitly excludes the retired demo service (slug: 'internal-razorpay-demo').
+   */
+  async getCatalog(): Promise<CarePlanCatalogEntry[]> {
+    return this.getRequestMemoizedCatalog()
   }
 
   /**
@@ -147,6 +173,33 @@ export class CarePricingService {
     // Defence-in-depth: Explicitly reject retired demo service
     if (planSlug === 'internal-razorpay-demo') {
       throw new Error(`PLAN_NOT_FOUND: ${planSlug}`)
+    }
+
+    // Fast path: resolve from cached active catalog without firing redundant DB queries
+    const catalog = await this.getCatalog()
+    const cachedPlan = catalog.find((p) => p.slug === planSlug)
+    if (cachedPlan) {
+      const cachedVariant = cachedPlan.variants.find((v) => v.variantType === variantType)
+      if (!cachedVariant) {
+        throw new Error(`VARIANT_NOT_FOUND: ${planSlug}/${variantType}`)
+      }
+      const cachedDuration = cachedVariant.durations.find((d) => d.months === months)
+      if (!cachedDuration) {
+        throw new Error(`DURATION_NOT_FOUND: ${planSlug}/${variantType}/${months}m`)
+      }
+      return {
+        planSlug: cachedPlan.slug,
+        planName: cachedPlan.name,
+        variantType: cachedVariant.variantType,
+        months: cachedDuration.months,
+        monthlyBasePrice: cachedVariant.monthlyBasePrice,
+        monthlyGst: cachedVariant.monthlyGst,
+        monthlyTotal: cachedVariant.monthlyTotal,
+        documentedTotal: cachedDuration.documentedTotal,
+        hasDiscount: cachedDuration.hasDiscount,
+        discountNote: cachedDuration.discountNote,
+        services: cachedVariant.services,
+      }
     }
 
     const plan = await db.carePlan.findFirst({

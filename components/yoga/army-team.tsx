@@ -46,59 +46,58 @@ export function ArmyTeam() {
             </div>
           </Reveal>
 
-          {/* Photo Stage with Glass Chips & Oversized Colliding Numeral */}
-          <Reveal delay={120} variant="image" className="lg:col-span-6 relative">
-            <div className="relative mx-auto max-w-[540px]">
-              {/* Photo Frame */}
-              <div className="relative aspect-square w-full overflow-hidden rounded-md border-2 border-primary bg-card p-1 shadow-[8px_8px_0_#162850]">
-                <div className="relative h-full w-full overflow-hidden rounded-xs">
-                  <Image
-                    src="/images/army-team.jpg"
-                    alt="Retired Army personnel standing together"
-                    fill
-                    sizes="(max-width: 1024px) 100vw, 540px"
-                    className="object-cover object-top transition-transform duration-700 hover:scale-105"
-                  />
-                  {/* Subtle bottom scrim */}
-                  <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-[#162850]/70 via-transparent to-transparent pointer-events-none" />
+          {/* Photo Stage with Well-Framed Veteran Team & Unclipped 12+ Badge */}
+          <div className="lg:col-span-6 relative pb-4 sm:pb-10">
+            <Reveal delay={100} variant="up">
+              <div className="relative mx-auto max-w-[540px] sm:pr-4">
+                {/* Photo Frame */}
+                <div className="relative aspect-[5/4] sm:aspect-square w-full overflow-hidden rounded-md border-2 border-primary bg-card p-1 shadow-[6px_6px_0_#162850] sm:shadow-[8px_8px_0_#162850]">
+                  <div className="relative h-full w-full overflow-hidden rounded-xs">
+                    <Image
+                      src="/images/army-team.jpg"
+                      alt="Retired Army personnel standing together"
+                      fill
+                      sizes="(max-width: 1024px) 100vw, 540px"
+                      className="object-cover object-[center_45%]"
+                    />
+                    {/* Subtle bottom scrim */}
+                    <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-[#162850]/80 via-[#162850]/30 to-transparent pointer-events-none" />
 
-                  {/* Glass Chips over top-left sky (safe zone x0-40% y0-28%) */}
-                  <div className="absolute top-4 left-4 z-20 flex flex-wrap gap-2 max-w-[260px]">
-                    <span className="glass-dark border border-white/20 px-3 py-1.5 text-[11px] font-mono font-bold uppercase tracking-wider text-ivory shadow-lg">
-                      Retired Army Personnel
-                    </span>
-                    <span className="glass-dark border border-gold/40 px-2.5 py-1 text-[10px] font-mono font-bold uppercase tracking-wider text-gold shadow-lg">
-                      100% Veteran Staff
-                    </span>
-                  </div>
-
-                  {/* Glass stat card over the rocks strip at the bottom */}
-                  <div className="absolute bottom-4 left-4 right-4 z-20 glass-dark border border-white/25 p-3.5 shadow-xl flex items-center justify-between">
-                    <div>
-                      <p className="font-display text-sm font-bold text-ivory">Committed to Care</p>
-                      <p className="font-serif text-xs text-ivory/80 italic">Serving those who nurtured us</p>
+                    {/* Glass Chips over top-left sky */}
+                    <div className="absolute top-3.5 left-3.5 sm:top-4 sm:left-4 z-20 flex flex-wrap gap-2 max-w-[260px]">
+                      <span className="bg-[#162850]/85 border border-white/25 px-3 py-1.5 text-[11px] font-mono font-bold uppercase tracking-wider text-ivory shadow-md rounded-sm">
+                        Retired Army Personnel
+                      </span>
+                      <span className="bg-[#162850]/85 border border-gold/45 px-2.5 py-1 text-[10px] font-mono font-bold uppercase tracking-wider text-gold shadow-md rounded-sm">
+                        100% Veteran Staff
+                      </span>
                     </div>
-                    <div className="flex items-center gap-1.5 text-gold text-xs font-mono font-bold shrink-0">
-                      <Award className="size-4" />
-                      <span>12+ Yrs</span>
+
+                    {/* Bottom stat card positioned cleanly to avoid colliding with the 12+ badge */}
+                    <div className="absolute bottom-3.5 left-3.5 right-3.5 sm:bottom-4 sm:left-4 sm:right-48 z-20 bg-[#162850]/88 border border-white/25 px-4 py-3 shadow-xl rounded-sm flex items-center justify-between gap-3">
+                      <div>
+                        <p className="font-display text-sm font-bold text-ivory">Committed to Care</p>
+                        <p className="font-serif text-xs text-ivory/80 italic">Serving those who nurtured us</p>
+                      </div>
+                      <Award className="size-4 text-gold shrink-0 sm:hidden" />
                     </div>
                   </div>
                 </div>
-              </div>
 
-              {/* Giant Colliding Numeral (Toggl / 10011 style) kept safely inside bounds on narrow viewports */}
-              <div className="mt-4 flex justify-end sm:mt-0 sm:block sm:absolute sm:-bottom-12 sm:-right-8 z-30 select-none pointer-events-none">
-                <div>
-                  <span className="font-display font-extrabold text-6xl sm:text-9xl text-primary drop-shadow-[4px_4px_0_#B08A4A] tracking-tighter opacity-95 inline-block scroll-count-numeral">
-                    12+
-                  </span>
-                  <span className="block text-right font-mono text-[10px] sm:text-xs uppercase tracking-widest text-primary font-bold -mt-2 sm:-mt-4">
-                    Years of Service
-                  </span>
+                {/* Unclipped 12+ Years of Service Figure */}
+                <div className="mt-4 flex justify-end sm:mt-0 sm:block sm:absolute sm:-bottom-8 sm:right-0 z-30 select-none">
+                  <div className="rounded-sm border-2 border-primary bg-card px-4 py-2.5 shadow-[4px_4px_0_#B08A4A] text-right">
+                    <span className="font-display font-extrabold text-5xl sm:text-7xl lg:text-8xl text-primary tracking-tight leading-none block">
+                      12+
+                    </span>
+                    <span className="mt-1 block font-mono text-[10px] sm:text-xs uppercase tracking-widest text-primary font-bold">
+                      Years of Service
+                    </span>
+                  </div>
                 </div>
               </div>
-            </div>
-          </Reveal>
+            </Reveal>
+          </div>
         </div>
       </div>
     </section>

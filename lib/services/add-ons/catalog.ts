@@ -1,4 +1,5 @@
 import { db as defaultDb } from "@/lib/db";
+import { unstable_cache } from "next/cache";
 import {
   calculateAddOnLineAmounts,
   COMPANY_TAX_SETTING_KEY,
@@ -209,6 +210,21 @@ let seedCompletedOnce = false;
 export async function ensureAddOnCatalogSeeded(database: any = defaultDb, forceCheck = false) {
   if (seedCompletedOnce && !forceCheck && database === defaultDb) return;
 
+  // Fast single-query check on production defaultDb so cold lambdas don't serialize 10 seed queries
+  if (database === defaultDb && !forceCheck && typeof database.addOn?.count === "function") {
+    try {
+      const canonicalCount = await database.addOn.count({
+        where: { slug: { in: OFFICIAL_ADDON_CATALOG_SEED.map((s) => s.slug) } },
+      });
+      if (canonicalCount >= OFFICIAL_ADDON_CATALOG_SEED.length) {
+        seedCompletedOnce = true;
+        return;
+      }
+    } catch {
+      // Fall through to idempotent seed repair loop
+    }
+  }
+
   if (typeof database.taxRule?.upsert === "function") {
     const existingRule = await database.taxRule.findUnique({
       where: { taxCode: STANDARD_GST_TAX_CODE },
@@ -350,7 +366,7 @@ export interface AddOnCatalogItemDto {
   options: AddOnCatalogOptionDto[];
 }
 
-export async function getAddOnCatalogCore(
+async function queryAddOnCatalogRaw(
   options?: { includeInactive?: boolean; publicOnly?: boolean },
   database: any = defaultDb
 ): Promise<{ taxConfig: CompanyTaxConfig; addOns: AddOnCatalogItemDto[] }> {
@@ -430,6 +446,30 @@ export async function getAddOnCatalogCore(
   });
 
   return { taxConfig, addOns };
+}
+
+const getNextCachedPublicAddOnCatalog = unstable_cache(
+  async () => queryAddOnCatalogRaw({ includeInactive: false, publicOnly: true }, defaultDb),
+  ["public-addon-catalog-v1"],
+  { revalidate: 300, tags: ["addon-catalog"] }
+);
+
+export async function getAddOnCatalogCore(
+  options?: { includeInactive?: boolean; publicOnly?: boolean },
+  database: any = defaultDb
+): Promise<{ taxConfig: CompanyTaxConfig; addOns: AddOnCatalogItemDto[] }> {
+  if (database === defaultDb && options?.publicOnly && !options?.includeInactive) {
+    try {
+      return await getNextCachedPublicAddOnCatalog();
+    } catch {
+      // Fallback when executed outside Next.js incrementalCache
+    }
+  }
+  return queryAddOnCatalogRaw(options, database);
+}
+
+export async function getCachedPublicAddOnCatalog() {
+  return getAddOnCatalogCore({ includeInactive: false, publicOnly: true }, defaultDb);
 }
 
 export async function adminUpdateAddOnServiceCore(

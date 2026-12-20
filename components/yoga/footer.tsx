@@ -2,6 +2,7 @@
 
 import { Mail, Phone, MapPin } from 'lucide-react'
 import { businessData } from '@/lib/config/business-data'
+import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 
@@ -65,9 +66,11 @@ export function Footer({ settings }: { settings?: Record<string, string> }) {
           {/* Brand */}
           <div className="lg:col-span-2 space-y-4">
             <div className="flex items-center gap-3">
-              <img
+              <Image
                 src="/images/emblem-transparent.png"
                 alt="Sunshine Eldercare Logo"
+                width={56}
+                height={56}
                 className="h-14 w-14 rounded-sm object-cover shadow-sm bg-white p-1 border border-gold/40"
               />
               <span className="font-display text-2xl font-bold tracking-[0.18em] text-ivory">

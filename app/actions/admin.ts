@@ -25,7 +25,20 @@ import {
   getPinnedBottomMemberRank,
 } from "@/lib/constants/members"
 
-// --- Authorization Helper ---
+// --- Read-Only Authorization Helper (Skips external Redis rate-limit roundtrip for SSR navigation/reads) ---
+async function requireReadPermission(permission: string) {
+  const session = await auth()
+  if (!session?.user?.id) {
+    redirect('/login')
+  }
+  const isOwner = session.user.email === 'info.sunshineeldercare@gmail.com';
+  if (!isOwner) {
+    await AuthorizationService.require(session.user.id, permission, session.user.email);
+  }
+  return { userId: session.user.id, email: session.user.email || undefined };
+}
+
+// --- Authorization Helper (Includes RateLimit for write/mutation actions) ---
 async function requirePermission(permission: string) {
   const session = await auth()
   if (!session?.user?.id) {
@@ -348,12 +361,69 @@ export async function getAdminDashboardMetricsCore(database: any = db, now: Date
 }
 
 export async function getAdminDashboardMetrics() {
-  await requirePermission("MEMBER_VIEW");
+  await requireReadPermission("MEMBER_VIEW");
   return getAdminDashboardMetricsCore(db);
 }
 
 export async function getNeedsAttentionQueueCore(database: any = db) {
-  const [pendingRenewals, newInquiries, unresolvedFeedback, pendingPayments, pendingOrderApprovals, pendingApplications] = await Promise.all([
+  // Combine pendingOrderApprovals + pendingApplications counts into 1 raw query so total concurrent queries stay <= 5 (PgBouncer limit)
+  const combinedCountsPromise: Promise<{ pendingOrderApprovals: number; pendingApplications: number }> =
+    typeof database.$queryRaw === "function"
+      ? (database
+          .$queryRaw(Prisma.sql`
+            SELECT
+              (
+                SELECT COUNT(*)::int
+                FROM "AddOnPurchase" aop
+                JOIN "User" u ON aop."userId" = u.id
+                WHERE aop."paymentStatus" = 'PAID'
+                  AND aop."approvalStatus" = 'PENDING_APPROVAL'
+                  AND u.email NOT IN (${Prisma.join(DASHBOARD_EXCLUDED_EMAILS)})
+              ) AS "pendingOrderApprovals",
+              (
+                SELECT COUNT(*)::int
+                FROM "MembershipApplication" ma
+                JOIN "User" u ON ma."userId" = u.id
+                WHERE ma.status IN ('SUBMITTED', 'UNDER_REVIEW', 'ADDITIONAL_INFO_REQUIRED', 'MODIFIED_PENDING_ACKNOWLEDGEMENT')
+                  AND u.email NOT IN (${Prisma.join(DASHBOARD_EXCLUDED_EMAILS)})
+              ) AS "pendingApplications"
+          `) as Promise<Array<{ pendingOrderApprovals: number; pendingApplications: number }>>)
+          .then((rows: any[]) => ({
+            pendingOrderApprovals: Number(rows?.[0]?.pendingOrderApprovals || 0),
+            pendingApplications: Number(rows?.[0]?.pendingApplications || 0),
+          }))
+          .catch(() => ({ pendingOrderApprovals: 0, pendingApplications: 0 }))
+      : Promise.all([
+          typeof database.addOnPurchase?.count === "function"
+            ? database.addOnPurchase.count({
+                where: {
+                  paymentStatus: "PAID",
+                  approvalStatus: "PENDING_APPROVAL",
+                  user: { email: { notIn: DASHBOARD_EXCLUDED_EMAILS } },
+                },
+              })
+            : Promise.resolve(0),
+          typeof database.membershipApplication?.count === "function"
+            ? database.membershipApplication.count({
+                where: {
+                  status: {
+                    in: [
+                      "SUBMITTED",
+                      "UNDER_REVIEW",
+                      "ADDITIONAL_INFO_REQUIRED",
+                      "MODIFIED_PENDING_ACKNOWLEDGEMENT",
+                    ],
+                  },
+                  user: { email: { notIn: DASHBOARD_EXCLUDED_EMAILS } },
+                },
+              })
+            : Promise.resolve(0),
+        ]).then(([a, b]) => ({
+          pendingOrderApprovals: Number(a || 0),
+          pendingApplications: Number(b || 0),
+        }));
+
+  const [pendingRenewals, newInquiries, unresolvedFeedback, pendingPayments, combinedCounts] = await Promise.all([
     database.renewalRequest.findMany({
       where: {
         status: "SUBMITTED",
@@ -399,37 +469,21 @@ export async function getNeedsAttentionQueueCore(database: any = db) {
       orderBy: { createdAt: 'desc' },
       take: 5
     }),
-    typeof database.addOnPurchase?.count === "function"
-      ? database.addOnPurchase.count({
-          where: {
-            paymentStatus: "PAID",
-            approvalStatus: "PENDING_APPROVAL",
-            user: { email: { notIn: DASHBOARD_EXCLUDED_EMAILS } },
-          },
-        })
-      : Promise.resolve(0),
-    typeof database.membershipApplication?.count === "function"
-      ? database.membershipApplication.count({
-          where: {
-            status: {
-              in: [
-                "SUBMITTED",
-                "UNDER_REVIEW",
-                "ADDITIONAL_INFO_REQUIRED",
-                "MODIFIED_PENDING_ACKNOWLEDGEMENT",
-              ],
-            },
-            user: { email: { notIn: DASHBOARD_EXCLUDED_EMAILS } },
-          },
-        })
-      : Promise.resolve(0),
+    combinedCountsPromise,
   ]);
 
-  return { pendingRenewals, newInquiries, unresolvedFeedback, pendingPayments, pendingOrderApprovals, pendingApplications }
+  return {
+    pendingRenewals,
+    newInquiries,
+    unresolvedFeedback,
+    pendingPayments,
+    pendingOrderApprovals: combinedCounts.pendingOrderApprovals,
+    pendingApplications: combinedCounts.pendingApplications,
+  }
 }
 
 export const getNeedsAttentionQueue = cache(async () => {
-  await requirePermission("MEMBER_VIEW")
+  await requireReadPermission("MEMBER_VIEW")
   return getNeedsAttentionQueueCore(db)
 })
 
@@ -975,9 +1029,8 @@ export async function getMembers(
   sortDirection?: "asc" | "desc",
   onlyArchived: boolean = false
 ) {
-  const sessionUser = await requirePermission("MEMBER_VIEW");
-  const session = await auth();
-  const hasSensitiveView = await AuthorizationService.can(sessionUser, "MEMBER_SENSITIVE_VIEW", session?.user?.email || undefined);
+  const { userId, email } = await requireReadPermission("MEMBER_VIEW");
+  const hasSensitiveView = await AuthorizationService.can(userId, "MEMBER_SENSITIVE_VIEW", email);
   return getMembersCore(query, page, limit, db, hasSensitiveView, sortField, sortDirection, onlyArchived);
 }
 
@@ -1944,11 +1997,10 @@ export async function adminUpdateMember(formData: FormData) {
 }
 
 export async function getMemberDetails(userId: string) {
-  const sessionUser = await requirePermission("MEMBER_VIEW")
-  const session = await auth()
+  const { userId: sessionUser, email } = await requireReadPermission("MEMBER_VIEW")
 
   // Check if they have sensitive view
-  const hasSensitiveView = await AuthorizationService.can(sessionUser, "MEMBER_SENSITIVE_VIEW", session?.user?.email || undefined);
+  const hasSensitiveView = await AuthorizationService.can(sessionUser, "MEMBER_SENSITIVE_VIEW", email);
 
   // Consolidate relational fetching to eliminate connection pool contention and round-trips
   const user = await db.user.findUnique({
@@ -2044,7 +2096,7 @@ export async function getMemberDetails(userId: string) {
 
 // --- Renewal Requests & Renewal Management ---
 export async function getRenewalManagementDashboard() {
-  await requirePermission("RENEWAL_VIEW");
+  await requireReadPermission("RENEWAL_VIEW");
   const { getRenewalManagementDashboardData } = await import("@/lib/services/renewal-management");
   return getRenewalManagementDashboardData();
 }
@@ -2154,7 +2206,7 @@ export async function sendManualRenewalReminderAction(input: {
 }
 
 export async function getRenewalRequests() {
-  await requirePermission("RENEWAL_VIEW")
+  await requireReadPermission("RENEWAL_VIEW")
 
   return db.renewalRequest.findMany({
     include: { user: { select: { name: true, email: true } } },
@@ -2269,7 +2321,7 @@ export async function rejectRenewalRequest(requestId: string) {
 
 // --- Inquiries ---
 export async function getInquiries() {
-  await requirePermission("INQUIRY_VIEW")
+  await requireReadPermission("INQUIRY_VIEW")
   return db.inquiry.findMany({ orderBy: { createdAt: 'desc' }, take: 200 })
 }
 
@@ -2282,7 +2334,7 @@ export async function updateInquiryStatus(id: string, status: string) {
 
 // --- Feedback ---
 export async function getFeedback() {
-  await requirePermission("FEEDBACK_VIEW")
+  await requireReadPermission("FEEDBACK_VIEW")
   return db.feedback.findMany({
     include: { user: { select: { name: true, email: true } } },
     orderBy: { createdAt: 'desc' },
@@ -2299,7 +2351,7 @@ export async function updateFeedbackStatus(id: string, status: string) {
 
 // --- Add-Ons ---
 export async function getAddOns() {
-  await requirePermission("PLAN_VIEW")
+  await requireReadPermission("PLAN_VIEW")
   return db.addOn.findMany({ orderBy: { createdAt: 'desc' } })
 }
 
@@ -2307,12 +2359,14 @@ export async function toggleAddOnStatus(id: string, active: boolean) {
   const adminId = await requirePermission("PLAN_MANAGE")
   await db.addOn.update({ where: { id }, data: { active } })
   await logAudit(adminId, "ADDON_STATUS_CHANGED", "AddOn", id, { active })
+  try { (revalidateTag as any)("addon-catalog", "default") } catch {}
   revalidatePath('/admin/add-ons')
+  revalidatePath('/membership')
 }
 
 // --- Care Plan Catalog Governance ---
 export async function getAdminCarePlans() {
-  await requirePermission("PLAN_VIEW")
+  await requireReadPermission("PLAN_VIEW")
   return db.carePlan.findMany({
     orderBy: { sortOrder: 'asc' },
     include: {
@@ -2330,13 +2384,16 @@ export async function toggleCarePlanStatus(id: string, active: boolean) {
   const adminId = await requirePermission("PLAN_MANAGE")
   const updated = await db.carePlan.update({ where: { id }, data: { active } })
   await logAudit(adminId, "CARE_PLAN_STATUS_CHANGED", "CarePlan", id, { active })
+  const { carePricingService } = await import('@/lib/services/care-plans')
+  carePricingService.invalidateCatalogCache()
   revalidatePath('/admin/add-ons')
+  revalidatePath('/membership')
   return { success: true, active: updated.active }
 }
 
 
 export async function getAuditLogs(params?: { page?: number; pageSize?: number; action?: string; entityType?: string }) {
-  await requirePermission("AUDIT_VIEW")
+  await requireReadPermission("AUDIT_VIEW")
   const page = params?.page || 1
   const pageSize = params?.pageSize || 50
   

@@ -77,11 +77,11 @@ export function Navbar({ isAuthenticated = false }: { isAuthenticated?: boolean 
             />
           </div>
           <div className="flex flex-col leading-none min-w-0">
-            <span className="font-display text-[14px] sm:text-[17px] font-bold tracking-[0.12em] text-ivory transition-colors duration-200 group-hover:text-gold whitespace-nowrap">
+            <span className="font-display text-[15px] sm:text-[18px] font-bold tracking-[0.14em] text-ivory transition-colors duration-200 group-hover:text-gold whitespace-nowrap">
               SUNSHINE
             </span>
-            <span className="mt-1 font-mono text-[8.5px] sm:text-[10px] font-semibold tracking-[0.22em] sm:tracking-[0.26em] text-gold uppercase whitespace-nowrap">
-              Elder Care
+            <span className="mt-0.5 sm:mt-1 font-mono text-[8.5px] sm:text-[10px] font-semibold tracking-[0.26em] sm:tracking-[0.28em] text-gold uppercase whitespace-nowrap">
+              ELDERCARE
             </span>
           </div>
         </Link>

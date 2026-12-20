@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import Image from 'next/image'
 import { CheckCircle, Clock, Minus, Plus, Sparkles, Check } from 'lucide-react'
 import type { CarePlanCatalogEntry } from '@/lib/services/care-plans'
 import { PLAN_IMAGES } from '@/lib/constants/care-plans'
@@ -182,11 +183,16 @@ export function MembershipDetailConfigurator({
       <div className="lg:col-span-7 space-y-7 sm:space-y-8">
         <Reveal variant="image">
           <div className="group relative overflow-hidden rounded-md border-2 border-primary shadow-[4px_4px_0_#162850] sm:shadow-[6px_6px_0_#162850]">
-            <img
-              src={PLAN_IMAGES[plan.slug] || '/images/care-plan-shield-shine.jpg'}
-              alt={`${plan.name} care plan`}
-              className="aspect-[16/10] sm:aspect-[16/9] w-full object-cover object-top transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
-            />
+            <div className="relative aspect-[16/10] sm:aspect-[16/9] w-full">
+              <Image
+                src={PLAN_IMAGES[plan.slug] || '/images/care-plan-shield-shine.jpg'}
+                alt={`${plan.name} care plan`}
+                fill
+                priority
+                sizes="(max-width: 1024px) 100vw, 60vw"
+                className="object-cover object-top transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
+              />
+            </div>
             <div className="absolute inset-0 bg-gradient-to-t from-primary/70 via-primary/15 to-transparent" />
             <div className="hidden sm:flex absolute bottom-3.5 left-4 right-4 items-center justify-between text-xs font-mono text-ivory/90">
               <span className="glass-dark border border-gold/40 px-3 py-1 rounded-xs uppercase tracking-wider text-gold font-bold">

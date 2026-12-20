@@ -4,14 +4,6 @@ import { ShieldAlert, MapPin, Ambulance, Hospital } from 'lucide-react'
 export function EmergencyAssistance() {
   return (
     <section id="emergency-assistance" className="relative overflow-hidden bg-primary py-16 sm:py-28 lg:py-32 text-primary-foreground border-y-2 border-gold/40">
-      {/* Background Ghost Wordmark */}
-      <div 
-        aria-hidden="true" 
-        className="pointer-events-none absolute -bottom-10 right-0 select-none font-display text-[100px] sm:text-[220px] font-black uppercase tracking-tighter text-white/[0.03] leading-none z-0"
-      >
-        SUNSHINE
-      </div>
-
       <div className="relative mx-auto max-w-7xl px-4 sm:px-8 z-10">
         <div className="grid gap-10 lg:grid-cols-12 lg:gap-16 items-center">
           <Reveal variant="scale" className="lg:col-span-6 space-y-5 sm:space-y-6">

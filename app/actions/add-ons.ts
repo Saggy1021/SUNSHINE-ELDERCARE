@@ -2,7 +2,7 @@
 
 import { auth } from "@/auth";
 import { db } from "@/lib/db";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { AuthorizationService } from "@/lib/services/authorization";
 import { PERMISSIONS, PermissionCode } from "@/lib/auth/permissions";
 import { RateLimitService } from "@/lib/services/rate-limit";
@@ -163,6 +163,7 @@ export async function adminUpdateAddOnServiceAction(input: {
   const admin = await requireAdminPermission([PERMISSIONS.PLAN_MANAGE]);
   const res = await adminUpdateAddOnServiceCore(input, admin.userId, db);
   if (res.success) {
+    try { (revalidateTag as any)("addon-catalog", "default"); } catch {}
     revalidatePath("/admin/add-ons");
     revalidatePath("/dashboard/add-ons");
     revalidatePath("/membership");
@@ -180,6 +181,7 @@ export async function adminUpdateAddOnOptionPricingAction(input: {
   const admin = await requireAdminPermission([PERMISSIONS.PLAN_MANAGE]);
   const res = await adminUpdateAddOnOptionPricingCore(input, admin.userId, db);
   if (res.success) {
+    try { (revalidateTag as any)("addon-catalog", "default"); } catch {}
     revalidatePath("/admin/add-ons");
     revalidatePath("/dashboard/add-ons");
     revalidatePath("/membership");
@@ -208,6 +210,7 @@ export async function adminUpdateCompanyTaxConfigAction(input: {
     db
   );
   if (res.success) {
+    try { (revalidateTag as any)("addon-catalog", "default"); } catch {}
     revalidatePath("/admin/add-ons");
     revalidatePath("/dashboard/add-ons");
   }

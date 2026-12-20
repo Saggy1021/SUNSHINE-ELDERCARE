@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
+import Image from 'next/image'
 import { Reveal } from './reveal'
 import { Eyebrow, Mandala } from './ornaments'
 import {
@@ -260,11 +261,12 @@ export function CaregiverNetwork() {
                   {!isFlipped ? (
                     <div className="relative flex flex-col bg-primary sm:block">
                       <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xs bg-muted">
-                        <img
+                        <Image
                           src={spotlightCard.image}
                           alt={spotlightCard.motto}
-                          className="h-full w-full object-cover object-center transition-transform duration-700 group-hover:scale-105"
-                          loading="lazy"
+                          fill
+                          sizes="(max-width: 1024px) 100vw, 60vw"
+                          className="object-cover object-center transition-transform duration-700 group-hover:scale-105"
                         />
                         {/* Scrim strictly at the bottom to protect text on desktop */}
                         <div className="absolute inset-0 bg-gradient-to-t from-primary/85 via-primary/20 to-transparent pointer-events-none sm:from-primary/95 sm:via-primary/30" />
@@ -392,11 +394,12 @@ export function CaregiverNetwork() {
                     >
                       <div className="flex gap-4 items-center">
                         <div className="relative aspect-square size-20 shrink-0 overflow-hidden rounded-xs border border-border/70 bg-muted">
-                          <img
+                          <Image
                             src={card.image}
                             alt={card.title}
-                            className="h-full w-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
-                            loading="lazy"
+                            fill
+                            sizes="80px"
+                            className="object-cover object-center transition-transform duration-500 group-hover:scale-105"
                           />
                         </div>
 

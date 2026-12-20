@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useState, useEffect } from 'react'
+import Image from 'next/image'
 import { Menu, X, LogOut, ChevronRight } from 'lucide-react'
 import { signOut } from 'next-auth/react'
 import { usePathname } from 'next/navigation'
@@ -146,7 +147,7 @@ function WorkspaceShellContent({
       {/* Mobile overlay backdrop */}
       {mobileSidebarOpen && (
         <div
-          className="fixed inset-0 z-40 bg-[#0B172B]/80 backdrop-blur-sm lg:hidden transition-opacity"
+          className="fixed inset-0 z-40 bg-[#0B172B]/80 lg:hidden transition-opacity"
           onClick={() => setMobileSidebarOpen(false)}
           aria-hidden="true"
         />
@@ -156,7 +157,7 @@ function WorkspaceShellContent({
       <aside
         data-desktop-collapsed={desktopSidebarCollapsed ? 'true' : 'false'}
         aria-label={`${portalName} navigation`}
-        className={`fixed inset-y-0 left-0 z-50 w-64 bg-gradient-to-b from-[#0F2347]/95 via-[#162850]/95 to-[#0b162c]/95 backdrop-blur-2xl text-primary-foreground transition-[width,transform,opacity] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] lg:sticky lg:top-0 lg:h-screen flex flex-col border-r border-white/10 shadow-[8px_0_32px_rgba(11,23,43,0.35)] lg:shadow-none flex-shrink-0 ${
+        className={`fixed inset-y-0 left-0 z-50 w-64 bg-gradient-to-b from-[#0F2347] via-[#162850] to-[#0b162c] text-primary-foreground transition-[width,transform,opacity] duration-200 ease-out lg:sticky lg:top-0 lg:h-screen flex flex-col border-r border-white/10 shadow-[8px_0_32px_rgba(11,23,43,0.35)] lg:shadow-none flex-shrink-0 ${
           mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full'
         } ${
           desktopSidebarCollapsed
@@ -164,12 +165,25 @@ function WorkspaceShellContent({
             : 'lg:w-64 lg:translate-x-0 lg:opacity-100'
         }`}
       >
-        <div className="flex h-16 flex-shrink-0 items-center px-6 border-b border-white/10 min-w-[16rem]">
-          <div className="flex items-center gap-3 text-gold font-display font-bold text-lg whitespace-nowrap">
-            <div className="h-8 w-8 rounded-lg bg-gold/20 flex items-center justify-center text-gold border border-gold/40 shadow-[0_0_12px_rgba(176,138,74,0.25)] font-bold text-sm tracking-wider">
-              SE
+        <div className="flex h-16 flex-shrink-0 items-center px-5 border-b border-white/10 min-w-[16rem]">
+          <div className="flex items-center gap-2.5 whitespace-nowrap">
+            <div className="h-9 w-9 shrink-0 rounded-full bg-white/95 p-0.5 ring-1 ring-gold/60 overflow-hidden flex items-center justify-center">
+              <Image
+                src="/images/emblem-transparent.png"
+                alt="Sunshine Eldercare"
+                width={36}
+                height={36}
+                className="size-full object-contain"
+              />
             </div>
-            <span className="font-serif tracking-wide text-white">Sunshine Care</span>
+            <div className="flex flex-col leading-none">
+              <span className="font-display text-sm font-bold tracking-[0.14em] text-white">
+                SUNSHINE
+              </span>
+              <span className="mt-0.5 font-mono text-[9px] font-semibold tracking-[0.24em] text-gold uppercase">
+                ELDERCARE
+              </span>
+            </div>
           </div>
           <button
             type="button"
@@ -181,10 +195,10 @@ function WorkspaceShellContent({
           </button>
         </div>
 
-        <div className="px-6 py-4 border-b border-white/10 bg-black/20 backdrop-blur-md min-w-[16rem]">
+        <div className="px-6 py-4 border-b border-white/10 bg-[#0b162c]/60 min-w-[16rem]">
           <div className="flex items-center justify-between mb-1.5">
             <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold tracking-wider uppercase bg-gold/15 text-gold border border-gold/30">
-              <span className="h-1.5 w-1.5 rounded-full bg-gold animate-pulse" />
+              <span className="h-1.5 w-1.5 rounded-full bg-gold" />
               {portalName}
             </span>
           </div>
@@ -207,7 +221,7 @@ function WorkspaceShellContent({
           {sidebarNav}
         </nav>
 
-        <div className="p-4 border-t border-white/10 bg-black/30 backdrop-blur-md min-w-[16rem]">
+        <div className="p-4 border-t border-white/10 bg-[#0b162c]/80 min-w-[16rem]">
           <button
             type="button"
             onClick={() => signOut({ callbackUrl: '/login' })}
@@ -221,8 +235,8 @@ function WorkspaceShellContent({
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0 relative">
-        {/* Workspace Header with Blurred Sticky Top Bar */}
-        <header className="h-16 flex-shrink-0 flex items-center gap-4 border-b border-primary/10 bg-card/85 backdrop-blur-xl px-4 sm:px-6 lg:px-8 shadow-[0_4px_24px_-4px_rgba(16,30,50,0.06)] z-20 sticky top-0">
+        {/* Workspace Header with Crisp Solid Sticky Top Bar (avoids GPU blur stalls during large table scroll) */}
+        <header className="h-16 flex-shrink-0 flex items-center gap-4 border-b border-primary/10 bg-card px-4 sm:px-6 lg:px-8 shadow-xs z-20 sticky top-0">
           <button
             type="button"
             onClick={handleToggleSidebar}

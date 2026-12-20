@@ -59,14 +59,14 @@ export function Reveal({
           }
         })
       },
-      { threshold: 0.12, rootMargin: '0px 0px -6% 0px' },
+      { threshold: 0.01, rootMargin: '0px 0px 40px 0px' },
     )
 
-    // Defensive fallback: If 1500ms passes after arming and observer hasn't fired, ensure visibility
+    // Defensive fallback: If 900ms passes after arming and observer hasn't fired, ensure visibility
     const fallbackTimeout = setTimeout(() => {
       setStatus('visible')
       if (el) observer.unobserve(el)
-    }, 1500)
+    }, 900)
 
     observer.observe(el)
 
