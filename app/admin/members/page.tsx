@@ -32,15 +32,15 @@ export default async function AdminMembersPage({
   const page = p ? parseInt(p, 10) : 1;
   const limit = 50;
   const sortDirection = dir === "desc" ? "desc" : "asc";
-  const [{ members, total, pages, archivedCount }, session] = await Promise.all([
+  const [{ members, total, pages, archivedCount }, hasMemberManage] = await Promise.all([
     getMembers(q, page, limit, sort, sortDirection),
-    auth(),
+    auth().then(async (session) => {
+      const isOwner = session?.user?.email === "info.sunshineeldercare@gmail.com";
+      if (isOwner) return true;
+      if (!session?.user?.id) return false;
+      return AuthorizationService.can(session.user.id, "MEMBER_MANAGE", session.user.email);
+    }),
   ]);
-  const isOwner = session?.user?.email === "info.sunshineeldercare@gmail.com";
-  const hasMemberManage = isOwner || Boolean(
-    session?.user?.id &&
-      (await AuthorizationService.can(session.user.id, "MEMBER_MANAGE", session.user.email))
-  );
 
   const baseParams = new URLSearchParams();
   if (q) baseParams.set("q", q);

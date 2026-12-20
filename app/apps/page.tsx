@@ -11,12 +11,12 @@ import {
 } from "lucide-react";
 import { Mandala } from "@/components/yoga/ornaments";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 export const metadata: Metadata = {
   title: "Official Mobile Apps | Sunshine Eldercare",
   description:
-    "Download official Android applications for Sunshine Eldercare members and staff. Dedicated elder-care assistance, one-tap emergency SOS, and live visit schedules.",
+    "Download official Android applications for Sunshine Eldercare members and staff. Dedicated eldercare assistance, one-tap emergency SOS, and live visit schedules.",
 };
 
 export default async function AppsDirectoryPage() {

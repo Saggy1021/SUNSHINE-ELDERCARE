@@ -166,7 +166,7 @@ export async function adminUpdateAddOnServiceAction(input: {
     try { (revalidateTag as any)("addon-catalog", "default"); } catch {}
     revalidatePath("/admin/add-ons");
     revalidatePath("/dashboard/add-ons");
-    revalidatePath("/membership");
+    revalidatePath("/membership", "layout");
   }
   return res;
 }
@@ -184,7 +184,7 @@ export async function adminUpdateAddOnOptionPricingAction(input: {
     try { (revalidateTag as any)("addon-catalog", "default"); } catch {}
     revalidatePath("/admin/add-ons");
     revalidatePath("/dashboard/add-ons");
-    revalidatePath("/membership");
+    revalidatePath("/membership", "layout");
   }
   return res;
 }
@@ -213,6 +213,7 @@ export async function adminUpdateCompanyTaxConfigAction(input: {
     try { (revalidateTag as any)("addon-catalog", "default"); } catch {}
     revalidatePath("/admin/add-ons");
     revalidatePath("/dashboard/add-ons");
+    revalidatePath("/membership", "layout");
   }
   return res;
 }

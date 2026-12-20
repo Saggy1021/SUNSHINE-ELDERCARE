@@ -102,7 +102,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         success: true,
-        message: "Your complaint has been submitted successfully to the Sunshine Care Operations Desk.",
+        message: "Your complaint has been submitted successfully to the Sunshine Eldercare Operations Desk.",
         complaint: newComplaint,
       },
       { status: 201 }

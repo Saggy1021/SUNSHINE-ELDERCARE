@@ -2,6 +2,8 @@ import { FaqList } from "@/components/yoga/faq-list"
 import { Metadata } from "next"
 import { CmsService } from "@/lib/services/cms"
 
+export const revalidate = 300
+
 export async function generateMetadata(): Promise<Metadata> {
   const page = await CmsService.getPageBySlug('faqs').catch(() => null);
   const seo = page?.seoMetadata;

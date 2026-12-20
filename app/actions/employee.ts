@@ -635,6 +635,10 @@ export async function deleteEmployeeCore(
         await tx.userRole.deleteMany({
           where: { userId: employee.userId },
         });
+        try {
+          const { revalidateTag } = await import("next/cache");
+          (revalidateTag as any)("admin-permissions", "default");
+        } catch {}
       }
       if (tx.user) {
         await tx.user.update({

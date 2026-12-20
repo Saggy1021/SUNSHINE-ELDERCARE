@@ -366,62 +366,144 @@ export async function getAdminDashboardMetrics() {
 }
 
 export async function getNeedsAttentionQueueCore(database: any = db) {
-  // Combine pendingOrderApprovals + pendingApplications counts into 1 raw query so total concurrent queries stay <= 5 (PgBouncer limit)
-  const combinedCountsPromise: Promise<{ pendingOrderApprovals: number; pendingApplications: number }> =
-    typeof database.$queryRaw === "function"
-      ? (database
-          .$queryRaw(Prisma.sql`
-            SELECT
-              (
-                SELECT COUNT(*)::int
-                FROM "AddOnPurchase" aop
-                JOIN "User" u ON aop."userId" = u.id
-                WHERE aop."paymentStatus" = 'PAID'
-                  AND aop."approvalStatus" = 'PENDING_APPROVAL'
-                  AND u.email NOT IN (${Prisma.join(DASHBOARD_EXCLUDED_EMAILS)})
-              ) AS "pendingOrderApprovals",
-              (
-                SELECT COUNT(*)::int
-                FROM "MembershipApplication" ma
-                JOIN "User" u ON ma."userId" = u.id
-                WHERE ma.status IN ('SUBMITTED', 'UNDER_REVIEW', 'ADDITIONAL_INFO_REQUIRED', 'MODIFIED_PENDING_ACKNOWLEDGEMENT')
-                  AND u.email NOT IN (${Prisma.join(DASHBOARD_EXCLUDED_EMAILS)})
-              ) AS "pendingApplications"
-          `) as Promise<Array<{ pendingOrderApprovals: number; pendingApplications: number }>>)
-          .then((rows: any[]) => ({
-            pendingOrderApprovals: Number(rows?.[0]?.pendingOrderApprovals || 0),
-            pendingApplications: Number(rows?.[0]?.pendingApplications || 0),
-          }))
-          .catch(() => ({ pendingOrderApprovals: 0, pendingApplications: 0 }))
-      : Promise.all([
-          typeof database.addOnPurchase?.count === "function"
-            ? database.addOnPurchase.count({
-                where: {
-                  paymentStatus: "PAID",
-                  approvalStatus: "PENDING_APPROVAL",
-                  user: { email: { notIn: DASHBOARD_EXCLUDED_EMAILS } },
-                },
-              })
-            : Promise.resolve(0),
-          typeof database.membershipApplication?.count === "function"
-            ? database.membershipApplication.count({
-                where: {
-                  status: {
-                    in: [
-                      "SUBMITTED",
-                      "UNDER_REVIEW",
-                      "ADDITIONAL_INFO_REQUIRED",
-                      "MODIFIED_PENDING_ACKNOWLEDGEMENT",
-                    ],
-                  },
-                  user: { email: { notIn: DASHBOARD_EXCLUDED_EMAILS } },
-                },
-              })
-            : Promise.resolve(0),
-        ]).then(([a, b]) => ({
-          pendingOrderApprovals: Number(a || 0),
-          pendingApplications: Number(b || 0),
-        }));
+  // Single consolidated SQL roundtrip returning all 4 queues and 2 pending counts at once (eliminates 5-way contention)
+  if (typeof database.$queryRaw === "function") {
+    try {
+      const excluded = DASHBOARD_EXCLUDED_EMAILS;
+      const rows: any[] = await database.$queryRaw(Prisma.sql`
+        SELECT
+          COALESCE(
+            (
+              SELECT json_agg(t) FROM (
+                SELECT
+                  rr.id,
+                  rr."planName",
+                  rr."durationMonths",
+                  json_build_object('name', u.name, 'email', u.email) AS "user"
+                FROM "RenewalRequest" rr
+                JOIN "User" u ON rr."userId" = u.id
+                WHERE rr.status = 'SUBMITTED'
+                  AND u.email NOT IN (${Prisma.join(excluded)})
+                ORDER BY rr."createdAt" ASC
+                LIMIT 5
+              ) t
+            ),
+            '[]'::json
+          ) AS "pendingRenewals",
+          COALESCE(
+            (
+              SELECT json_agg(t) FROM (
+                SELECT i.id, i."fullName", i.message
+                FROM "Inquiry" i
+                WHERE i.status = 'NEW'
+                ORDER BY i."createdAt" DESC
+                LIMIT 5
+              ) t
+            ),
+            '[]'::json
+          ) AS "newInquiries",
+          COALESCE(
+            (
+              SELECT json_agg(t) FROM (
+                SELECT
+                  f.id,
+                  f.message,
+                  json_build_object('name', u.name, 'email', u.email) AS "user"
+                FROM "Feedback" f
+                JOIN "User" u ON f."userId" = u.id
+                WHERE f.status IN ('SUBMITTED', 'UNDER_REVIEW')
+                ORDER BY f."createdAt" DESC
+                LIMIT 5
+              ) t
+            ),
+            '[]'::json
+          ) AS "unresolvedFeedback",
+          COALESCE(
+            (
+              SELECT json_agg(t) FROM (
+                SELECT
+                  p.id,
+                  p.amount,
+                  p."paymentMethod",
+                  json_build_object('name', u.name, 'email', u.email) AS "user",
+                  CASE
+                    WHEN inv.id IS NOT NULL THEN json_build_object('id', inv.id, 'invoiceNumber', inv."invoiceNumber")
+                    ELSE NULL
+                  END AS "invoice"
+                FROM "Payment" p
+                JOIN "User" u ON p."userId" = u.id
+                LEFT JOIN "Invoice" inv ON p."invoiceId" = inv.id
+                WHERE p.status = 'VERIFICATION_PENDING'
+                  AND u.email NOT IN (${Prisma.join(excluded)})
+                ORDER BY p."createdAt" DESC
+                LIMIT 5
+              ) t
+            ),
+            '[]'::json
+          ) AS "pendingPayments",
+          (
+            SELECT COUNT(*)::int
+            FROM "AddOnPurchase" aop
+            JOIN "User" u ON aop."userId" = u.id
+            WHERE aop."paymentStatus" = 'PAID'
+              AND aop."approvalStatus" = 'PENDING_APPROVAL'
+              AND u.email NOT IN (${Prisma.join(excluded)})
+          ) AS "pendingOrderApprovals",
+          (
+            SELECT COUNT(*)::int
+            FROM "MembershipApplication" ma
+            JOIN "User" u ON ma."userId" = u.id
+            WHERE ma.status IN ('SUBMITTED', 'UNDER_REVIEW', 'ADDITIONAL_INFO_REQUIRED', 'MODIFIED_PENDING_ACKNOWLEDGEMENT')
+              AND u.email NOT IN (${Prisma.join(excluded)})
+          ) AS "pendingApplications"
+      `);
+
+      if (rows && rows.length > 0) {
+        const r = rows[0];
+        return {
+          pendingRenewals: Array.isArray(r.pendingRenewals) ? r.pendingRenewals : [],
+          newInquiries: Array.isArray(r.newInquiries) ? r.newInquiries : [],
+          unresolvedFeedback: Array.isArray(r.unresolvedFeedback) ? r.unresolvedFeedback : [],
+          pendingPayments: Array.isArray(r.pendingPayments) ? r.pendingPayments : [],
+          pendingOrderApprovals: Number(r.pendingOrderApprovals || 0),
+          pendingApplications: Number(r.pendingApplications || 0),
+        };
+      }
+    } catch (err) {
+      console.warn("[getNeedsAttentionQueueCore] $queryRaw failed, falling back to Prisma queries:", err);
+    }
+  }
+
+  // Fallback for test mock DBs without $queryRaw
+  const combinedCountsPromise: Promise<{ pendingOrderApprovals: number; pendingApplications: number }> = Promise.all([
+    typeof database.addOnPurchase?.count === "function"
+      ? database.addOnPurchase.count({
+          where: {
+            paymentStatus: "PAID",
+            approvalStatus: "PENDING_APPROVAL",
+            user: { email: { notIn: DASHBOARD_EXCLUDED_EMAILS } },
+          },
+        })
+      : Promise.resolve(0),
+    typeof database.membershipApplication?.count === "function"
+      ? database.membershipApplication.count({
+          where: {
+            status: {
+              in: [
+                "SUBMITTED",
+                "UNDER_REVIEW",
+                "ADDITIONAL_INFO_REQUIRED",
+                "MODIFIED_PENDING_ACKNOWLEDGEMENT",
+              ],
+            },
+            user: { email: { notIn: DASHBOARD_EXCLUDED_EMAILS } },
+          },
+        })
+      : Promise.resolve(0),
+  ]).then(([a, b]) => ({
+    pendingOrderApprovals: Number(a || 0),
+    pendingApplications: Number(b || 0),
+  }));
 
   const [pendingRenewals, newInquiries, unresolvedFeedback, pendingPayments, combinedCounts] = await Promise.all([
     database.renewalRequest.findMany({
@@ -2361,7 +2443,7 @@ export async function toggleAddOnStatus(id: string, active: boolean) {
   await logAudit(adminId, "ADDON_STATUS_CHANGED", "AddOn", id, { active })
   try { (revalidateTag as any)("addon-catalog", "default") } catch {}
   revalidatePath('/admin/add-ons')
-  revalidatePath('/membership')
+  revalidatePath('/membership', 'layout')
 }
 
 // --- Care Plan Catalog Governance ---
@@ -2387,7 +2469,8 @@ export async function toggleCarePlanStatus(id: string, active: boolean) {
   const { carePricingService } = await import('@/lib/services/care-plans')
   carePricingService.invalidateCatalogCache()
   revalidatePath('/admin/add-ons')
-  revalidatePath('/membership')
+  revalidatePath('/membership', 'layout')
+  revalidatePath('/')
   return { success: true, active: updated.active }
 }
 

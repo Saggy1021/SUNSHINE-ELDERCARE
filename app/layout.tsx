@@ -4,7 +4,6 @@ import { Cinzel, Cormorant_Garamond, Forum, Inter } from 'next/font/google'
 import './globals.css'
 import { Navbar } from "@/components/yoga/navbar"
 import { Footer } from "@/components/yoga/footer"
-import { auth } from "@/auth"
 import { CmsService } from "@/lib/services/cms"
 
 const cinzel = Cinzel({
@@ -43,20 +42,14 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode
 }>) {
-  const [session, settingsMap] = await Promise.all([
-    auth().catch((err) => {
-      console.warn('[RootLayout] auth() session lookup warning:', err?.message || err);
-      return null;
-    }),
-    CmsService.getSettingsMap().catch(() => ({}))
-  ]);
+  const settingsMap = await CmsService.getSettingsMap().catch(() => ({}));
   return (
     <html
       lang="en"
       className={`${cinzel.variable} ${cormorant.variable} ${forum.variable} ${inter.variable} bg-background`}
     >
       <body className="font-sans antialiased flex flex-col min-h-screen">
-        <Navbar isAuthenticated={!!session?.user} />
+        <Navbar />
         <div className="flex-1 flex flex-col min-w-0">
           {children}
         </div>

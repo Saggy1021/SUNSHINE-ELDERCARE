@@ -10,6 +10,7 @@ import { encodeAddOnConfigParam, type SelectedPublicAddOn } from '@/lib/services
 import Link from 'next/link'
 import { CheckCircle, Sparkles, X } from 'lucide-react'
 import { useRouter } from 'next/navigation'
+import { useClientAuthStatus } from '@/components/auth/use-client-auth'
 
 export interface PublicAddOnItemSummary {
   addOnId: string
@@ -46,7 +47,7 @@ function formatINR(amount: number): string {
 
 export function PriceCalculator({
   plan,
-  isAuthenticated,
+  isAuthenticated: initialAuthenticated,
   addOns = [],
   initialVariant,
   initialDuration,
@@ -55,6 +56,7 @@ export function PriceCalculator({
   onChangeVariant,
 }: PriceCalculatorProps) {
   const router = useRouter()
+  const isAuthenticated = useClientAuthStatus(Boolean(initialAuthenticated))
   const initialVariantEntry =
     (initialVariant ? plan.variants.find((v) => v.variantType === initialVariant) : undefined) ??
     plan.variants.find((v) => v.variantType === 'SINGLE') ??
@@ -88,6 +90,18 @@ export function PriceCalculator({
 
   const [variantType, setVariantType] = useState<'SINGLE' | 'COUPLE'>(initialVariantType)
   const [months, setMonths] = useState<number>(initialMonths)
+
+  useEffect(() => {
+    if (initialVariant && plan.variants.some((v) => v.variantType === initialVariant)) {
+      setVariantType(initialVariant)
+    }
+  }, [initialVariant, plan.variants])
+
+  useEffect(() => {
+    if (initialDuration) {
+      setMonths(initialDuration)
+    }
+  }, [initialDuration])
   const [localAddOns, setLocalAddOns] = useState<SelectedPublicAddOn[]>([])
   const [result, setResult] = useState<CarePlanLookupResult | null>(initialLookupResult)
   const [addOnBreakdown, setAddOnBreakdown] = useState<PublicAddOnItemSummary[]>([])

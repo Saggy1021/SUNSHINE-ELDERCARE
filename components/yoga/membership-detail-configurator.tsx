@@ -1,7 +1,8 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Image from 'next/image'
+import { useSearchParams } from 'next/navigation'
 import { CheckCircle, Clock, Minus, Plus, Sparkles, Check } from 'lucide-react'
 import type { CarePlanCatalogEntry } from '@/lib/services/care-plans'
 import { PLAN_IMAGES } from '@/lib/constants/care-plans'
@@ -37,7 +38,7 @@ interface MembershipDetailConfiguratorProps {
   addOns: PublicAddOnCatalogItem[]
   gstRegistered: boolean
   gstRatePercent: number
-  isAuthenticated: boolean
+  isAuthenticated?: boolean
   initialVariant?: 'SINGLE' | 'COUPLE'
   initialDuration?: number
   initialAddOnConfig?: string | null
@@ -56,12 +57,13 @@ export function MembershipDetailConfigurator({
   addOns: rawAddOns,
   gstRegistered,
   gstRatePercent,
-  isAuthenticated,
+  isAuthenticated = false,
   initialVariant,
   initialDuration,
   initialAddOnConfig,
   initialAddOnsRaw,
 }: MembershipDetailConfiguratorProps) {
+  const searchParams = useSearchParams()
   const addOns = rawAddOns.filter((a) => {
     const slug = String(a.slug || '').toLowerCase().trim()
     if (slug === 'oha-10-hours' || slug === 'adhoc-oha-1-hour') return false
@@ -111,6 +113,57 @@ export function MembershipDetailConfigurator({
   const [activeVariant, setActiveVariant] = useState<'SINGLE' | 'COUPLE'>(
     initialVariant || (singleVariant ? 'SINGLE' : 'COUPLE')
   )
+  const [syncedVariant, setSyncedVariant] = useState<'SINGLE' | 'COUPLE' | undefined>(initialVariant)
+  const [syncedDuration, setSyncedDuration] = useState<number | undefined>(initialDuration)
+
+  // Hydrate optional query parameters (?variant=...&duration=...&addOnConfig=...&addOns=...)
+  // after mount so the page Server Component stays statically/ISR cacheable at the CDN edge.
+  const searchParamsKey = searchParams?.toString() ?? ''
+  useEffect(() => {
+    if (!searchParamsKey) return
+    const params = new URLSearchParams(searchParamsKey)
+    const rawVar = params.get('variant')?.toUpperCase()
+    if ((rawVar === 'SINGLE' || rawVar === 'COUPLE') && !initialVariant) {
+      setSyncedVariant(rawVar)
+      setActiveVariant(rawVar)
+    }
+    const rawDur = params.get('duration')
+    const durParsed = rawDur ? parseInt(rawDur, 10) : NaN
+    if ([1, 3, 6, 12].includes(durParsed) && !initialDuration) {
+      setSyncedDuration(durParsed)
+    }
+    const qAddOnConfig = params.get('addOnConfig')
+    const qAddOnsRaw = params.get('addOns')
+    if ((qAddOnConfig || qAddOnsRaw) && !initialAddOnConfig && !initialAddOnsRaw) {
+      const parsed = decodeAddOnConfigParam(qAddOnConfig, qAddOnsRaw)
+      const resolved = parsed
+        .map((sel) => {
+          const matched = addOns.find((a) => a.id === sel.addOnId || a.slug === sel.addOnId)
+          if (!matched) return null
+          return {
+            addOnId: matched.id,
+            slug: matched.slug || undefined,
+            durationMonths:
+              matched.billingModel === 'RECURRING_DURATION'
+                ? sel.durationMonths || matched.options[0]?.durationMonths || 1
+                : null,
+            quantity: matched.billingModel === 'ADHOC_HOURLY' ? Math.max(1, sel.quantity || 1) : 1,
+          }
+        })
+        .filter(Boolean) as SelectedPublicAddOn[]
+      if (resolved.length > 0) {
+        setSelectedAddOns(resolved)
+        setDurationChoiceById((prev) => {
+          const next = { ...prev }
+          for (const sel of resolved) {
+            if (sel.durationMonths) next[sel.addOnId] = sel.durationMonths
+          }
+          return next
+        })
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParamsKey])
 
   const durationMonthsList = Array.from(
     new Set([
@@ -536,8 +589,8 @@ export function MembershipDetailConfigurator({
           plan={plan}
           isAuthenticated={isAuthenticated}
           addOns={addOns}
-          initialVariant={initialVariant}
-          initialDuration={initialDuration}
+          initialVariant={syncedVariant}
+          initialDuration={syncedDuration}
           onChangeVariant={(v) => setActiveVariant(v)}
           selectedAddOnSelections={selectedAddOns}
           onRemoveAddOn={(id) =>

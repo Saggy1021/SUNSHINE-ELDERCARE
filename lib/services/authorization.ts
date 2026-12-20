@@ -1,21 +1,42 @@
 import { db } from "../db";
 import { cache } from "react";
+import { unstable_cache } from "next/cache";
+
+const getCachedUserPermissionCodes = unstable_cache(
+  async (userId: string): Promise<string[]> => {
+    const rows = await db.$queryRaw<Array<{ code: string }>>`
+      SELECT DISTINCT p.code
+      FROM "UserRole" ur
+      JOIN "RolePermission" rp ON ur."roleId" = rp."roleId"
+      JOIN "Permission" p ON rp."permissionId" = p.id
+      WHERE ur."userId" = ${userId}
+    `;
+    return rows.map((r) => r.code);
+  },
+  ["admin-user-permissions-v1"],
+  { revalidate: 60, tags: ["admin-permissions"] }
+);
 
 export class AuthorizationService {
   /**
    * Retrieves all permissions assigned to a user via their roles.
-   * Memoized per request lifecycle to prevent duplicate N+1 queries.
+   * Memoized per request lifecycle via React cache() and cross-request via unstable_cache (60s + tag invalidation).
    */
   static getUserPermissions = cache(async (userId: string): Promise<Set<string>> => {
     if (typeof (db as any).$queryRaw === "function") {
-      const rows = await db.$queryRaw<Array<{ code: string }>>`
-        SELECT DISTINCT p.code
-        FROM "UserRole" ur
-        JOIN "RolePermission" rp ON ur."roleId" = rp."roleId"
-        JOIN "Permission" p ON rp."permissionId" = p.id
-        WHERE ur."userId" = ${userId}
-      `;
-      return new Set(rows.map((r) => r.code));
+      try {
+        const codes = await getCachedUserPermissionCodes(userId);
+        return new Set(codes);
+      } catch {
+        const rows = await db.$queryRaw<Array<{ code: string }>>`
+          SELECT DISTINCT p.code
+          FROM "UserRole" ur
+          JOIN "RolePermission" rp ON ur."roleId" = rp."roleId"
+          JOIN "Permission" p ON rp."permissionId" = p.id
+          WHERE ur."userId" = ${userId}
+        `;
+        return new Set(rows.map((r) => r.code));
+      }
     }
 
     const userRoles = await db.userRole.findMany({

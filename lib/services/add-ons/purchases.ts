@@ -1745,9 +1745,11 @@ export async function getMemberAddOnsStateCore(userId: string, database: any = d
 }
 
 export async function getAdminAddOnsDashboardDataCore(database: any = defaultDb) {
-  await syncExpiredDurationAddOns(database).catch(() => {});
+  if (database !== defaultDb) {
+    await syncExpiredDurationAddOns(database).catch(() => {});
+  }
 
-  const [{ taxConfig, addOns }, purchases, refunds, addOnVisits, activeEmployees, auditLogs] = await Promise.all([
+  const [{ taxConfig, addOns }, rawPurchases, refunds, addOnVisits, activeEmployees, auditLogs] = await Promise.all([
     getAddOnCatalogCore({ includeInactive: true }, database),
     database.addOnPurchase.findMany({
       orderBy: { createdAt: "desc" },
@@ -1828,6 +1830,29 @@ export async function getAdminAddOnsDashboardDataCore(database: any = defaultDb)
         })
       : Promise.resolve([]),
   ]);
+
+  const todayStart = parseCalendarDateToUTC(getBusinessTodayKey(new Date())) || new Date();
+  let hasExpiredToSync = false;
+  const purchases = (rawPurchases || []).map((p: any) => {
+    if (database === defaultDb && p.status === "ACTIVE" && p.expiresAt && new Date(p.expiresAt) < todayStart) {
+      hasExpiredToSync = true;
+      return { ...p, status: "EXPIRED" };
+    }
+    return p;
+  });
+
+  if (hasExpiredToSync && database === defaultDb) {
+    try {
+      const nextServer = require("next/server");
+      if (typeof nextServer?.after === "function") {
+        nextServer.after(() => syncExpiredDurationAddOns(database).catch(() => {}));
+      } else {
+        syncExpiredDurationAddOns(database).catch(() => {});
+      }
+    } catch {
+      syncExpiredDurationAddOns(database).catch(() => {});
+    }
+  }
 
   const auditLogsByPurchase = new Map<string, any[]>();
   for (const log of auditLogs || []) {

@@ -10,7 +10,7 @@ import {
   ReplaceReleaseInput,
 } from "@/lib/services/apps";
 import { ApkValidator, ApkInspectionResult } from "@/lib/services/apk-validator";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 
 /**
  * Enforces admin authorization server-side for any mutation.
@@ -98,6 +98,7 @@ export async function updateAppAction(id: string, input: UpdateAppInput) {
   await requireAdminUser();
   try {
     const updated = await AppsService.updateApp(id, input);
+    try { (revalidateTag as any)("published-apps", "default"); } catch {}
     revalidatePath("/apps");
     revalidatePath("/admin/apps");
     return updated;
@@ -111,6 +112,7 @@ export async function createReleaseAction(input: CreateReleaseInput) {
   await requireAdminUser();
   try {
     const release = await AppsService.createRelease(input);
+    try { (revalidateTag as any)("published-apps", "default"); } catch {}
     revalidatePath("/apps");
     revalidatePath("/admin/apps");
     return release;
@@ -124,6 +126,7 @@ export async function replaceReleaseAction(releaseId: string, input: ReplaceRele
   await requireAdminUser();
   try {
     const release = await AppsService.replaceRelease(releaseId, input);
+    try { (revalidateTag as any)("published-apps", "default"); } catch {}
     revalidatePath("/apps");
     revalidatePath("/admin/apps");
     return release;
@@ -137,6 +140,7 @@ export async function togglePublishReleaseAction(releaseId: string, isPublished:
   await requireAdminUser();
   try {
     const updated = await AppsService.togglePublishRelease(releaseId, isPublished);
+    try { (revalidateTag as any)("published-apps", "default"); } catch {}
     revalidatePath("/apps");
     revalidatePath("/admin/apps");
     return updated;
@@ -150,6 +154,7 @@ export async function deleteReleaseAction(releaseId: string) {
   await requireAdminUser();
   try {
     await AppsService.deleteRelease(releaseId);
+    try { (revalidateTag as any)("published-apps", "default"); } catch {}
     revalidatePath("/apps");
     revalidatePath("/admin/apps");
     return { success: true };
@@ -190,6 +195,7 @@ export async function rollbackReleaseAction(appSlug: string, targetReleaseId: st
   try {
     const { ReleasePublishingService } = await import("@/lib/services/apps/publisher");
     const result = await ReleasePublishingService.rollbackToRelease(appSlug, targetReleaseId);
+    try { (revalidateTag as any)("published-apps", "default"); } catch {}
     revalidatePath("/apps");
     revalidatePath("/admin/apps");
     revalidatePath("/dashboard/documents");
@@ -216,6 +222,7 @@ export async function publishReleaseFromR2Action(options: any) {
   try {
     const { ReleasePublishingService } = await import("@/lib/services/apps/publisher");
     const result = await ReleasePublishingService.publishFromR2Storage(options);
+    try { (revalidateTag as any)("published-apps", "default"); } catch {}
     revalidatePath("/apps");
     revalidatePath("/admin/apps");
     revalidatePath("/dashboard/documents");

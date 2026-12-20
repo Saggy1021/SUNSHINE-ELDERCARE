@@ -6,8 +6,8 @@ import { Metadata } from 'next'
 
 import { CmsService } from '@/lib/services/cms'
 
-// Force dynamic rendering — reads care plan catalog from DB on every request.
-export const dynamic = 'force-dynamic'
+// ISR with 5-minute edge cache + tag/path invalidation when plans, add-ons, or FAQs change
+export const revalidate = 300
 
 export async function generateMetadata(): Promise<Metadata> {
   const page = await CmsService.getPageBySlug('membership').catch(() => null);

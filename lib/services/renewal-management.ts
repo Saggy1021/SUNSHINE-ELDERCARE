@@ -11,6 +11,7 @@
  */
 
 import { db } from "@/lib/db";
+import { Prisma } from "@prisma/client";
 import { emailService, SendEmailResult } from "@/lib/services/email";
 import { getEmailConfig } from "@/lib/services/email/config";
 import { templateService } from "@/lib/services/email/template-service";
@@ -197,14 +198,14 @@ export function resolveMemberAndSpouseNames(user: any, profile: any, membershipT
 } {
   const memberName = profile
     ? formatFullNameWithSalutation({
-        salutation: profile.salutation,
-        firstName: profile.firstName,
-        lastName: profile.lastName,
-        fallbackName: user?.name,
-      })
+      salutation: profile.salutation,
+      firstName: profile.firstName,
+      lastName: profile.lastName,
+      fallbackName: user?.name,
+    })
     : formatFullNameWithSalutation({
-        fallbackName: user?.name || "Member",
-      });
+      fallbackName: user?.name || "Member",
+    });
 
   const hasSpouse = Boolean(
     profile?.spouseFirstName?.trim() || profile?.spouseLastName?.trim()
@@ -214,10 +215,10 @@ export function resolveMemberAndSpouseNames(user: any, profile: any, membershipT
     hasSpouse || membershipType === "Couple"
       ? hasSpouse
         ? formatFullNameWithSalutation({
-            salutation: profile?.spouseSalutation,
-            firstName: profile?.spouseFirstName,
-            lastName: profile?.spouseLastName,
-          })
+          salutation: profile?.spouseSalutation,
+          firstName: profile?.spouseFirstName,
+          lastName: profile?.spouseLastName,
+        })
         : "N/A"
       : "N/A";
 
@@ -382,61 +383,271 @@ export async function getRenewalManagementDashboardData(options?: {
   const now = options?.now || new Date();
   const todayKey = getISTTodayDateKey(now);
 
-  const [users, allRequests] = await Promise.all([
-    database.user.findMany({
-      where: {
-        status: { notIn: ["ARCHIVED", "DELETED"] },
-        email: { notIn: EXCLUDED_MEMBER_EMAILS },
-        OR: [
-          { memberProfile: { isNot: null } },
-          { subscriptions: { some: {} } },
-        ],
-      },
-      include: {
-        memberProfile: {
-          include: {
-            sponsor: true,
+  let users: any[];
+  let allRequests: any[];
+
+  if (typeof database.$queryRaw === "function") {
+    try {
+      const [rawUsers, rawRequests] = await Promise.all([
+        database.$queryRaw(Prisma.sql`
+          SELECT
+            u.id,
+            u.name,
+            u.email,
+            u.status,
+            CASE
+              WHEN mp.id IS NOT NULL THEN json_build_object(
+                'id', mp.id,
+                'userId', mp."userId",
+                'memberId', mp."memberId",
+                'serialNumber', mp."serialNumber",
+                'salutation', mp.salutation,
+                'firstName', mp."firstName",
+                'lastName', mp."lastName",
+                'email', mp.email,
+                'enrollmentDate', mp."enrollmentDate",
+                'dateOfEnrollment', mp."dateOfEnrollment",
+                'spouseSalutation', mp."spouseSalutation",
+                'spouseFirstName', mp."spouseFirstName",
+                'spouseLastName', mp."spouseLastName",
+                'sponsor', CASE
+                  WHEN sp.id IS NOT NULL THEN json_build_object(
+                    'id', sp.id,
+                    'salutation', sp.salutation,
+                    'firstName', sp."firstName",
+                    'lastName', sp."lastName",
+                    'fullName', sp."fullName",
+                    'email', sp.email
+                  )
+                  ELSE NULL
+                END
+              )
+              ELSE NULL
+            END AS "memberProfile",
+            COALESCE(
+              (
+                SELECT json_agg(sub_row) FROM (
+                  SELECT
+                    s.id,
+                    s."userId",
+                    s."planId",
+                    s."carePlanId",
+                    s."customPlanId",
+                    s."variantType",
+                    s."durationMonths",
+                    s."startDate",
+                    s."endDate",
+                    s."originalEndDate",
+                    s.status,
+                    s."createdAt",
+                    s."updatedAt",
+                    CASE WHEN cp.id IS NOT NULL THEN json_build_object('name', cp.name, 'slug', cp.slug) ELSE NULL END AS "carePlan",
+                    CASE WHEN pl.id IS NOT NULL THEN json_build_object('name', pl.name) ELSE NULL END AS "plan",
+                    CASE WHEN cpa.id IS NOT NULL THEN json_build_object('name', cpa.name) ELSE NULL END AS "customPlan",
+                    COALESCE(
+                      (
+                        SELECT json_agg(log_row) FROM (
+                          SELECT
+                            rl.id,
+                            rl."subscriptionId",
+                            rl."cycleEndDate",
+                            rl."triggerType",
+                            rl."recipientRole",
+                            rl."recipientEmail",
+                            rl.status,
+                            rl."providerName",
+                            rl."providerMessageId",
+                            rl."providerResponse",
+                            rl.error,
+                            rl."sentAt",
+                            rl."createdAt"
+                          FROM "RenewalReminderLog" rl
+                          WHERE rl."subscriptionId" = s.id
+                          ORDER BY rl."createdAt" DESC
+                          LIMIT 25
+                        ) log_row
+                      ),
+                      '[]'::json
+                    ) AS "renewalReminderLogs"
+                  FROM "Subscription" s
+                  LEFT JOIN "CarePlan" cp ON s."carePlanId" = cp.id
+                  LEFT JOIN "Plan" pl ON s."planId" = pl.id
+                  LEFT JOIN "CustomPlanAgreement" cpa ON s."customPlanId" = cpa.id
+                  WHERE s."userId" = u.id
+                  ORDER BY s."createdAt" DESC
+                ) sub_row
+              ),
+              '[]'::json
+            ) AS "subscriptions",
+            COALESCE(
+              (
+                SELECT json_agg(rr_row) FROM (
+                  SELECT
+                    rr.id,
+                    rr."userId",
+                    rr."currentSubscriptionId",
+                    rr."planName",
+                    rr."variantType",
+                    rr."durationMonths",
+                    rr."documentedTotal",
+                    rr."requestedStartDate",
+                    rr."calculatedEndDate",
+                    rr.status,
+                    rr."requestType",
+                    rr."createdAt"
+                  FROM "RenewalRequest" rr
+                  WHERE rr."userId" = u.id
+                  ORDER BY rr."createdAt" DESC
+                ) rr_row
+              ),
+              '[]'::json
+            ) AS "renewalRequests"
+          FROM "User" u
+          LEFT JOIN "MemberProfile" mp ON mp."userId" = u.id
+          LEFT JOIN "Sponsor" sp ON sp."memberProfileId" = mp.id
+          WHERE u.status NOT IN ('ARCHIVED', 'DELETED')
+            AND u.email NOT IN (${Prisma.join(EXCLUDED_MEMBER_EMAILS)})
+            AND (
+              mp.id IS NOT NULL
+              OR EXISTS (SELECT 1 FROM "Subscription" s2 WHERE s2."userId" = u.id)
+            )
+        `),
+        database.$queryRaw(Prisma.sql`
+          SELECT
+            rr.id,
+            rr."userId",
+            rr."planName",
+            rr."variantType",
+            rr."durationMonths",
+            rr."documentedTotal",
+            rr."requestedStartDate",
+            rr."createdAt",
+            rr.status,
+            rr."requestType",
+            json_build_object(
+              'id', u.id,
+              'name', u.name,
+              'email', u.email,
+              'memberProfile', CASE
+                WHEN mp.id IS NOT NULL THEN json_build_object(
+                  'memberId', mp."memberId",
+                  'salutation', mp.salutation,
+                  'firstName', mp."firstName",
+                  'lastName', mp."lastName"
+                )
+                ELSE NULL
+              END
+            ) AS "user"
+          FROM "RenewalRequest" rr
+          JOIN "User" u ON rr."userId" = u.id
+          LEFT JOIN "MemberProfile" mp ON mp."userId" = u.id
+          ORDER BY rr."createdAt" DESC
+          LIMIT 200
+        `),
+      ]);
+      users = Array.isArray(rawUsers) ? rawUsers : [];
+      allRequests = Array.isArray(rawRequests) ? rawRequests : [];
+    } catch (err: any) {
+      logger.warn("[getRenewalManagementDashboardData] $queryRaw failed, falling back to Prisma queries:", { error: err?.message || String(err) });
+      [users, allRequests] = await Promise.all([
+        database.user.findMany({
+          where: {
+            status: { notIn: ["ARCHIVED", "DELETED"] },
+            email: { notIn: EXCLUDED_MEMBER_EMAILS },
+            OR: [
+              { memberProfile: { isNot: null } },
+              { subscriptions: { some: {} } },
+            ],
           },
-        },
-        subscriptions: {
           include: {
-            carePlan: { select: { name: true, slug: true } },
-            plan: { select: { name: true } },
-            customPlan: { select: { name: true } },
-            renewalReminderLogs: {
+            memberProfile: { include: { sponsor: true } },
+            subscriptions: {
+              include: {
+                carePlan: { select: { name: true, slug: true } },
+                plan: { select: { name: true } },
+                customPlan: { select: { name: true } },
+                renewalReminderLogs: { orderBy: { createdAt: "desc" }, take: 25 },
+              },
               orderBy: { createdAt: "desc" },
-              take: 25,
+            },
+            renewalRequests: { orderBy: { createdAt: "desc" } },
+          },
+        }),
+        database.renewalRequest.findMany({
+          include: {
+            user: {
+              select: {
+                id: true,
+                name: true,
+                email: true,
+                memberProfile: {
+                  select: { memberId: true, salutation: true, firstName: true, lastName: true },
+                },
+              },
             },
           },
           orderBy: { createdAt: "desc" },
+          take: 200,
+        }),
+      ]);
+    }
+  } else {
+    [users, allRequests] = await Promise.all([
+      database.user.findMany({
+        where: {
+          status: { notIn: ["ARCHIVED", "DELETED"] },
+          email: { notIn: EXCLUDED_MEMBER_EMAILS },
+          OR: [
+            { memberProfile: { isNot: null } },
+            { subscriptions: { some: {} } },
+          ],
         },
-        renewalRequests: {
-          orderBy: { createdAt: "desc" },
+        include: {
+          memberProfile: {
+            include: {
+              sponsor: true,
+            },
+          },
+          subscriptions: {
+            include: {
+              carePlan: { select: { name: true, slug: true } },
+              plan: { select: { name: true } },
+              customPlan: { select: { name: true } },
+              renewalReminderLogs: {
+                orderBy: { createdAt: "desc" },
+                take: 25,
+              },
+            },
+            orderBy: { createdAt: "desc" },
+          },
+          renewalRequests: {
+            orderBy: { createdAt: "desc" },
+          },
         },
-      },
-    }),
-    database.renewalRequest.findMany({
-      include: {
-        user: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-            memberProfile: {
-              select: {
-                memberId: true,
-                salutation: true,
-                firstName: true,
-                lastName: true,
+      }),
+      database.renewalRequest.findMany({
+        include: {
+          user: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              memberProfile: {
+                select: {
+                  memberId: true,
+                  salutation: true,
+                  firstName: true,
+                  lastName: true,
+                },
               },
             },
           },
         },
-      },
-      orderBy: { createdAt: "desc" },
-      take: 200,
-    }),
-  ]);
+        orderBy: { createdAt: "desc" },
+        take: 200,
+      }),
+    ]);
+  }
 
   const rows: RenewalDashboardRow[] = [];
 
@@ -471,11 +682,11 @@ export async function getRenewalManagementDashboardData(options?: {
     const sponsorEmail = (profile?.sponsor?.email || "").trim() || null;
     const sponsorName = profile?.sponsor
       ? formatFullNameWithSalutation({
-          salutation: profile.sponsor.salutation,
-          firstName: profile.sponsor.firstName,
-          lastName: profile.sponsor.lastName,
-          fallbackName: profile.sponsor.fullName,
-        })
+        salutation: profile.sponsor.salutation,
+        firstName: profile.sponsor.firstName,
+        lastName: profile.sponsor.lastName,
+        fallbackName: profile.sponsor.fullName,
+      })
       : null;
 
     rows.push({
@@ -519,16 +730,16 @@ export async function getRenewalManagementDashboardData(options?: {
       })),
       activeRenewalRequest: state.activeRenewalRequest
         ? {
-            id: state.activeRenewalRequest.id,
-            status: state.activeRenewalRequest.status,
-            requestType: state.activeRenewalRequest.requestType,
-            planName: state.activeRenewalRequest.planName,
-            variantType: state.activeRenewalRequest.variantType,
-            durationMonths: state.activeRenewalRequest.durationMonths,
-            documentedTotal: String(state.activeRenewalRequest.documentedTotal),
-            requestedStartDate: new Date(state.activeRenewalRequest.requestedStartDate).toISOString(),
-            createdAt: new Date(state.activeRenewalRequest.createdAt).toISOString(),
-          }
+          id: state.activeRenewalRequest.id,
+          status: state.activeRenewalRequest.status,
+          requestType: state.activeRenewalRequest.requestType,
+          planName: state.activeRenewalRequest.planName,
+          variantType: state.activeRenewalRequest.variantType,
+          durationMonths: state.activeRenewalRequest.durationMonths,
+          documentedTotal: String(state.activeRenewalRequest.documentedTotal),
+          requestedStartDate: new Date(state.activeRenewalRequest.requestedStartDate).toISOString(),
+          createdAt: new Date(state.activeRenewalRequest.createdAt).toISOString(),
+        }
         : null,
     });
   }
@@ -544,11 +755,11 @@ export async function getRenewalManagementDashboardData(options?: {
     const mp = req.user?.memberProfile;
     const formattedName = mp
       ? formatFullNameWithSalutation({
-          salutation: mp.salutation,
-          firstName: mp.firstName,
-          lastName: mp.lastName,
-          fallbackName: req.user?.name,
-        })
+        salutation: mp.salutation,
+        firstName: mp.firstName,
+        lastName: mp.lastName,
+        fallbackName: req.user?.name,
+      })
       : formatFullNameWithSalutation({ fallbackName: req.user?.name || "Unknown" });
 
     return {
@@ -684,11 +895,11 @@ export async function sendRenewalReminderForSubscription(params: {
 
   const sponsorName = profile?.sponsor
     ? formatFullNameWithSalutation({
-        salutation: profile.sponsor.salutation,
-        firstName: profile.sponsor.firstName,
-        lastName: profile.sponsor.lastName,
-        fallbackName: profile.sponsor.fullName,
-      })
+      salutation: profile.sponsor.salutation,
+      firstName: profile.sponsor.firstName,
+      lastName: profile.sponsor.lastName,
+      fallbackName: profile.sponsor.fullName,
+    })
     : undefined;
 
   const planName = getSubscriptionPlanName(sub);

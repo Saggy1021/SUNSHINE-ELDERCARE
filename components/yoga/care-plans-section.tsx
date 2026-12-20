@@ -115,6 +115,7 @@ export async function CarePlansSection({ hideHeader = false }: { hideHeader?: bo
                     <div className="pt-4 border-t-2 border-border/60">
                       <Link
                         href={`/membership/${plan.slug}`}
+                        prefetch={true}
                         className={`cta-sheen inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-sm text-sm font-semibold transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.98] ${
                           isFeatured
                             ? 'bg-primary text-primary-foreground shadow-[3px_3px_0_#B08A4A] hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[1px_1px_0_#B08A4A]'

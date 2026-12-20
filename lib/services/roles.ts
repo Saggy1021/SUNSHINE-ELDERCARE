@@ -1,6 +1,13 @@
 import { db } from "../db";
 import { AuthorizationService } from "./authorization";
 import bcrypt from "bcryptjs";
+import { revalidateTag } from "next/cache";
+
+function invalidateAdminPermissionsCache() {
+  try {
+    (revalidateTag as any)("admin-permissions", "default");
+  } catch {}
+}
 
 export class RoleService {
   static async getRoles(actorUserId: string) {
@@ -56,6 +63,7 @@ export class RoleService {
       }
     });
 
+    invalidateAdminPermissionsCache();
     return role;
   }
 
@@ -103,6 +111,7 @@ export class RoleService {
       }
     });
 
+    invalidateAdminPermissionsCache();
     return updated;
   }
 }

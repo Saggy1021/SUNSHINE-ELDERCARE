@@ -1,15 +1,81 @@
 import { db } from "../db";
+import { Prisma } from "@prisma/client";
+import { revalidateTag } from "next/cache";
 import { AuthorizationService } from "./authorization";
 import bcrypt from "bcryptjs";
+
+function invalidateAdminPermissionsCache() {
+  try {
+    (revalidateTag as any)("admin-permissions", "default");
+  } catch {}
+}
 
 export class AdminUserService {
   static async getEmployeeUsers(actorUserId: string, actorEmail?: string | null) {
     await AuthorizationService.require(actorUserId, 'ADMIN_USER_MANAGE', actorEmail);
+    const rolesFilter = ['ADMIN', 'STAFF', 'CAREGIVER', 'COORDINATOR', 'SUPER_ADMIN', 'EMPLOYEE'];
+
+    if (typeof (db as any).$queryRaw === 'function') {
+      try {
+        const rows = await db.$queryRaw<any[]>(Prisma.sql`
+          SELECT
+            u.id,
+            u.name,
+            u.email,
+            u.role,
+            u.status,
+            u."sessionVersion",
+            u."createdAt",
+            u."updatedAt",
+            CASE
+              WHEN emp.id IS NOT NULL THEN row_to_json(emp)
+              ELSE NULL
+            END AS employee,
+            COALESCE(
+              (
+                SELECT json_agg(
+                  json_build_object(
+                    'id', ur.id,
+                    'userId', ur."userId",
+                    'roleId', ur."roleId",
+                    'role', json_build_object(
+                      'id', r.id,
+                      'name', r.name,
+                      'description', r.description,
+                      'isSystem', r."isSystem"
+                    )
+                  )
+                )
+                FROM "UserRole" ur
+                JOIN "Role" r ON ur."roleId" = r.id
+                WHERE ur."userId" = u.id
+              ),
+              '[]'::json
+            ) AS "userRoles"
+          FROM "User" u
+          LEFT JOIN "Employee" emp ON emp."userId" = u.id
+          WHERE u.role IN (${Prisma.join(rolesFilter)})
+          ORDER BY u."createdAt" DESC
+        `);
+        return rows;
+      } catch {
+        // Fallback to standard Prisma query below
+      }
+    }
+
     return db.user.findMany({
       where: { 
-        role: { in: ['ADMIN', 'STAFF', 'CAREGIVER', 'COORDINATOR', 'SUPER_ADMIN', 'EMPLOYEE'] }
+        role: { in: rolesFilter }
       },
-      include: {
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        status: true,
+        sessionVersion: true,
+        createdAt: true,
+        updatedAt: true,
         employee: true,
         userRoles: {
           include: { role: true }
@@ -135,6 +201,7 @@ export class AdminUserService {
       }
     });
 
+    invalidateAdminPermissionsCache();
     return newUser;
   }
 
@@ -196,6 +263,7 @@ export class AdminUserService {
       return newUser;
     });
 
+    invalidateAdminPermissionsCache();
     return user;
   }
 
@@ -288,6 +356,7 @@ export class AdminUserService {
       return updatedUser;
     });
 
+    invalidateAdminPermissionsCache();
     return user;
   }
 
@@ -349,6 +418,7 @@ export class AdminUserService {
       return updatedUser;
     });
 
+    invalidateAdminPermissionsCache();
     return user;
   }
 

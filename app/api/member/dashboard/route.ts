@@ -184,7 +184,7 @@ export async function GET(req: NextRequest) {
       },
       {
         id: "notif-2",
-        title: "Sunshine Care Team",
+        title: "Sunshine Eldercare Team",
         message: "Dedicated eldercare support helpline is available anytime: 033-40585515.",
         date: new Date().toISOString().split("T")[0],
         read: true,

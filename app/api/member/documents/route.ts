@@ -39,7 +39,7 @@ export async function GET(req: NextRequest) {
       currency: "INR",
       issueDate: r.createdAt.toISOString().split("T")[0],
       paymentMethod: r.paymentMethod || "ONLINE",
-      planName: r.relatedPlanName || "Sunshine Care Package",
+      planName: r.relatedPlanName || "Sunshine Eldercare Package",
       downloadUrl: `/api/receipts/${r.id}/download`,
     }));
 

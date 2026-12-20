@@ -1,4 +1,5 @@
 import { db as prisma } from "@/lib/db";
+import { unstable_cache } from "next/cache";
 import { ApkValidator, ApkInspectionResult } from "../apk-validator";
 import { r2ReleaseStorage } from "../storage/r2-releases";
 
@@ -71,11 +72,8 @@ export interface ReplaceReleaseInput {
 }
 
 export class AppsService {
-  /**
-   * Returns all published applications with their latest published release for the public directory.
-   */
-  static async getPublishedApps() {
-    const apps = await activeDb.publishedApp.findMany({
+  private static async queryPublishedAppsRaw(database: any) {
+    const apps = await database.publishedApp.findMany({
       where: {
         isPublished: true,
         isArchived: false,
@@ -109,6 +107,26 @@ export class AppsService {
         updatedAt: app.updatedAt,
       };
     });
+  }
+
+  private static getCachedPublishedApps = unstable_cache(
+    async () => AppsService.queryPublishedAppsRaw(prisma),
+    ["published-apps-catalog-v1"],
+    { revalidate: 300, tags: ["published-apps"] }
+  );
+
+  /**
+   * Returns all published applications with their latest published release for the public directory.
+   */
+  static async getPublishedApps() {
+    if (activeDb === prisma) {
+      try {
+        return await AppsService.getCachedPublishedApps();
+      } catch {
+        // Fallback when executed outside Next.js incrementalCache
+      }
+    }
+    return AppsService.queryPublishedAppsRaw(activeDb);
   }
 
   /**

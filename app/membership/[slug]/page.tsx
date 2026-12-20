@@ -1,21 +1,32 @@
+import { Suspense } from 'react'
 import { notFound } from 'next/navigation'
 import { carePricingService } from '@/lib/services/care-plans'
 import { MembershipDetailConfigurator, type PublicAddOnCatalogItem } from '@/components/yoga/membership-detail-configurator'
 import { Reveal } from '@/components/yoga/reveal'
 import { Eyebrow } from '@/components/yoga/ornaments'
 import Link from 'next/link'
-import { auth } from '@/auth'
 import type { Metadata } from 'next'
 import { db } from '@/lib/db'
 import { getAddOnCatalogCore } from '@/lib/services/add-ons/catalog'
 
-// Force dynamic rendering — this page reads from the database on every request.
-// Do not statically generate at build time.
-export const dynamic = 'force-dynamic'
+// ISR with 5-minute edge cache + on-demand tag/path invalidation when plans or add-ons change.
+export const revalidate = 300
+
+export async function generateStaticParams() {
+  try {
+    const catalog = await carePricingService.getCatalog()
+    return catalog.map((plan) => ({ slug: plan.slug }))
+  } catch {
+    return [
+      { slug: 'shield-shine' },
+      { slug: 'semi-shield-shine' },
+      { slug: 'life-line-care' },
+    ]
+  }
+}
 
 interface Props {
   params: Promise<{ slug: string }>
-  searchParams: Promise<{ [key: string]: string | string[] | undefined }>
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -29,18 +40,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   }
 }
 
-export default async function CarePlanDetailPage({ params, searchParams }: Props) {
-  const [{ slug }, query] = await Promise.all([params, searchParams])
-  const session = await auth()
-  const isAuthenticated = !!session?.user?.id
-
-  const initialVariantRaw = typeof query.variant === 'string' ? query.variant.toUpperCase() : undefined
-  const initialVariant: 'SINGLE' | 'COUPLE' | undefined =
-    initialVariantRaw === 'COUPLE' ? 'COUPLE' : initialVariantRaw === 'SINGLE' ? 'SINGLE' : undefined
-  const initialDurationParsed = typeof query.duration === 'string' ? parseInt(query.duration, 10) : NaN
-  const initialDuration = [1, 3, 6, 12].includes(initialDurationParsed) ? initialDurationParsed : undefined
-  const initialAddOnConfig = typeof query.addOnConfig === 'string' ? query.addOnConfig : null
-  const initialAddOnsRaw = typeof query.addOns === 'string' ? query.addOns : null
+export default async function CarePlanDetailPage({ params }: Props) {
+  const { slug } = await params
 
   const [catalog, addOnCatalogRes] = await Promise.all([
     carePricingService.getCatalog(),
@@ -97,17 +98,14 @@ export default async function CarePlanDetailPage({ params, searchParams }: Props
             />
           </Reveal>
 
-          <MembershipDetailConfigurator
-            plan={plan}
-            addOns={serializedAddOns}
-            gstRegistered={addOnCatalogRes.taxConfig.gstRegistered}
-            gstRatePercent={addOnCatalogRes.taxConfig.gstRatePercent}
-            isAuthenticated={isAuthenticated}
-            initialVariant={initialVariant}
-            initialDuration={initialDuration}
-            initialAddOnConfig={initialAddOnConfig}
-            initialAddOnsRaw={initialAddOnsRaw}
-          />
+          <Suspense fallback={<div className="mt-8 sm:mt-12 h-[540px] animate-pulse rounded-md bg-muted/40" />}>
+            <MembershipDetailConfigurator
+              plan={plan}
+              addOns={serializedAddOns}
+              gstRegistered={addOnCatalogRes.taxConfig.gstRegistered}
+              gstRatePercent={addOnCatalogRes.taxConfig.gstRatePercent}
+            />
+          </Suspense>
         </div>
       </section>
     </main>

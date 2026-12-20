@@ -6,6 +6,8 @@ import Link from "next/link"
 import { ArrowRight } from "lucide-react"
 import { Metadata } from "next"
 
+export const revalidate = 1800
+
 export const metadata: Metadata = {
   title: "Our Services & Programs | Sunshine Eldercare",
   description: "Explore our comprehensive care options, medical coordination, and structured eldercare programs.",

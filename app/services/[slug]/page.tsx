@@ -13,6 +13,12 @@ interface PageProps {
   }>
 }
 
+export const revalidate = 1800
+
+export async function generateStaticParams() {
+  return businessData.programs.map((p) => ({ slug: p.slug }))
+}
+
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params
   const service = businessData.programs.find(p => p.slug === slug)

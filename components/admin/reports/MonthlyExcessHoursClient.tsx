@@ -183,7 +183,7 @@ export function MonthlyExcessHoursClient({
         <div className="flex justify-between items-center">
           <div>
             <h1 className="text-2xl font-bold text-slate-900">Sunshine Eldercare</h1>
-            <p className="text-xs text-slate-600">Comprehensive Elder Care & Operations Management</p>
+            <p className="text-xs text-slate-600">Comprehensive Eldercare &amp; Operations Management</p>
           </div>
           <div className="text-right">
             <h2 className="text-lg font-bold text-slate-800">Monthly Final Excess Care Hours Statement</h2>

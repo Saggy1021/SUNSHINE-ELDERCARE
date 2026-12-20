@@ -4,7 +4,7 @@ import { Credentials } from "@/components/yoga/credentials"
 import { Metadata } from "next"
 import { CmsService } from "@/lib/services/cms"
 
-export const dynamic = 'force-dynamic'
+export const revalidate = 1800
 
 export async function generateMetadata(): Promise<Metadata> {
   const page = await CmsService.getPageBySlug('about-us').catch(() => null);

@@ -32,6 +32,8 @@ export async function createFaq(data: any) {
   const actor = await getActor();
   const res = await CmsService.createFaq(actor, data);
   revalidatePath('/faqs');
+  revalidatePath('/membership');
+  revalidatePath('/');
   revalidatePath('/admin/content');
   return res;
 }
@@ -40,6 +42,8 @@ export async function updateFaq(id: string, data: any) {
   const actor = await getActor();
   const res = await CmsService.updateFaq(actor, id, data);
   revalidatePath('/faqs');
+  revalidatePath('/membership');
+  revalidatePath('/');
   revalidatePath('/admin/content');
   return res;
 }
@@ -47,7 +51,8 @@ export async function updateFaq(id: string, data: any) {
 export async function createTestimonial(data: any) {
   const actor = await getActor();
   const res = await CmsService.createTestimonial(actor, data);
-  revalidatePath('/testimonials');
+  revalidatePath('/moments-of-care');
+  revalidatePath('/');
   revalidatePath('/admin/content');
   return res;
 }
@@ -55,7 +60,8 @@ export async function createTestimonial(data: any) {
 export async function updateTestimonial(id: string, data: any) {
   const actor = await getActor();
   const res = await CmsService.updateTestimonial(actor, id, data);
-  revalidatePath('/testimonials');
+  revalidatePath('/moments-of-care');
+  revalidatePath('/');
   revalidatePath('/admin/content');
   return res;
 }

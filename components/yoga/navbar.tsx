@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { Menu, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { resetClientAuthCache, useClientAuthStatus } from '@/components/auth/use-client-auth'
 
 const links = [
   { label: 'About Us', href: '/about-us' },
@@ -16,10 +17,18 @@ const links = [
   { label: 'FAQs', href: '/faqs' },
 ]
 
-export function Navbar({ isAuthenticated = false }: { isAuthenticated?: boolean }) {
+export function Navbar({ isAuthenticated: initialAuthenticated = false }: { isAuthenticated?: boolean }) {
   const pathname = usePathname()
+  const isAuthenticated = useClientAuthStatus(initialAuthenticated)
   const [scrolled, setScrolled] = useState(false)
   const [open, setOpen] = useState(false)
+
+  // Clear cached auth status when traversing login/portal boundaries
+  useEffect(() => {
+    if (pathname?.startsWith('/login') || pathname?.startsWith('/signup') || pathname?.startsWith('/dashboard') || pathname?.startsWith('/admin')) {
+      resetClientAuthCache()
+    }
+  }, [pathname])
 
   // Portal routes have their own workspace navigation header; do not render public marketing navbar
   const isPortal =

@@ -935,7 +935,7 @@ export default function AdminAppsPage() {
                   </label>
                   <input
                     type="text"
-                    placeholder="e.g. Elder Care & One-Tap Emergency Support"
+                    placeholder="e.g. Eldercare & One-Tap Emergency Support"
                     value={newAppForm.tagline}
                     onChange={(e) => setNewAppForm({ ...newAppForm, tagline: e.target.value })}
                     className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs"

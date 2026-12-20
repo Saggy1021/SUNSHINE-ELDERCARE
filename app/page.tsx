@@ -10,6 +10,8 @@ import { CarePlansSection } from "@/components/yoga/care-plans-section"
 import { ContactCommunity } from "@/components/yoga/contact-community"
 import { TestimonialsSection, FaqsSection } from "@/components/yoga/cms-sections"
 
+export const revalidate = 300
+
 export default function Page() {
   return (
     <main className="relative overflow-x-clip min-h-screen">

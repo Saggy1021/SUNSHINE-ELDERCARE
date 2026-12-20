@@ -1,4 +1,5 @@
 import { db as defaultDb } from "@/lib/db";
+import { Prisma } from "@prisma/client";
 import { calculateEndDate } from "@/lib/services/dates";
 import { logger } from "@/lib/logger";
 
@@ -90,6 +91,102 @@ export async function getAdminApplicationsListCore(
   database: any = defaultDb,
   limit: number = 100
 ): Promise<AdminApplicationRow[]> {
+  if (typeof database.$queryRaw === "function") {
+    try {
+      const rawRows: any[] = await database.$queryRaw(Prisma.sql`
+        SELECT
+          ma.id,
+          ma."applicationNumber",
+          ma."userId",
+          ma."carePlanSlug",
+          ma."planNameSnapshot",
+          ma."variantType",
+          ma."durationMonths",
+          ma."proposedTotal",
+          ma."approvedTotal",
+          ma.status,
+          ma."modifiedAfterApproval",
+          ma."submittedAt",
+          ma."approvedAt",
+          ma."paidAt",
+          u.name AS "userName",
+          u.email AS "userEmail",
+          mp."memberId",
+          mp.salutation,
+          mp."firstName",
+          mp."lastName",
+          mp."mobileNumber",
+          inv.id AS "invoiceId",
+          COALESCE(
+            (
+              SELECT json_agg(
+                json_build_object(
+                  'id', a.id,
+                  'name', a."addOnNameSnapshot",
+                  'billingModel', a."billingModel",
+                  'durationMonths', a."durationMonths",
+                  'quantity', a.quantity,
+                  'totalHoursPurchased', a."totalHoursPurchased",
+                  'totalAmount', a."totalAmount"
+                )
+              )
+              FROM "MembershipApplicationAddOn" a
+              WHERE a."applicationId" = ma.id
+            ),
+            '[]'::json
+          ) AS "addOns"
+        FROM "MembershipApplication" ma
+        LEFT JOIN "User" u ON ma."userId" = u.id
+        LEFT JOIN "MemberProfile" mp ON mp."userId" = u.id
+        LEFT JOIN "Invoice" inv ON inv."applicationId" = ma.id
+        ORDER BY ma."createdAt" DESC
+        LIMIT ${limit}
+      `);
+
+      return rawRows.map((app: any) => {
+        const userObj = {
+          name: app.userName,
+          email: app.userEmail,
+          memberProfile: app.firstName
+            ? { salutation: app.salutation, firstName: app.firstName, lastName: app.lastName }
+            : null,
+        };
+        return {
+          id: app.id,
+          applicationNumber: app.applicationNumber,
+          userId: app.userId,
+          applicantName: resolveMemberName(userObj),
+          applicantEmail: app.userEmail || "",
+          applicantPhone: app.mobileNumber || null,
+          memberId: app.memberId || null,
+          carePlanSlug: app.carePlanSlug,
+          planName: app.planNameSnapshot,
+          variantType: app.variantType,
+          durationMonths: Number(app.durationMonths || 1),
+          proposedTotal: Number(app.proposedTotal || 0),
+          approvedTotal: app.approvedTotal !== null && app.approvedTotal !== undefined ? Number(app.approvedTotal) : null,
+          status: app.status,
+          modifiedAfterApproval: Boolean(app.modifiedAfterApproval),
+          submittedAt: app.submittedAt ? new Date(app.submittedAt).toISOString() : null,
+          approvedAt: app.approvedAt ? new Date(app.approvedAt).toISOString() : null,
+          paidAt: app.paidAt ? new Date(app.paidAt).toISOString() : null,
+          invoiceId: app.invoiceId || null,
+          addOns: (Array.isArray(app.addOns) ? app.addOns : []).map((a: any) => ({
+            id: a.id,
+            name: a.name,
+            billingModel: a.billingModel,
+            durationMonths: a.durationMonths ?? null,
+            quantity: a.quantity ?? 1,
+            totalHoursPurchased: a.totalHoursPurchased ?? null,
+            totalAmount: Number(a.totalAmount || 0),
+          })),
+        };
+      });
+    } catch (err: any) {
+      logger.warn("[getAdminApplicationsListCore] $queryRaw failed, falling back to Prisma query:", { error: err?.message || String(err) });
+    }
+  }
+
   if (typeof database.membershipApplication?.findMany !== "function") return [];
 
   const rows = await database.membershipApplication.findMany({
@@ -153,57 +250,203 @@ export async function getAdminUnifiedOrdersCore(
   database: any = defaultDb,
   limit: number = 100
 ): Promise<UnifiedAdminOrderRow[]> {
-  const invoices = await database.invoice.findMany({
-    where: {
-      OR: [
-        { source: "PUBLIC_CHECKOUT" },
-        { planId: { not: null } },
-        { addOnPurchases: { some: {} } },
-      ],
-    },
-    include: {
-      lineItems: true,
-      user: {
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          memberProfile: {
-            select: {
-              memberId: true,
-              salutation: true,
-              firstName: true,
-              lastName: true,
-              mobileNumber: true,
+  let invoices: any[];
+
+  if (typeof database.$queryRaw === "function") {
+    try {
+      invoices = await database.$queryRaw(Prisma.sql`
+        SELECT
+          i.id,
+          i."invoiceNumber",
+          i."referenceNumber",
+          i.source,
+          i."userId",
+          i."planId",
+          i."variantType",
+          i."durationMonths",
+          i.total,
+          i."paymentStatus",
+          i.status,
+          i."createdAt",
+          i."paidDate",
+          i."customerEmail",
+          i."customerPhone",
+          COALESCE(
+            (
+              SELECT json_agg(
+                json_build_object(
+                  'taxClassification', li."taxClassification",
+                  'description', li.description,
+                  'planName', li."planName",
+                  'variantType', li."variantType",
+                  'durationMonths', li."durationMonths"
+                )
+              )
+              FROM "InvoiceLineItem" li
+              WHERE li."invoiceId" = i.id
+            ),
+            '[]'::json
+          ) AS "lineItems",
+          json_build_object(
+            'id', u.id,
+            'name', u.name,
+            'email', u.email,
+            'memberProfile', CASE
+              WHEN mp.id IS NOT NULL THEN json_build_object(
+                'memberId', mp."memberId",
+                'salutation', mp.salutation,
+                'firstName', mp."firstName",
+                'lastName', mp."lastName",
+                'mobileNumber', mp."mobileNumber"
+              )
+              ELSE NULL
+            END,
+            'subscriptions', COALESCE(
+              (
+                SELECT json_agg(sub_row) FROM (
+                  SELECT
+                    s.id,
+                    s."checkoutOrderRef",
+                    s."planId",
+                    s."carePlanId",
+                    s.status,
+                    s."approvalStatus",
+                    s."variantType",
+                    s."durationMonths",
+                    CASE
+                      WHEN cp.id IS NOT NULL THEN json_build_object('name', cp.name, 'slug', cp.slug)
+                      ELSE NULL
+                    END AS "carePlan"
+                  FROM "Subscription" s
+                  LEFT JOIN "CarePlan" cp ON s."carePlanId" = cp.id
+                  WHERE s."userId" = u.id
+                  ORDER BY s."createdAt" DESC
+                  LIMIT 10
+                ) sub_row
+              ),
+              '[]'::json
+            )
+          ) AS "user",
+          COALESCE(
+            (
+              SELECT json_agg(aop_row) FROM (
+                SELECT
+                  aop.id,
+                  aop."purchaseNumber",
+                  aop."addOnNameSnapshot",
+                  aop."billingModel",
+                  aop."durationMonths",
+                  aop.quantity,
+                  aop."totalHoursPurchased",
+                  aop."hoursRemaining",
+                  aop."totalAmount",
+                  aop.status,
+                  aop."paymentStatus",
+                  aop."approvalStatus",
+                  aop."fulfillmentStatus",
+                  aop."approvedAt",
+                  COALESCE(
+                    (
+                      SELECT json_agg(
+                        json_build_object(
+                          'status', cv.status,
+                          'assignedEmp', CASE
+                            WHEN emp.id IS NOT NULL THEN json_build_object('firstName', emp."firstName", 'lastName', emp."lastName")
+                            ELSE NULL
+                          END
+                        )
+                      )
+                      FROM "CareVisit" cv
+                      LEFT JOIN "Employee" emp ON cv."assignedEmpId" = emp.id
+                      WHERE cv."addOnPurchaseId" = aop.id
+                    ),
+                    '[]'::json
+                  ) AS "careVisits"
+                FROM "AddOnPurchase" aop
+                WHERE aop."invoiceId" = i.id
+                ORDER BY aop."createdAt" ASC
+              ) aop_row
+            ),
+            '[]'::json
+          ) AS "addOnPurchases",
+          COALESCE(
+            (
+              SELECT json_agg(pay_row) FROM (
+                SELECT p.status, p."paymentMethod", p.reference
+                FROM "Payment" p
+                WHERE p."invoiceId" = i.id
+                ORDER BY p."createdAt" DESC
+                LIMIT 1
+              ) pay_row
+            ),
+            '[]'::json
+          ) AS "payments"
+        FROM "Invoice" i
+        LEFT JOIN "User" u ON i."userId" = u.id
+        LEFT JOIN "MemberProfile" mp ON mp."userId" = u.id
+        WHERE i.source = 'PUBLIC_CHECKOUT'
+          OR i."planId" IS NOT NULL
+          OR EXISTS (SELECT 1 FROM "AddOnPurchase" aop2 WHERE aop2."invoiceId" = i.id)
+        ORDER BY i."createdAt" DESC
+        LIMIT ${limit}
+      `);
+    } catch (err: any) {
+      logger.warn("[getAdminUnifiedOrdersCore] $queryRaw failed, falling back to Prisma query:", { error: err?.message || String(err) });
+      invoices = [];
+    }
+  } else {
+    invoices = await database.invoice.findMany({
+      where: {
+        OR: [
+          { source: "PUBLIC_CHECKOUT" },
+          { planId: { not: null } },
+          { addOnPurchases: { some: {} } },
+        ],
+      },
+      include: {
+        lineItems: true,
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            memberProfile: {
+              select: {
+                memberId: true,
+                salutation: true,
+                firstName: true,
+                lastName: true,
+                mobileNumber: true,
+              },
+            },
+            subscriptions: {
+              orderBy: { createdAt: "desc" },
+              take: 10,
+              include: { carePlan: { select: { name: true, slug: true } } },
             },
           },
-          subscriptions: {
-            orderBy: { createdAt: "desc" },
-            take: 10,
-            include: { carePlan: { select: { name: true, slug: true } } },
-          },
         },
-      },
-      addOnPurchases: {
-        orderBy: { createdAt: "asc" },
-        include: {
-          careVisits: {
-            select: {
-              status: true,
-              assignedEmp: { select: { firstName: true, lastName: true } },
+        addOnPurchases: {
+          orderBy: { createdAt: "asc" },
+          include: {
+            careVisits: {
+              select: {
+                status: true,
+                assignedEmp: { select: { firstName: true, lastName: true } },
+              },
             },
           },
         },
+        payments: {
+          orderBy: { createdAt: "desc" },
+          take: 1,
+          select: { status: true, paymentMethod: true, reference: true },
+        },
       },
-      payments: {
-        orderBy: { createdAt: "desc" },
-        take: 1,
-        select: { status: true, paymentMethod: true, reference: true },
-      },
-    },
-    orderBy: { createdAt: "desc" },
-    take: limit,
-  });
+      orderBy: { createdAt: "desc" },
+      take: limit,
+    });
+  }
 
   const rows: UnifiedAdminOrderRow[] = [];
 
