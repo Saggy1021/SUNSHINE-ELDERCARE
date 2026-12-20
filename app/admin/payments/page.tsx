@@ -11,19 +11,19 @@ export default async function AdminPaymentsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-end">
+      <div className="flex justify-between items-end pb-2 border-b border-primary/10">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#091329] flex items-center gap-2">
-            <ShieldCheck className="h-6 w-6 text-[#091329]" /> Payment Verification
+          <h1 className="text-2xl sm:text-3xl font-serif font-bold tracking-tight text-primary flex items-center gap-2">
+            <ShieldCheck className="h-6 w-6 text-gold" /> Payment Verification
           </h1>
-          <p className="text-sm text-slate-500 mt-1">Review and verify offline payment submissions and bank transfers.</p>
+          <p className="text-sm text-foreground/60 mt-1">Review and verify offline payment submissions and bank transfers.</p>
         </div>
       </div>
 
-      <div className="bg-white rounded-xl border border-slate-200/90 shadow-sm overflow-hidden">
+      <div className="bg-card rounded-sm border-2 border-primary/20 shadow-[4px_4px_0_#162850] overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50/75 border-b border-slate-200 text-slate-500 text-xs font-semibold uppercase tracking-wider">
+            <thead className="bg-primary/5 border-b-2 border-primary/15 text-primary text-xs font-bold uppercase tracking-wider">
               <tr>
                 <th className="px-5 py-3.5">Member</th>
                 <th className="px-5 py-3.5">Commercial Reference</th>

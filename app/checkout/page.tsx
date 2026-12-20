@@ -127,7 +127,7 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
       const modifySelectionUrl = `/membership/${encodeURIComponent(plan.planSlug)}?${qs}`
 
       return (
-        <main className="min-h-screen bg-ivory pt-28 pb-24 px-5 sm:px-8">
+        <main className="min-h-screen bg-background pt-28 pb-24 px-5 sm:px-8">
           <div className="mx-auto max-w-5xl">
             <PublicCheckoutClient
               plan={plan}
@@ -150,10 +150,10 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
     } catch (err) {
       console.error('[Checkout] Failed to resolve CarePlan checkout:', err)
       return (
-        <main className="min-h-screen bg-ivory pt-32 pb-24">
+        <main className="min-h-screen bg-background pt-32 pb-24">
           <div className="container mx-auto px-4 sm:px-6 lg:px-8 max-w-3xl text-center">
-            <div className="bg-white p-8 sm:p-12 rounded-[2rem] shadow-xl border border-gold/20">
-              <h1 className="text-3xl font-display font-bold text-maroon mb-4">
+            <div className="bg-card p-8 sm:p-12 rounded-md shadow-[6px_6px_0_#162850] border-2 border-primary">
+              <h1 className="text-3xl font-display font-bold text-primary mb-4">
                 Plan Configuration Unavailable
               </h1>
               <p className="text-foreground/70 font-serif mb-8">
@@ -221,7 +221,7 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
   }
 
   return (
-    <main className="min-h-screen bg-ivory pt-32 pb-24">
+    <main className="min-h-screen bg-background pt-32 pb-24">
       <div className="container mx-auto px-4 sm:px-6 lg:px-8 max-w-3xl">
         <CheckoutClient
           planId={planId}

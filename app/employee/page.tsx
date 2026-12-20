@@ -55,35 +55,35 @@ export default async function EmployeeSchedulePage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border/40">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-primary/10">
         <div>
-          <nav className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1">
+          <nav className="flex items-center gap-1.5 text-xs text-foreground/55 mb-1">
             <span>Staff</span>
             <span>/</span>
-            <span className="text-[#091329] dark:text-amber-300 font-medium">My Schedule</span>
+            <span className="text-primary font-bold">My Schedule</span>
           </nav>
-          <h1 className="text-2xl font-bold tracking-tight text-[#091329] dark:text-white flex items-center gap-2">
-            <CalendarDays className="h-6 w-6 text-[#091329] dark:text-amber-400" /> My Schedule
+          <h1 className="text-2xl sm:text-3xl font-serif font-bold tracking-tight text-primary flex items-center gap-2.5">
+            <CalendarDays className="h-6 w-6 text-gold" /> My Schedule
           </h1>
-          <p className="text-sm text-muted-foreground mt-0.5">Upcoming care operations, eldercare visits, and daily assignments.</p>
+          <p className="text-sm font-serif text-foreground/70 mt-0.5">Upcoming care operations, eldercare visits, and daily assignments.</p>
         </div>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="space-y-4">
-          <div className="flex items-center justify-between pb-2 border-b border-border/40">
-            <h2 className="text-sm font-semibold text-[#091329] dark:text-white uppercase tracking-wider">Upcoming Operations</h2>
-            <span className="text-xs text-muted-foreground font-medium">{upcomingVisits.length} scheduled</span>
+          <div className="flex items-center justify-between pb-2 border-b-2 border-primary/15">
+            <h2 className="text-xs font-serif font-bold text-primary uppercase tracking-wider">Upcoming Operations</h2>
+            <span className="text-xs font-mono font-bold text-foreground/60">{upcomingVisits.length} scheduled</span>
           </div>
           {upcomingVisits.length === 0 ? (
-            <div className="bg-card p-8 rounded-xl border border-border/60 shadow-xs text-center text-muted-foreground text-sm">
-              <CalendarDays className="w-8 h-8 mx-auto mb-2 opacity-50" />
+            <div className="bg-card p-8 rounded-sm border-2 border-primary/20 shadow-[3px_3px_0_#162850] text-center text-foreground/60 text-sm">
+              <CalendarDays className="w-8 h-8 mx-auto mb-2 opacity-50 text-gold" />
               No upcoming operations assigned at this time.
             </div>
           ) : (
             upcomingVisits.map(visit => (
-              <div key={visit.id} className="bg-card p-5 rounded-xl border border-border/60 shadow-xs relative overflow-hidden transition-all hover:border-[#091329]/30 dark:hover:border-amber-400/40">
-                <div className="absolute top-0 left-0 w-1.5 h-full bg-[#091329] dark:bg-[#B08A4A]"></div>
+              <div key={visit.id} className="bg-card p-5 rounded-sm border-2 border-primary/20 shadow-[4px_4px_0_#162850] relative overflow-hidden transition-all hover:-translate-y-0.5">
+                <div className="absolute top-0 left-0 w-1.5 h-full bg-gold"></div>
                 <div className="flex justify-between items-start mb-3">
                   <div>
                     <h3 className="font-semibold text-foreground text-base">
@@ -124,17 +124,17 @@ export default async function EmployeeSchedulePage() {
         </div>
 
         <div className="space-y-4">
-          <div className="flex items-center justify-between pb-2 border-b border-border/40">
-            <h2 className="text-sm font-semibold text-[#091329] dark:text-white uppercase tracking-wider">Past Operations</h2>
-            <span className="text-xs text-muted-foreground font-medium">{pastVisits.length} recorded</span>
+          <div className="flex items-center justify-between pb-2 border-b-2 border-primary/15">
+            <h2 className="text-xs font-serif font-bold text-primary uppercase tracking-wider">Past Operations</h2>
+            <span className="text-xs font-mono font-bold text-foreground/60">{pastVisits.length} recorded</span>
           </div>
           {pastVisits.length === 0 ? (
-            <div className="bg-card p-8 rounded-xl border border-border/60 shadow-xs text-center text-muted-foreground text-sm">
+            <div className="bg-card p-8 rounded-sm border-2 border-primary/20 shadow-[3px_3px_0_#162850] text-center text-foreground/60 text-sm">
               No past operations recorded.
             </div>
           ) : (
             pastVisits.slice(0, 5).map(visit => (
-              <div key={visit.id} className="bg-card p-4 rounded-xl border border-border/60 shadow-xs opacity-90 transition-all hover:opacity-100">
+              <div key={visit.id} className="bg-card p-4 rounded-sm border-2 border-primary/15 shadow-[3px_3px_0_#162850] opacity-90 transition-all hover:opacity-100">
                 <div className="flex justify-between items-center">
                   <h3 className="font-medium text-foreground text-sm">
                     {visit.careCase.elder.firstName} {visit.careCase.elder.lastName}

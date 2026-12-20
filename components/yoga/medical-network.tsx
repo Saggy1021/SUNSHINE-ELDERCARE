@@ -1,48 +1,63 @@
 import { Reveal } from './reveal'
 import { Eyebrow } from './ornaments'
-import { HeartPulse, Stethoscope, Activity, Crosshair, Building2, Car } from 'lucide-react'
+import { ArrowUpRight } from 'lucide-react'
 
 const medicalServices = [
-  { name: 'Nursing', icon: HeartPulse },
-  { name: 'Physiotherapy', icon: Activity },
-  { name: 'Diagnostic Services', icon: Crosshair },
-  { name: 'Doctor Networks', icon: Stethoscope },
-  { name: 'Hospital Networks', icon: Building2 },
-  { name: 'Ambulance Services', icon: Car },
+  { name: 'Nursing' },
+  { name: 'Physiotherapy' },
+  { name: 'Diagnostic Services' },
+  { name: 'Doctor Networks' },
+  { name: 'Hospital Networks' },
+  { name: 'Ambulance Services' },
 ]
 
 export function MedicalNetwork() {
   return (
-    <section id="medical-network" className="relative overflow-hidden py-24 sm:py-32">
-      <div className="mx-auto max-w-7xl px-5 sm:px-8 text-center">
-        <Reveal>
-          <Eyebrow>Coordinated Healthcare</Eyebrow>
-          <h2 className="mx-auto mt-5 max-w-3xl text-balance font-display text-3xl font-bold leading-tight sm:text-5xl">
-            Health & Medical Support Network
-          </h2>
-          <p className="mx-auto mt-6 max-w-2xl font-serif text-lg leading-relaxed text-foreground/80">
+    <section id="medical-network" className="relative overflow-hidden py-24 sm:py-32 bg-primary text-primary-foreground border-y-2 border-gold/40">
+      <div className="mx-auto max-w-7xl px-5 sm:px-8">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-12 border-b border-white/20">
+          <div>
+            <Eyebrow className="text-gold">Coordinated Healthcare</Eyebrow>
+            <h2 className="mt-4 text-balance font-display text-3xl font-bold leading-tight sm:text-5xl text-ivory">
+              Health & Medical Support <span className="italic font-serif font-normal text-gold">Network</span>
+            </h2>
+          </div>
+          <p className="max-w-xl font-serif text-base text-ivory/80 leading-relaxed">
             Beyond our direct eldercare services, Sunshine coordinates a comprehensive ecosystem of health and medical support partners to ensure complete care for your loved ones.
           </p>
-        </Reveal>
+        </div>
 
-        <div className="mt-16 grid grid-cols-2 gap-4 sm:gap-8 md:grid-cols-3 lg:grid-cols-6">
+        {/* Full-Width Typographic Index with Decorative Numerals */}
+        <div className="mt-8 divide-y divide-white/15">
           {medicalServices.map((service, index) => {
-            const Icon = service.icon
             return (
-              <Reveal key={service.name} delay={index * 100}>
-                <div className="group flex h-full flex-col items-center justify-center rounded-2xl border border-gold/20 bg-card p-6 text-center transition-all duration-300 hover:border-gold/50 hover:bg-secondary/20 hover:-translate-y-1 hover:shadow-md active:scale-[0.98]">
-                  <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-primary/5 text-primary group-hover:bg-primary group-hover:text-primary-foreground transition-colors">
-                    <Icon className="h-6 w-6" />
+              <Reveal key={service.name} delay={index * 50}>
+                <div className="group relative flex items-center justify-between py-6 sm:py-8 transition-colors duration-200 hover:bg-white/[0.04] px-4 -mx-4 rounded-xs">
+                  <div className="flex items-baseline gap-6 sm:gap-10">
+                    <span className="font-mono text-sm sm:text-base font-bold text-gold shrink-0">
+                      0{index + 1}
+                    </span>
+                    <h3 className="font-display text-xl sm:text-3xl font-bold text-ivory tracking-tight group-hover:text-gold transition-colors">
+                      {service.name}
+                    </h3>
                   </div>
-                  <h3 className="font-display text-sm font-bold sm:text-base leading-tight">{service.name}</h3>
+
+                  <div className="flex items-center gap-6 sm:gap-10">
+                    <div className="flex size-10 items-center justify-center rounded-sm border border-gold/40 text-gold transition-all duration-200 group-hover:bg-gold group-hover:text-primary group-hover:translate-x-1 group-hover:-translate-y-1">
+                      <ArrowUpRight className="size-5" />
+                    </div>
+                  </div>
+
+                  {/* Gold Underline Slide on Hover */}
+                  <div className="absolute bottom-0 left-0 h-[2px] w-0 bg-gold transition-all duration-300 group-hover:w-full" />
                 </div>
               </Reveal>
             )
           })}
         </div>
-        
-        <Reveal delay={200} className="mt-12">
-          <p className="text-sm font-serif text-muted-foreground italic">
+
+        <Reveal delay={200} className="mt-12 pt-6 border-t border-white/10 text-center sm:text-left">
+          <p className="text-xs font-mono text-ivory/60 tracking-wide">
             * These services are coordinated through our trusted network of healthcare partners and service providers.
           </p>
         </Reveal>

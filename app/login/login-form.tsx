@@ -180,7 +180,7 @@ export function LoginForm() {
   return (
     <div className="flex flex-col gap-5">
       {/* Auth Mode Toggle */}
-      <div className="grid grid-cols-2 rounded-xl bg-secondary/80 p-1 border border-border/40">
+      <div className="grid grid-cols-2 rounded-md bg-secondary/80 p-1 border-2 border-primary/15">
         <button
           type="button"
           onClick={() => {
@@ -188,10 +188,10 @@ export function LoginForm() {
             setError(null)
             setSuccess(null)
           }}
-          className={`rounded-lg py-2 text-sm font-medium transition-all ${
+          className={`rounded-sm py-2 text-xs uppercase tracking-wider font-bold transition-all ${
             authMode === 'password'
-              ? 'bg-background text-foreground shadow-sm'
-              : 'text-foreground/60 hover:text-foreground'
+              ? 'bg-primary text-primary-foreground shadow-[2px_2px_0_#B08A4A]'
+              : 'text-foreground/70 hover:text-primary'
           }`}
         >
           Password
@@ -203,10 +203,10 @@ export function LoginForm() {
             setError(null)
             setSuccess(null)
           }}
-          className={`rounded-lg py-2 text-sm font-medium transition-all ${
+          className={`rounded-sm py-2 text-xs uppercase tracking-wider font-bold transition-all ${
             authMode === 'otp'
-              ? 'bg-background text-foreground shadow-sm'
-              : 'text-foreground/60 hover:text-foreground'
+              ? 'bg-primary text-primary-foreground shadow-[2px_2px_0_#B08A4A]'
+              : 'text-foreground/70 hover:text-primary'
           }`}
         >
           Email OTP
@@ -217,7 +217,7 @@ export function LoginForm() {
         <div
           role="alert"
           aria-live="polite"
-          className="rounded-md bg-red-500/10 p-3 text-sm text-red-600 border border-red-500/20"
+          className="rounded-md bg-red-50 p-3.5 text-sm font-semibold text-red-800 border-2 border-red-500/40"
         >
           {error}
         </div>
@@ -227,7 +227,7 @@ export function LoginForm() {
         <div
           role="status"
           aria-live="polite"
-          className="rounded-md bg-green-500/10 p-3 text-sm text-green-700 border border-green-500/20"
+          className="rounded-md bg-emerald-50 p-3.5 text-sm font-semibold text-emerald-800 border-2 border-emerald-600/30"
         >
           {success}
         </div>
@@ -237,7 +237,7 @@ export function LoginForm() {
         <div
           role="status"
           aria-live="polite"
-          className="rounded-md bg-green-500/10 p-3 text-sm text-green-700 border border-green-500/20"
+          className="rounded-md bg-emerald-50 p-3.5 text-sm font-semibold text-emerald-800 border-2 border-emerald-600/30"
         >
           Your password has been reset successfully. Please sign in with your new password.
         </div>
@@ -249,9 +249,9 @@ export function LoginForm() {
           <div>
             <label
               htmlFor="email"
-              className="mb-1.5 block text-sm font-medium text-foreground/80"
+              className="mb-1.5 block text-xs uppercase tracking-wider font-bold text-primary"
             >
-              Email Address
+              Email Address <span className="text-red-600">*</span>
             </label>
             <input
               id="email"
@@ -260,16 +260,16 @@ export function LoginForm() {
               required
               disabled={isPending}
               placeholder="you@example.com"
-              className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-60"
+              className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold disabled:opacity-60"
             />
           </div>
 
           <div>
             <label
               htmlFor="password"
-              className="mb-1.5 block text-sm font-medium text-foreground/80"
+              className="mb-1.5 block text-xs uppercase tracking-wider font-bold text-primary"
             >
-              Password
+              Password <span className="text-red-600">*</span>
             </label>
             <div className="relative">
               <input
@@ -278,13 +278,13 @@ export function LoginForm() {
                 type={showPassword ? "text" : "password"}
                 required
                 disabled={isPending}
-                className="w-full rounded-xl border border-input bg-background px-4 py-3 pr-11 font-serif text-base outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-60"
+                className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 pr-11 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold disabled:opacity-60"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
                 disabled={isPending}
-                className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 text-foreground/50 hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 rounded-md transition-colors disabled:opacity-50"
+                className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 text-foreground/50 hover:text-primary focus:outline-none focus:ring-2 focus:ring-gold/40 rounded-md transition-colors disabled:opacity-50"
                 aria-label={showPassword ? "Hide password" : "Show password"}
                 title={showPassword ? "Hide password" : "Show password"}
               >
@@ -298,7 +298,7 @@ export function LoginForm() {
             <div className="flex justify-end mt-1.5">
               <Link
                 href="/forgot-password"
-                className="text-xs sm:text-sm font-medium text-primary hover:underline focus:outline-none focus:ring-2 focus:ring-primary/20 rounded"
+                className="text-xs sm:text-sm font-bold text-primary hover:text-gold transition-colors underline underline-offset-4 focus:outline-none focus:ring-2 focus:ring-gold/40 rounded"
               >
                 Forgot password?
               </Link>
@@ -308,7 +308,7 @@ export function LoginForm() {
           <button
             type="submit"
             disabled={isPending}
-            className="mt-2 w-full rounded-full bg-primary px-7 py-3.5 text-base font-medium text-primary-foreground shadow-md transition-transform hover:-translate-y-0.5 disabled:opacity-70 disabled:hover:translate-y-0 flex items-center justify-center gap-2"
+            className="mt-2 w-full rounded-md bg-gold px-7 py-3.5 text-base font-bold text-primary shadow-[3px_3px_0_#162850] hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[2px_2px_0_#162850] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all duration-150 disabled:opacity-70 disabled:hover:translate-x-0 disabled:hover:translate-y-0 flex items-center justify-center gap-2"
           >
             {isPending && <Loader2 className="h-4 w-4 animate-spin shrink-0" />}
             <span>{isPending ? 'Signing in...' : 'Sign In'}</span>
@@ -322,9 +322,9 @@ export function LoginForm() {
               <div>
                 <label
                   htmlFor="otpEmail"
-                  className="mb-1.5 block text-sm font-medium text-foreground/80"
+                  className="mb-1.5 block text-xs uppercase tracking-wider font-bold text-primary"
                 >
-                  Email Address
+                  Email Address <span className="text-red-600">*</span>
                 </label>
                 <input
                   id="otpEmail"
@@ -335,14 +335,14 @@ export function LoginForm() {
                   value={otpEmail}
                   onChange={(e) => setOtpEmail(e.target.value)}
                   placeholder="you@example.com"
-                  className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-60"
+                  className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold disabled:opacity-60"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={isPending || !otpEmail}
-                className="mt-2 w-full rounded-full bg-primary px-7 py-3.5 text-base font-medium text-primary-foreground shadow-md transition-transform hover:-translate-y-0.5 disabled:opacity-70 disabled:hover:translate-y-0 flex items-center justify-center gap-2"
+                className="mt-2 w-full rounded-md bg-gold px-7 py-3.5 text-base font-bold text-primary shadow-[3px_3px_0_#162850] hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[2px_2px_0_#162850] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all duration-150 disabled:opacity-70 disabled:hover:translate-x-0 disabled:hover:translate-y-0 flex items-center justify-center gap-2"
               >
                 {isPending && <Loader2 className="h-4 w-4 animate-spin shrink-0" />}
                 <span>{isPending ? 'Sending Code...' : 'Send Login Code'}</span>
@@ -361,7 +361,7 @@ export function LoginForm() {
                     setError(null)
                     setSuccess(null)
                   }}
-                  className="text-primary hover:underline font-medium"
+                  className="text-primary hover:text-gold underline underline-offset-4 font-bold"
                 >
                   Change email
                 </button>
@@ -370,9 +370,9 @@ export function LoginForm() {
               <div>
                 <label
                   htmlFor="otpCode"
-                  className="mb-1.5 block text-sm font-medium text-foreground/80"
+                  className="mb-1.5 block text-xs uppercase tracking-wider font-bold text-primary"
                 >
-                  6-Digit Login Code
+                  6-Digit Login Code <span className="text-red-600">*</span>
                 </label>
                 <input
                   id="otpCode"
@@ -386,7 +386,7 @@ export function LoginForm() {
                   value={otpCode}
                   onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
                   placeholder="••••••"
-                  className="w-full rounded-xl border border-input bg-background px-4 py-3 text-center text-2xl font-mono tracking-[0.5em] outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-60"
+                  className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 text-center text-2xl font-mono tracking-[0.5em] text-primary outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold disabled:opacity-60"
                 />
                 <p className="mt-1 text-xs text-foreground/60">Code expires in 5 minutes.</p>
               </div>
@@ -394,7 +394,7 @@ export function LoginForm() {
               <button
                 type="submit"
                 disabled={isPending || otpCode.length !== 6}
-                className="mt-2 w-full rounded-full bg-primary px-7 py-3.5 text-base font-medium text-primary-foreground shadow-md transition-transform hover:-translate-y-0.5 disabled:opacity-70 disabled:hover:translate-y-0 flex items-center justify-center gap-2"
+                className="mt-2 w-full rounded-md bg-gold px-7 py-3.5 text-base font-bold text-primary shadow-[3px_3px_0_#162850] hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[2px_2px_0_#162850] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all duration-150 disabled:opacity-70 disabled:hover:translate-x-0 disabled:hover:translate-y-0 flex items-center justify-center gap-2"
               >
                 {isPending && <Loader2 className="h-4 w-4 animate-spin shrink-0" />}
                 <span>{isPending ? 'Verifying...' : 'Verify & Sign In'}</span>
@@ -405,7 +405,7 @@ export function LoginForm() {
                   type="button"
                   disabled={isPending || cooldown > 0}
                   onClick={() => handleRequestOtp()}
-                  className="text-sm font-medium text-primary hover:underline disabled:opacity-50 disabled:no-underline"
+                  className="text-sm font-bold text-primary hover:text-gold underline underline-offset-4 disabled:opacity-50 disabled:no-underline"
                 >
                   {cooldown > 0 ? `Resend code in ${cooldown}s` : 'Resend Code'}
                 </button>
@@ -416,10 +416,10 @@ export function LoginForm() {
       )}
 
       <div className="mt-2 text-center text-sm text-foreground/70">
-        Don't have an account?{' '}
+        Don&apos;t have an account?{' '}
         <Link
           href={rawCallback ? `/signup?callbackUrl=${encodeURIComponent(callbackUrl)}` : '/signup'}
-          className="font-medium text-primary hover:underline"
+          className="font-bold text-primary hover:text-gold transition-colors underline underline-offset-4"
         >
           Sign up
         </Link>

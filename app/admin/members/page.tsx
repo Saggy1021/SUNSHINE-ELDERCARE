@@ -67,35 +67,35 @@ export default async function AdminMembersPage({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-2 border-b border-primary/10">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#091329] flex items-center gap-2">
-            <Users className="h-6 w-6 text-[#091329]" /> Members
+          <h1 className="text-2xl sm:text-3xl font-serif font-bold tracking-tight text-primary flex items-center gap-2">
+            <Users className="h-6 w-6 text-gold" /> Members
           </h1>
-          <p className="text-sm text-slate-500 mt-1">Manage user accounts and eldercare memberships.</p>
+          <p className="text-sm text-foreground/60 mt-1">Manage user accounts and eldercare memberships.</p>
         </div>
         <Link
           href="/admin/members/new"
-          className="inline-flex items-center gap-2 px-4 py-2 bg-[#091329] text-white text-sm font-medium rounded-lg hover:bg-[#162850] shadow-sm transition-colors self-start sm:self-auto"
+          className="inline-flex items-center gap-2 px-5 py-2.5 glass-button-primary text-sm font-bold rounded-lg transition-all duration-200 self-start sm:self-auto"
         >
           + Create Member
         </Link>
       </div>
 
       {/* Navigation Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200">
+      <div className="flex items-center gap-2 border-b-2 border-primary/15">
         <Link
           href="/admin/members"
-          className="px-4 py-2 text-sm font-semibold border-b-2 border-[#091329] text-[#091329] -mb-px flex items-center gap-2"
+          className="px-4 py-2 text-sm font-bold border-b-2 border-primary text-primary -mb-[2px] flex items-center gap-2"
         >
           <span>Active Members</span>
-          <span className="px-2 py-0.5 text-xs rounded-full bg-slate-100 text-slate-700 font-mono">
+          <span className="px-2 py-0.5 text-xs rounded-full bg-primary/10 text-primary font-mono">
             {total}
           </span>
         </Link>
         <Link
           href="/admin/members/archived"
-          className="px-4 py-2 text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300 -mb-px flex items-center gap-2 transition-colors"
+          className="px-4 py-2 text-sm font-medium border-b-2 border-transparent text-foreground/60 hover:text-primary hover:border-gold -mb-[2px] flex items-center gap-2 transition-colors"
         >
           <span>Archived Members</span>
           {archivedCount && archivedCount > 0 ? (
@@ -103,22 +103,22 @@ export default async function AdminMembersPage({
               {archivedCount}
             </span>
           ) : (
-            <span className="px-2 py-0.5 text-xs rounded-full bg-slate-100 text-slate-500 font-mono">
+            <span className="px-2 py-0.5 text-xs rounded-full bg-muted text-foreground/60 font-mono">
               0
             </span>
           )}
         </Link>
       </div>
 
-      <div className="bg-white rounded-xl border border-slate-200/90 shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-slate-100 flex items-center gap-4 bg-slate-50/50">
+      <div className="bg-card rounded-sm border-2 border-primary/20 shadow-[4px_4px_0_#162850] overflow-hidden">
+        <div className="p-4 border-b-2 border-primary/10 flex items-center gap-4 bg-muted/40">
           <MembersSearch />
         </div>
 
         {/* Compact, horizontally scrollable table with sticky headers */}
         <div className="overflow-x-auto max-h-[calc(100vh-240px)] overflow-y-auto">
           <table className="min-w-[1750px] w-full text-left text-xs border-collapse">
-            <thead className="sticky top-0 bg-slate-50/95 backdrop-blur-xs z-10 border-b border-slate-200 text-slate-600 text-[11px] font-semibold uppercase tracking-wider shadow-2xs">
+            <thead className="sticky top-0 bg-card/95 backdrop-blur-xs z-10 border-b-2 border-primary/15 text-primary text-[11px] font-bold uppercase tracking-wider shadow-2xs">
               <tr>
                 {/* 1. Ser No */}
                 <th className="px-3.5 py-3 text-center w-16">

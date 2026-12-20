@@ -1,5 +1,6 @@
 import { Metadata } from "next"
 import { Suspense } from "react"
+import Image from "next/image"
 import { SignupForm } from "./signup-form"
 import { db } from "@/lib/db"
 import { getAddOnCatalogCore } from "@/lib/services/add-ons/catalog"
@@ -42,15 +43,29 @@ export default async function SignupPage() {
   }))
 
   return (
-    <main className="relative flex min-h-screen items-center justify-center bg-secondary/50 paper-texture px-5 py-24 sm:px-8">
-      <div className="w-full max-w-4xl rounded-[1.75rem] border border-gold/40 bg-card p-8 shadow-xl">
+    <main className="relative flex min-h-screen items-center justify-center overflow-hidden px-5 py-24 sm:px-8">
+      {/* Real Photographic Stage Backdrop */}
+      <Image
+        src="/images/Sunlit Wicker Chair and Tea Corner.png"
+        alt="Sunshine Eldercare Atmosphere"
+        fill
+        priority
+        className="object-cover object-center filter brightness-[0.45] contrast-[1.05]"
+      />
+      <div className="absolute inset-0 bg-primary/40 backdrop-blur-[2px]" />
+
+      {/* Floating Brutal Card with Glass Halo */}
+      <div className="relative z-10 w-full max-w-4xl rounded-sm border-2 border-gold/40 bg-card p-8 sm:p-12 shadow-[8px_8px_0_#0F1D38]">
         <div className="mb-8 text-center">
-          <h1 className="font-display text-3xl font-bold">Join the Family</h1>
+          <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-sm bg-primary/10 border border-gold/40">
+            <span className="size-3 rounded-full bg-gold" />
+          </div>
+          <h1 className="font-display text-3xl font-bold text-primary">Join the Family</h1>
           <p className="mt-2 font-serif text-foreground/70">
             Create an account to access our care portal.
           </p>
         </div>
-        <Suspense fallback={<div className="h-40 animate-pulse bg-gold/10 rounded-xl" />}>
+        <Suspense fallback={<div className="h-40 skeleton-shimmer rounded-sm" />}>
           <SignupForm addOns={addOns} />
         </Suspense>
       </div>

@@ -7,22 +7,22 @@ export default async function MembershipHistoryPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border/40">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-primary/10">
         <div>
-          <nav className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1">
+          <nav className="flex items-center gap-1.5 text-xs text-foreground/55 mb-1">
             <span>Member</span>
             <span>/</span>
-            <span className="text-[#091329] dark:text-amber-300 font-medium">History</span>
+            <span className="text-primary font-bold">History</span>
           </nav>
-          <h1 className="text-2xl font-bold tracking-tight text-[#091329] dark:text-white">Membership History</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">Review all your past and current memberships and subscriptions.</p>
+          <h1 className="text-2xl sm:text-3xl font-serif font-bold tracking-tight text-primary">Membership History</h1>
+          <p className="text-sm font-serif text-foreground/70 mt-0.5">Review all your past and current memberships and subscriptions.</p>
         </div>
       </div>
 
       <div className="space-y-3.5">
         {history.length === 0 ? (
-          <div className="bg-card p-10 rounded-xl border border-border/60 text-center text-muted-foreground text-sm">
-            <Shield className="w-8 h-8 mx-auto mb-2 opacity-40 text-[#B08A4A]" />
+          <div className="bg-card p-10 rounded-sm border-2 border-primary/20 shadow-[4px_4px_0_#162850] text-center text-foreground/60 text-sm">
+            <Shield className="w-8 h-8 mx-auto mb-2 opacity-40 text-gold" />
             No membership history found.
           </div>
         ) : (
@@ -31,7 +31,7 @@ export default async function MembershipHistoryPage() {
             const isCustom = !!sub.customPlan
 
             return (
-              <div key={sub.id} className="bg-card p-5 rounded-xl border border-border/60 shadow-xs flex flex-col md:flex-row justify-between md:items-center gap-4 transition-all hover:border-[#091329]/30 dark:hover:border-amber-400/30">
+              <div key={sub.id} className="bg-card p-5 rounded-sm border-2 border-primary/20 shadow-[4px_4px_0_#162850] flex flex-col md:flex-row justify-between md:items-center gap-4 transition-all hover:-translate-y-0.5">
                 <div>
                   <div className="flex items-center gap-2 mb-1">
                     <Shield className="h-4 w-4 text-[#B08A4A]" />

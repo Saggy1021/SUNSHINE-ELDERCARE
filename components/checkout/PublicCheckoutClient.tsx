@@ -200,7 +200,7 @@ export function PublicCheckoutClient({
   return (
     <div className="space-y-8">
       {/* Progress Steps */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-gold/25 bg-white px-5 py-3.5 text-xs font-medium shadow-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border-2 border-primary bg-card px-5 py-3.5 text-xs font-bold shadow-[4px_4px_0_#162850]">
         <span className="flex items-center gap-1.5 text-emerald-700 font-semibold">
           <CheckCircle2 className="h-4 w-4" /> 1. Package Selected
         </span>
@@ -265,7 +265,7 @@ export function PublicCheckoutClient({
       <div className="grid gap-8 lg:grid-cols-12 items-start">
         {/* Left: Proposed Package & Add-Ons Breakdown */}
         <div className="lg:col-span-7 space-y-6">
-          <div className="rounded-2xl border border-gold/30 bg-white p-6 sm:p-8 shadow-sm space-y-6">
+          <div className="rounded-md border-2 border-primary bg-card p-6 sm:p-8 shadow-[6px_6px_0_#162850] space-y-6">
             <div className="flex items-start justify-between gap-4 border-b border-border/60 pb-5">
               <div>
                 <p className="text-xs font-bold uppercase tracking-widest text-gold">
@@ -385,7 +385,7 @@ export function PublicCheckoutClient({
         {/* Right: Step 3 Authentication OR Step 4 Application Submission (NO Razorpay before Admin Approval!) */}
         <div className="lg:col-span-5">
           {!isAuthenticated ? (
-            <div className="rounded-2xl border border-gold/35 bg-white p-6 sm:p-7 shadow-lg space-y-5">
+            <div className="rounded-md border-2 border-primary bg-card p-6 sm:p-7 shadow-[6px_6px_0_#162850] space-y-5">
               <div>
                 <p className="text-xs font-bold uppercase tracking-widest text-gold">
                   Step 3 · Account Required
@@ -434,7 +434,7 @@ export function PublicCheckoutClient({
                 <button
                   type="submit"
                   disabled={loggingIn}
-                  className="w-full rounded-xl bg-[#091329] px-4 py-3 text-sm font-semibold text-white hover:bg-[#162850] disabled:opacity-60 transition-colors"
+                  className="w-full rounded-md bg-primary px-4 py-3 text-sm font-bold text-white shadow-[3px_3px_0_#B08A4A] hover:bg-primary/90 disabled:opacity-60 transition-all"
                 >
                   {loggingIn ? 'Signing In...' : 'Sign In & Continue Application'}
                 </button>
@@ -460,13 +460,13 @@ export function PublicCheckoutClient({
 
               <Link
                 href={`/signup?callbackUrl=${encodeURIComponent(callbackCheckoutUrl)}`}
-                className="block w-full rounded-xl bg-gold px-5 py-3 text-center text-sm font-semibold text-brown hover:opacity-90 shadow-xs transition-opacity"
+                className="block w-full rounded-md bg-gold px-5 py-3 text-center text-sm font-bold text-primary shadow-[3px_3px_0_#162850] hover:bg-gold/90 transition-all"
               >
                 Create Account &amp; Submit Application
               </Link>
             </div>
           ) : (
-            <div className="rounded-2xl border border-gold/35 bg-white p-6 sm:p-7 shadow-lg space-y-5">
+            <div className="rounded-md border-2 border-primary bg-card p-6 sm:p-7 shadow-[6px_6px_0_#162850] space-y-5">
               <div>
                 <p className="text-xs font-bold uppercase tracking-widest text-gold">
                   Step 4 · Submit for Admin Review
@@ -531,7 +531,7 @@ export function PublicCheckoutClient({
                   type="button"
                   disabled={submitting || (userStatus ? userStatus !== 'ACTIVE' : false)}
                   onClick={() => handleSubmitApplication(false)}
-                  className="w-full rounded-xl bg-[#091329] px-6 py-4 text-sm font-bold text-white shadow-md hover:bg-[#162850] disabled:opacity-60 transition-colors flex items-center justify-center gap-2"
+                  className="w-full rounded-md bg-gold px-6 py-4 text-sm font-bold text-primary shadow-[4px_4px_0_#162850] hover:bg-gold/90 disabled:opacity-60 transition-all flex items-center justify-center gap-2"
                 >
                   {submitting ? (
                     <>

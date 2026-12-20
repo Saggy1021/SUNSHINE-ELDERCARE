@@ -92,6 +92,7 @@ export function SignupForm({ addOns = [] }: { addOns?: any[] }) {
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
+    if (loading) return
     setLoading(true)
     setError(null)
 
@@ -148,11 +149,11 @@ export function SignupForm({ addOns = [] }: { addOns?: any[] }) {
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-6 w-full">
       {carriedPlanSlug && (
-        <div className="rounded-xl border border-gold/40 bg-gold/10 p-4 text-sm space-y-1">
-          <p className="font-semibold text-foreground">
+        <div className="rounded-md border-2 border-gold bg-gold/10 p-4 text-sm space-y-1 shadow-[3px_3px_0_#162850]">
+          <p className="font-bold text-primary">
             Selected Membership Ready for Checkout After Registration
           </p>
-          <p className="text-xs text-foreground/75 capitalize">
+          <p className="text-xs text-foreground/80 capitalize">
             Plan: <strong>{carriedPlanSlug.replaceAll('-', ' ')}</strong>
             {carriedVariant ? ` · ${carriedVariant.toLowerCase()}` : ''}
             {carriedDuration ? ` · ${carriedDuration} Month${carriedDuration > 1 ? 's' : ''}` : ''}
@@ -161,7 +162,11 @@ export function SignupForm({ addOns = [] }: { addOns?: any[] }) {
         </div>
       )}
       {error && (
-        <div className="rounded-md bg-red-500/10 p-3 text-sm text-red-600 border border-red-500/20">
+        <div
+          role="alert"
+          aria-live="polite"
+          className="rounded-md bg-red-50 p-3.5 text-sm font-semibold text-red-800 border-2 border-red-500/40"
+        >
           {error}
         </div>
       )}
@@ -172,11 +177,11 @@ export function SignupForm({ addOns = [] }: { addOns?: any[] }) {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="mb-1.5 block text-sm font-medium text-foreground/80">Email Address *</label>
-            <input name="email" type="email" required className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-300 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:shadow-md" />
+            <input name="email" type="email" required className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold" />
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-foreground/80">Password *</label>
-            <input name="password" type="password" required minLength={8} className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-300 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:shadow-md" />
+            <input name="password" type="password" required minLength={8} className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold" />
           </div>
         </div>
       </div>
@@ -187,15 +192,15 @@ export function SignupForm({ addOns = [] }: { addOns?: any[] }) {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="mb-1.5 block text-sm font-medium text-foreground/80">First Name *</label>
-            <input name="firstName" type="text" required className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-300 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:shadow-md" />
+            <input name="firstName" type="text" required className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold" />
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-foreground/80">Surname / Last Name *</label>
-            <input name="lastName" type="text" required className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-300 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:shadow-md" />
+            <input name="lastName" type="text" required className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold" />
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-foreground/80">ID Proof Type</label>
-            <select name="idProofType" className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-300 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:shadow-md">
+            <select name="idProofType" className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold">
               <option value="">Select ID Proof</option>
 
               <option value="Voter ID">Voter ID</option>
@@ -206,20 +211,20 @@ export function SignupForm({ addOns = [] }: { addOns?: any[] }) {
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-foreground/80">ID Proof Number</label>
-            <input name="idProofNumber" type="text" className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-300 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:shadow-md" />
+            <input name="idProofNumber" type="text" className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold" />
           </div>
           <div className="md:col-span-2">
             <label className="mb-1.5 block text-sm font-medium text-foreground/80">Upload ID Proof (Max 2MB)</label>
-            <input name="idProofFile" type="file" accept=".pdf,image/jpeg,image/png" className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-300 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:shadow-md" />
+            <input name="idProofFile" type="file" accept=".pdf,image/jpeg,image/png" className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold" />
             <p className="mt-1 text-xs text-foreground/60">Accepted formats: PDF, JPEG, PNG. Size limit: 2MB.</p>
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-foreground/80">Date of Birth *</label>
-            <input name="dateOfBirth" type="date" required className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-300 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:shadow-md" />
+            <input name="dateOfBirth" type="date" required className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold" />
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-foreground/80">Gender *</label>
-            <select name="gender" required className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-300 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:shadow-md">
+            <select name="gender" required className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold">
               <option value="">Select Gender</option>
               <option value="Male">Male</option>
               <option value="Female">Female</option>
@@ -228,19 +233,19 @@ export function SignupForm({ addOns = [] }: { addOns?: any[] }) {
           </div>
           <div className="md:col-span-2">
             <label className="mb-1.5 block text-sm font-medium text-foreground/80">Service Address *</label>
-            <textarea name="serviceAddress" required rows={2} className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-300 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:shadow-md" />
+            <textarea name="serviceAddress" required rows={2} className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold" />
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-foreground/80">Nearest Landmark</label>
-            <input name="nearestLandmark" type="text" className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-300 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:shadow-md" />
+            <input name="nearestLandmark" type="text" className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold" />
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-foreground/80">Primary Mobile Number *</label>
-            <input name="mobileNumber" type="tel" required className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-300 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:shadow-md" />
+            <input name="mobileNumber" type="tel" required className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold" />
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-foreground/80">Alternate Number</label>
-            <input name="alternateNumber" type="tel" className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-300 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:shadow-md" />
+            <input name="alternateNumber" type="tel" className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold" />
           </div>
         </div>
       </div>
@@ -251,11 +256,11 @@ export function SignupForm({ addOns = [] }: { addOns?: any[] }) {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="md:col-span-2">
             <label className="mb-1.5 block text-sm font-medium text-foreground/80">Existing Medical Conditions (Optional)</label>
-            <textarea name="medicalConditions" rows={3} placeholder="Please list any existing medical conditions..." className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-300 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:shadow-md" />
+            <textarea name="medicalConditions" rows={3} placeholder="Please list any existing medical conditions..." className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold" />
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-foreground/80">Blood Group *</label>
-            <input name="bloodGroup" type="text" required placeholder="e.g., O+" className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-300 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:shadow-md" />
+            <input name="bloodGroup" type="text" required placeholder="e.g., O+" className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold" />
           </div>
         </div>
       </div>
@@ -266,15 +271,15 @@ export function SignupForm({ addOns = [] }: { addOns?: any[] }) {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="mb-1.5 block text-sm font-medium text-foreground/80">Insurance Provider</label>
-            <input name="insuranceProvider" type="text" className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-300 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:shadow-md" />
+            <input name="insuranceProvider" type="text" className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold" />
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-foreground/80">Card / Policy Number</label>
-            <input name="policyNumber" type="text" className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-300 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:shadow-md" />
+            <input name="policyNumber" type="text" className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold" />
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-foreground/80">Coverage Amount</label>
-            <input name="coverageAmount" type="text" className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-300 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:shadow-md" />
+            <input name="coverageAmount" type="text" className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold" />
           </div>
         </div>
       </div>
@@ -285,23 +290,23 @@ export function SignupForm({ addOns = [] }: { addOns?: any[] }) {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="mb-1.5 block text-sm font-medium text-foreground/80">Sponsor Name *</label>
-            <input name="sponsorName" type="text" required className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-300 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:shadow-md" />
+            <input name="sponsorName" type="text" required className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold" />
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-foreground/80">Relationship *</label>
-            <input name="sponsorRelationship" type="text" required className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-300 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:shadow-md" />
+            <input name="sponsorRelationship" type="text" required className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold" />
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-foreground/80">Primary Mobile *</label>
-            <input name="sponsorMobile" type="tel" required className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-300 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:shadow-md" />
+            <input name="sponsorMobile" type="tel" required className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold" />
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-foreground/80">Other Contact</label>
-            <input name="sponsorOther" type="tel" className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-300 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:shadow-md" />
+            <input name="sponsorOther" type="tel" className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold" />
           </div>
           <div className="md:col-span-2">
             <label className="mb-1.5 block text-sm font-medium text-foreground/80">Email</label>
-            <input name="sponsorEmail" type="email" className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-300 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:shadow-md" />
+            <input name="sponsorEmail" type="email" className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold" />
           </div>
         </div>
       </div>
@@ -325,23 +330,23 @@ export function SignupForm({ addOns = [] }: { addOns?: any[] }) {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="mb-1.5 block text-sm font-medium text-foreground/80">Contact Name *</label>
-              <input name="emergencyContactName" type="text" required={!sameAsSponsor} className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-300 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:shadow-md" />
+              <input name="emergencyContactName" type="text" required={!sameAsSponsor} className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold" />
             </div>
             <div>
               <label className="mb-1.5 block text-sm font-medium text-foreground/80">Relationship *</label>
-              <input name="emergencyContactRelationship" type="text" required={!sameAsSponsor} className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-300 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:shadow-md" />
+              <input name="emergencyContactRelationship" type="text" required={!sameAsSponsor} className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold" />
             </div>
             <div>
               <label className="mb-1.5 block text-sm font-medium text-foreground/80">Primary Mobile *</label>
-              <input name="emergencyContactMobile" type="tel" required={!sameAsSponsor} className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-300 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:shadow-md" />
+              <input name="emergencyContactMobile" type="tel" required={!sameAsSponsor} className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold" />
             </div>
             <div>
               <label className="mb-1.5 block text-sm font-medium text-foreground/80">Other Contact</label>
-              <input name="emergencyContactOther" type="tel" className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-300 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:shadow-md" />
+              <input name="emergencyContactOther" type="tel" className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold" />
             </div>
             <div className="md:col-span-2">
               <label className="mb-1.5 block text-sm font-medium text-foreground/80">Email</label>
-              <input name="emergencyContactEmail" type="email" className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-300 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:shadow-md" />
+              <input name="emergencyContactEmail" type="email" className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold" />
             </div>
           </div>
         )}
@@ -353,11 +358,11 @@ export function SignupForm({ addOns = [] }: { addOns?: any[] }) {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="mb-1.5 block text-sm font-medium text-foreground/80">Hospital for SOS</label>
-            <input name="hospitalForSos" type="text" className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-300 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:shadow-md" />
+            <input name="hospitalForSos" type="text" className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold" />
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-foreground/80">Nominee Local Contact Number</label>
-            <input name="nomineeLocalContact" type="tel" className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-all duration-300 hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:shadow-md" />
+            <input name="nomineeLocalContact" type="tel" className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base text-foreground outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold" />
           </div>
           <div className="md:col-span-2 mt-4">
             <label className="flex items-start gap-3 cursor-pointer">
@@ -384,8 +389,8 @@ export function SignupForm({ addOns = [] }: { addOns?: any[] }) {
               return (
                 <div
                   key={addon.id}
-                  className={`rounded-xl border p-4 transition-all ${
-                    checked ? 'border-primary bg-primary/5' : 'border-input bg-background'
+                  className={`rounded-md border-2 p-4 transition-all ${
+                    checked ? 'border-primary bg-primary/5 shadow-[2px_2px_0_#B08A4A]' : 'border-primary/20 bg-background'
                   }`}
                 >
                   <label className="flex items-start gap-3 cursor-pointer">
@@ -459,14 +464,14 @@ export function SignupForm({ addOns = [] }: { addOns?: any[] }) {
       <button
         type="submit"
         disabled={loading}
-        className="mt-6 w-full rounded-full bg-primary px-7 py-3.5 text-base font-medium text-primary-foreground shadow-md transition-transform hover:-translate-y-0.5 disabled:opacity-70 disabled:hover:translate-y-0"
+        className="mt-6 w-full rounded-md bg-gold px-7 py-3.5 text-base font-bold text-primary shadow-[3px_3px_0_#162850] hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[2px_2px_0_#162850] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all duration-150 disabled:opacity-70 disabled:hover:translate-x-0 disabled:hover:translate-y-0"
       >
         {loading ? 'Creating Account...' : 'Submit Registration'}
       </button>
 
       <div className="mt-2 text-center text-sm text-foreground/70">
         Already have an account?{' '}
-        <Link href="/login" className="font-medium text-primary hover:underline">
+        <Link href="/login" className="font-bold text-primary hover:text-gold transition-colors underline underline-offset-4">
           Sign in
         </Link>
       </div>

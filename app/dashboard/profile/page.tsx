@@ -6,24 +6,24 @@ export default async function ProfilePage() {
 
   if (!profile) {
     return (
-      <div className="bg-white p-8 rounded-xl border border-slate-200 shadow-sm text-center">
-        <h2 className="text-xl font-semibold text-slate-900 mb-2">Profile Not Found</h2>
-        <p className="text-slate-600">We could not locate your member profile.</p>
+      <div className="bg-card p-8 rounded-sm border-2 border-primary/20 shadow-[4px_4px_0_#162850] text-center">
+        <h2 className="text-xl font-serif font-bold text-primary mb-2">Profile Not Found</h2>
+        <p className="text-foreground/70">We could not locate your member profile.</p>
       </div>
     )
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border/40">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-primary/10">
         <div>
-          <nav className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1">
+          <nav className="flex items-center gap-1.5 text-xs text-foreground/55 mb-1">
             <span>Member</span>
             <span>/</span>
-            <span className="text-[#091329] dark:text-amber-300 font-medium">My Profile</span>
+            <span className="text-primary font-bold">My Profile</span>
           </nav>
-          <h1 className="text-2xl font-bold tracking-tight text-[#091329] dark:text-white">My Profile</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">Manage your personal information, address, and primary contact details.</p>
+          <h1 className="text-2xl sm:text-3xl font-serif font-bold tracking-tight text-primary">My Profile</h1>
+          <p className="text-sm font-serif text-foreground/70 mt-0.5">Manage your personal information, address, and primary contact details.</p>
         </div>
       </div>
 

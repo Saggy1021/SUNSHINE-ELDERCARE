@@ -91,8 +91,8 @@ export function VerifyEmailForm() {
       
       <form onSubmit={handleSubmit} className="flex flex-col gap-5">
         <div>
-          <label htmlFor="otp" className="mb-1.5 block text-sm font-medium text-foreground/80">
-            6-Digit Verification Code
+          <label htmlFor="otp" className="mb-1.5 block text-xs uppercase tracking-wider font-bold text-primary">
+            6-Digit Verification Code *
           </label>
           <input
             id="otp"
@@ -104,14 +104,14 @@ export function VerifyEmailForm() {
             value={otp}
             onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
             placeholder="000000"
-            className="w-full text-center tracking-widest text-2xl rounded-xl border border-input bg-background px-4 py-3 font-serif outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20"
+            className="w-full text-center tracking-widest text-2xl rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-mono outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold"
           />
         </div>
 
         <button
           type="submit"
           disabled={loading || otp.length !== 6 || !email}
-          className="mt-2 w-full rounded-full bg-primary px-7 py-3.5 text-base font-medium text-primary-foreground shadow-md transition-transform hover:-translate-y-0.5 disabled:opacity-70 disabled:hover:translate-y-0"
+          className="mt-2 w-full rounded-md bg-gold px-7 py-3.5 text-base font-bold text-primary shadow-[3px_3px_0_#162850] hover:bg-gold/90 transition-all disabled:opacity-70"
         >
           {loading ? 'Verifying...' : 'Verify Email'}
         </button>

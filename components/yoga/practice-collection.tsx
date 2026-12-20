@@ -1,3 +1,4 @@
+import Image from 'next/image'
 import { Reveal } from './reveal'
 import { Eyebrow } from './ornaments'
 import Link from 'next/link'
@@ -8,36 +9,44 @@ const coreServices = [
     name: 'Comprehensive Care',
     desc: 'Holistic care management tailored to your specific requirements and health conditions.',
     icon: HeartHandshake,
+    image: '/images/Compassionate Care Over Tea.png',
   },
   {
     name: 'Daily Wellness Calls',
     desc: 'Regular check-ins to monitor health, mood, and provide daily reassurance.',
     icon: PhoneCall,
+    image: '/images/Morning Messages by the Window.png',
   },
   {
     name: 'Monthly Senior Staff Visit',
     desc: 'In-person visits by our experienced senior staff to ensure care quality and well-being.',
     icon: UserCheck,
+    image: '/images/Warm Apartment Arrival.png',
   },
   {
     name: 'Outdoor Visits',
     desc: 'Accompanied outdoor visits according to plan, assisting with essential errands or social outings.',
     icon: Stethoscope,
+    image: '/images/Morning Walk Companions.png',
   },
   {
     name: '24/7 Emergency Assistance',
     desc: 'Immediate round-the-clock support when you need it most.',
     icon: ShieldAlert,
+    image: '/images/Reassuring Bedside Emergency Pendant.png',
   },
 ]
 
 export function PracticeCollection({ hideCta = false }: { hideCta?: boolean }) {
+  const mainFeatured = coreServices[0]
+  const secondaryServices = coreServices.slice(1)
+
   return (
-    <section className="relative overflow-hidden py-24 sm:py-32">
+    <section className="relative overflow-hidden py-24 sm:py-32 bg-background border-b border-border/40">
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
         <Reveal className="text-center">
           <Eyebrow>Core Offerings</Eyebrow>
-          <h2 className="mx-auto mt-4 max-w-3xl text-balance font-display text-3xl font-bold leading-tight sm:text-5xl">
+          <h2 className="mx-auto mt-4 max-w-3xl text-balance font-display text-3xl font-bold leading-tight sm:text-5xl text-primary">
             Core Eldercare Services
           </h2>
           <p className="mx-auto mt-5 max-w-2xl text-pretty font-serif text-lg text-foreground/80">
@@ -45,19 +54,114 @@ export function PracticeCollection({ hideCta = false }: { hideCta?: boolean }) {
           </p>
         </Reveal>
 
-        <div className="mt-16 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {coreServices.map((service, index) => {
+        {/* Dynamic Bento Grid Layout */}
+        <div className="mt-16 grid grid-cols-1 md:grid-cols-12 gap-6 items-stretch">
+          {/* Main Large Bento Hero Tile (span 12 on mobile, 7 on desktop) */}
+          <Reveal className="md:col-span-7 h-full">
+            <div className="group relative h-full min-h-[360px] md:min-h-[460px] overflow-hidden rounded-md border-2 border-primary bg-primary p-1 shadow-[6px_6px_0_#162850] transition-transform duration-300 hover:translate-x-[2px] hover:translate-y-[2px]">
+              <div className="relative h-full w-full overflow-hidden rounded-xs">
+                <Image
+                  src={mainFeatured.image}
+                  alt={mainFeatured.name}
+                  fill
+                  sizes="(max-width: 768px) 100vw, 60vw"
+                  className="object-cover object-center transition-transform duration-700 group-hover:scale-105"
+                />
+                {/* Dark scrim to protect text */}
+                <div className="absolute inset-0 bg-gradient-to-t from-[#162850]/90 via-[#162850]/40 to-transparent pointer-events-none" />
+
+                {/* Floating Glass Caption Panel */}
+                <div className="absolute bottom-5 left-5 right-5 z-20 glass-dark border border-white/25 p-6 shadow-2xl">
+                  <div className="flex items-center gap-2 mb-2">
+                    <span className="inline-flex size-2 rounded-full bg-gold" />
+                    <span className="font-mono text-xs uppercase tracking-widest text-gold font-bold">
+                      Flagship Eldercare
+                    </span>
+                  </div>
+                  <h3 className="font-display text-2xl sm:text-3xl font-bold text-ivory">
+                    {mainFeatured.name}
+                  </h3>
+                  <p className="mt-2 font-serif text-base text-ivory/85 leading-relaxed max-w-xl">
+                    {mainFeatured.desc}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </Reveal>
+
+          {/* Right Column Stack (span 12 on mobile, 5 on desktop) */}
+          <div className="md:col-span-5 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1 gap-6">
+            {secondaryServices.slice(0, 2).map((service, index) => {
+              const Icon = service.icon
+              return (
+                <Reveal key={service.name} delay={index * 100} className="h-full">
+                  <div className="group relative h-full min-h-[200px] overflow-hidden rounded-md border-2 border-primary/20 bg-card p-1 shadow-[4px_4px_0_#162850] transition-all hover:border-primary hover:translate-x-[2px] hover:translate-y-[2px]">
+                    <div className="relative h-full w-full overflow-hidden rounded-xs p-5 flex flex-col justify-between">
+                      <Image
+                        src={service.image}
+                        alt={service.name}
+                        fill
+                        sizes="(max-width: 768px) 100vw, 40vw"
+                        className="object-cover object-center opacity-25 transition-transform duration-700 group-hover:scale-105"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-r from-card via-card/90 to-transparent pointer-events-none" />
+
+                      <div className="relative z-10">
+                        <div className="flex items-center justify-between">
+                          <div className="flex size-10 items-center justify-center rounded-sm bg-primary text-gold border border-gold/40 shadow-xs">
+                            <Icon className="size-5" />
+                          </div>
+                          <span className="font-mono text-xs uppercase tracking-wider text-gold font-bold">
+                            Direct Support
+                          </span>
+                        </div>
+                        <h3 className="mt-4 font-display text-xl font-bold text-primary">
+                          {service.name}
+                        </h3>
+                        <p className="mt-2 font-serif text-sm text-foreground/85 leading-relaxed">
+                          {service.desc}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </Reveal>
+              )
+            })}
+          </div>
+
+          {/* Bottom Bento Row: 2 Balanced Cards (Outdoor Visits & 24/7 Emergency) */}
+          {secondaryServices.slice(2).map((service, index) => {
             const Icon = service.icon
             return (
-              <Reveal key={service.name} delay={index * 100}>
-                <div className="group relative flex h-full flex-col rounded-2xl border border-gold/30 bg-card p-6 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-lg active:scale-[0.98]">
-                  <div className="mb-4 inline-flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
-                    <Icon className="h-6 w-6" />
+              <Reveal key={service.name} delay={(index + 2) * 100} className="md:col-span-6 h-full">
+                <div className="group relative h-full min-h-[220px] overflow-hidden rounded-md border-2 border-primary/20 bg-card p-1 shadow-[4px_4px_0_#162850] transition-all hover:border-primary hover:translate-x-[2px] hover:translate-y-[2px]">
+                  <div className="relative h-full w-full overflow-hidden rounded-xs p-6 flex flex-col justify-between">
+                    <Image
+                      src={service.image}
+                      alt={service.name}
+                      fill
+                      sizes="(max-width: 768px) 100vw, 50vw"
+                      className="object-cover object-center opacity-20 transition-transform duration-700 group-hover:scale-105"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-card via-card/95 to-transparent pointer-events-none" />
+
+                    <div className="relative z-10">
+                      <div className="flex items-center justify-between mb-3">
+                        <div className="flex size-11 items-center justify-center rounded-sm bg-primary text-gold border border-gold/40 shadow-xs">
+                          <Icon className="size-5" />
+                        </div>
+                        <span className="font-mono text-xs uppercase tracking-wider text-primary font-bold">
+                          Core Service
+                        </span>
+                      </div>
+                      <h3 className="font-display text-xl font-bold text-primary">
+                        {service.name}
+                      </h3>
+                      <p className="mt-2 font-serif text-sm text-foreground/85 leading-relaxed max-w-lg">
+                        {service.desc}
+                      </p>
+                    </div>
                   </div>
-                  <h3 className="font-display text-xl font-bold">{service.name}</h3>
-                  <p className="mt-2 flex-grow font-serif text-sm text-foreground/75 leading-relaxed">
-                    {service.desc}
-                  </p>
                 </div>
               </Reveal>
             )
@@ -65,13 +169,13 @@ export function PracticeCollection({ hideCta = false }: { hideCta?: boolean }) {
         </div>
 
         {!hideCta && (
-          <Reveal className="mt-12 text-center">
+          <Reveal className="mt-14 text-center">
             <Link
               href="/services"
-              className="inline-flex items-center gap-2 rounded-full border-2 border-primary px-6 py-3 text-sm font-medium text-primary transition-all duration-300 hover:bg-primary hover:text-primary-foreground hover:-translate-y-0.5 hover:shadow-md active:scale-[0.98]"
+              className="inline-flex min-h-[48px] items-center gap-2 rounded-sm border-2 border-primary bg-card px-8 py-3.5 text-sm font-semibold text-primary shadow-[3px_3px_0_#162850] transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-none active:scale-[0.98]"
             >
-              Explore All Services
-              <ArrowRight className="h-4 w-4" />
+              <span>Explore All Services</span>
+              <ArrowRight className="h-4 w-4 text-gold" />
             </Link>
           </Reveal>
         )}

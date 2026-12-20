@@ -32,42 +32,74 @@ const approachSteps = [
 
 export function Essence() {
   return (
-    <section id="approach" className="relative overflow-hidden bg-secondary/10 py-24 sm:py-32">
-      <Mandala className="animate-spin-slower pointer-events-none absolute -right-40 top-10 h-96 w-96 opacity-[0.05]" />
-
+    <section id="approach" className="relative overflow-hidden bg-mist/20 py-24 sm:py-32 border-b border-border/40">
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
-        <Reveal className="text-center">
-          <Eyebrow>How We Care</Eyebrow>
-          <h2 className="mx-auto mt-5 max-w-3xl text-balance font-display text-3xl font-bold leading-tight sm:text-5xl">
-            Our Approach
-          </h2>
-          <p className="mx-auto mt-5 max-w-2xl text-pretty font-serif text-lg text-foreground/80">
-            A structured, dependable framework designed to bring total peace of mind to seniors and their families.
-          </p>
-        </Reveal>
+        <div className="grid gap-12 lg:grid-cols-12 lg:gap-16">
+          {/* Sticky Editorial Header on Left */}
+          <div className="lg:col-span-5 lg:sticky lg:top-28 lg:self-start space-y-5">
+            <Reveal>
+              <Eyebrow>How We Care</Eyebrow>
+              <h2 className="mt-4 text-balance font-display text-3xl font-bold leading-tight sm:text-5xl text-primary">
+                Our Structured <span className="italic font-serif font-normal text-gold">Approach</span>
+              </h2>
+              <p className="mt-5 text-pretty font-serif text-lg text-foreground/80 leading-relaxed">
+                A structured, dependable framework designed to bring total peace of mind to seniors and their families.
+              </p>
+            </Reveal>
 
-        <div className="mx-auto mt-16 max-w-4xl">
-          <div className="relative border-l-2 border-gold/30 pl-8 space-y-12 ml-4 md:ml-0 md:pl-0 md:border-l-0 md:space-y-0 md:grid md:grid-cols-1 md:gap-8">
-            {approachSteps.map((item, index) => (
-              <Reveal key={item.step} delay={index * 100} className="relative md:flex md:items-start md:gap-8 md:bg-card md:p-6 md:rounded-2xl md:border md:border-gold/20 md:shadow-sm">
-                {/* Mobile line indicator */}
-                <div className="absolute -left-[41px] top-1 flex h-6 w-6 items-center justify-center rounded-full bg-gold text-brown md:hidden">
-                  <span className="text-[10px] font-bold">{item.step}</span>
+            <Reveal delay={100} className="hidden lg:block pt-4">
+              <div className="glass-light p-6 border-2 border-primary/20 shadow-sm max-w-sm space-y-3">
+                <p className="font-mono text-xs uppercase tracking-wider text-primary font-bold">
+                  Target Response Time
+                </p>
+                <div className="flex items-baseline gap-2">
+                  <span className="font-display text-4xl font-bold text-primary inline-block scroll-count-numeral">30</span>
+                  <span className="font-serif text-sm text-foreground/75 font-semibold">Minutes confirmed arrival</span>
                 </div>
-                
-                {/* Desktop indicator */}
-                <div className="hidden md:flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary font-display text-lg font-bold">
-                  {item.step}
-                </div>
+                <p className="font-serif text-xs text-foreground/60 leading-relaxed border-t border-primary/10 pt-2">
+                  Emergency assistance protocols supervised directly by our coordination team.
+                </p>
+              </div>
+            </Reveal>
+          </div>
 
-                <div>
-                  <h3 className="font-display text-xl font-bold text-primary">{item.title}</h3>
-                  <p className="mt-2 font-serif text-base text-foreground/80 leading-relaxed">
+          {/* Vertical Timeline with Giant Numerals */}
+          <div className="lg:col-span-7">
+            <div className="relative pl-8 sm:pl-12 space-y-12 ml-4 sm:ml-6">
+              {/* Native Scroll-Drawn Approach Line with Static Fallback */}
+              <div className="absolute left-0 top-0 bottom-0 w-[2px] bg-gold/60 origin-top approach-timeline-line" />
+              {approachSteps.map((item, index) => (
+                <Reveal
+                  key={item.step}
+                  delay={index * 80}
+                  className="group relative rounded-md border-2 border-primary/20 bg-card p-7 shadow-[4px_4px_0_#162850] transition-all duration-200 hover:border-primary hover:translate-x-1"
+                >
+                  {/* Pinned Timeline Node */}
+                  <span className="absolute -left-[41px] sm:-left-[57px] top-7 flex h-5 w-5 items-center justify-center rounded-full bg-gold border-2 border-primary shadow-xs" />
+
+                  {/* Giant Toggl/10011 Numeral overlapping step card */}
+                  <div className="absolute top-2 right-4 select-none pointer-events-none opacity-15 transition-opacity group-hover:opacity-25">
+                    <span className="font-display font-extrabold text-6xl sm:text-7xl text-primary">
+                      {item.step}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-3 mb-2">
+                    <span className="font-mono text-xs uppercase tracking-widest text-gold font-bold px-2 py-0.5 rounded-xs bg-primary/10 border border-primary/20">
+                      Step {item.step}
+                    </span>
+                  </div>
+
+                  <h3 className="font-display text-xl sm:text-2xl font-bold text-primary group-hover:text-primary transition-colors">
+                    {item.title}
+                  </h3>
+
+                  <p className="mt-3 font-serif text-base text-foreground/85 leading-relaxed">
                     {item.desc}
                   </p>
-                </div>
-              </Reveal>
-            ))}
+                </Reveal>
+              ))}
+            </div>
           </div>
         </div>
       </div>

@@ -1,60 +1,103 @@
+import Image from 'next/image'
 import { Reveal } from './reveal'
-import { Eyebrow, Mandala } from './ornaments'
+import { Eyebrow } from './ornaments'
 import { ShieldCheck, Award } from 'lucide-react'
 
 export function ArmyTeam() {
   return (
-    <section id="army-team" className="relative overflow-hidden py-24 sm:py-32">
-      <Mandala className="animate-spin-slower pointer-events-none absolute -left-40 top-10 h-96 w-96 opacity-[0.05]" />
-
-      <div className="mx-auto grid max-w-7xl items-center gap-12 px-5 sm:px-8 lg:grid-cols-2 lg:gap-16">
-        {/* Story */}
-        <Reveal className="max-w-xl">
-          <Eyebrow>A Team Built on Service</Eyebrow>
-          <h2 className="mt-5 text-balance font-display text-3xl font-bold leading-tight sm:text-5xl">
-            Unwavering Discipline & Responsibility
-          </h2>
-          <div className="mt-6 space-y-5 font-serif text-lg leading-relaxed text-foreground/80">
-            <p className="font-semibold text-primary">
-              All employees of Sunshine Eldercare, regardless of their position or role, are retired Army personnel.
-            </p>
-            <p>
-              We bring the core values of our military service into the field of eldercare. Discipline, responsibility, preparedness, and accountability are not just words to us—they are the principles by which we operate every day.
-            </p>
-            <p>
-              Our team is trained to handle critical situations with calmness and efficiency, ensuring that your loved ones receive the highest standard of respectful and dedicated service.
-            </p>
-          </div>
-
-          <div className="mt-8 flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2 rounded-full border border-gold bg-gold/15 px-4 py-2 text-sm font-bold text-primary shadow-sm">
-              <Award className="size-4 text-gold" />
-              12+ Years of Experienced Staff
+    <section id="army-team" className="relative overflow-hidden py-24 sm:py-32 bg-background border-b border-border/40">
+      <div className="mx-auto max-w-7xl px-5 sm:px-8">
+        <div className="grid items-center gap-12 lg:grid-cols-12 lg:gap-16">
+          {/* Story */}
+          <Reveal className="lg:col-span-6">
+            <Eyebrow>A Team Built on Service</Eyebrow>
+            <h2 className="mt-4 text-balance font-display text-3xl font-bold leading-tight sm:text-5xl text-primary">
+              Unwavering Discipline & Responsibility
+            </h2>
+            
+            <div className="mt-6 border-l-4 border-gold pl-6 space-y-4 font-serif text-lg leading-relaxed text-foreground/85">
+              <p className="font-semibold text-primary font-sans text-base sm:text-lg">
+                All employees of Sunshine Eldercare, regardless of their position or role, are retired Army personnel.
+              </p>
+              <p>
+                We bring the core values of our military service into the field of eldercare. Discipline, responsibility, preparedness, and accountability are not just words to us—they are the principles by which we operate every day.
+              </p>
+              <p className="text-base text-foreground/75">
+                Our team is trained to handle critical situations with calmness and efficiency, ensuring that your loved ones receive the highest standard of respectful and dedicated service.
+              </p>
             </div>
-            {['Discipline', 'Responsibility', 'Preparedness', 'Accountability', 'Service', 'Respect'].map((value) => (
-              <div key={value} className="flex items-center gap-2 rounded-full border border-gold/30 bg-secondary/30 px-3.5 py-1.5 text-xs font-medium text-primary transition-all duration-300 hover:-translate-y-0.5 hover:shadow-sm hover:bg-gold/10">
-                <ShieldCheck className="size-3.5 text-gold" />
-                {value}
+
+            {/* Typographic list */}
+            <div className="mt-8 pt-6 border-t border-border/60">
+              <p className="text-xs font-mono uppercase tracking-widest text-primary/70 font-bold mb-3">
+                Core Military Directives in Eldercare
+              </p>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                {['Discipline', 'Responsibility', 'Preparedness', 'Accountability', 'Service', 'Respect'].map((value) => (
+                  <div
+                    key={value}
+                    className="flex items-center gap-2 rounded-xs border-2 border-primary/20 bg-card px-3.5 py-2 text-xs font-bold text-primary shadow-xs transition-all hover:border-gold hover:translate-x-0.5"
+                  >
+                    <ShieldCheck className="size-3.5 text-gold shrink-0" />
+                    <span className="font-mono uppercase tracking-wider text-[11px]">{value}</span>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-        </Reveal>
-
-        {/* Image */}
-        <Reveal delay={120} className="relative">
-          <div className="group relative overflow-hidden rounded-[2rem] border border-gold/30 shadow-2xl">
-            <img
-              src="/images/army-team.jpg"
-              alt="Retired Army personnel standing together"
-              className="aspect-square w-full object-cover object-top transition-transform duration-700 group-hover:scale-105"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-brown/60 via-brown/20 to-transparent" />
-            <div className="absolute bottom-6 left-6 right-6 text-ivory">
-              <p className="font-display text-2xl font-bold">Committed to Care</p>
-              <p className="font-serif text-sm opacity-90">Serving those who nurtured us</p>
             </div>
-          </div>
-        </Reveal>
+          </Reveal>
+
+          {/* Photo Stage with Glass Chips & Oversized Colliding Numeral */}
+          <Reveal delay={120} className="lg:col-span-6 relative">
+            <div className="relative mx-auto max-w-[540px]">
+              {/* Photo Frame */}
+              <div className="relative aspect-square w-full overflow-hidden rounded-md border-2 border-primary bg-card p-1 shadow-[8px_8px_0_#162850]">
+                <div className="relative h-full w-full overflow-hidden rounded-xs">
+                  <Image
+                    src="/images/army-team.jpg"
+                    alt="Retired Army personnel standing together"
+                    fill
+                    sizes="(max-width: 1024px) 100vw, 540px"
+                    className="object-cover object-top transition-transform duration-700 hover:scale-105"
+                  />
+                  {/* Subtle bottom scrim */}
+                  <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-[#162850]/70 via-transparent to-transparent pointer-events-none" />
+
+                  {/* Glass Chips over top-left sky (safe zone x0-40% y0-28%) */}
+                  <div className="absolute top-4 left-4 z-20 flex flex-wrap gap-2 max-w-[260px]">
+                    <span className="glass-dark border border-white/20 px-3 py-1.5 text-[11px] font-mono font-bold uppercase tracking-wider text-ivory shadow-lg">
+                      Retired Army Personnel
+                    </span>
+                    <span className="glass-dark border border-gold/40 px-2.5 py-1 text-[10px] font-mono font-bold uppercase tracking-wider text-gold shadow-lg">
+                      100% Veteran Staff
+                    </span>
+                  </div>
+
+                  {/* Glass stat card over the rocks strip at the bottom */}
+                  <div className="absolute bottom-4 left-4 right-4 z-20 glass-dark border border-white/25 p-3.5 shadow-xl flex items-center justify-between">
+                    <div>
+                      <p className="font-display text-sm font-bold text-ivory">Committed to Care</p>
+                      <p className="font-serif text-xs text-ivory/80 italic">Serving those who nurtured us</p>
+                    </div>
+                    <div className="flex items-center gap-1.5 text-gold text-xs font-mono font-bold shrink-0">
+                      <Award className="size-4" />
+                      <span>12+ Yrs</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Giant Colliding Numeral (Toggl / 10011 style) overlapping the bottom-right outside corner */}
+              <div className="absolute -bottom-8 -right-6 sm:-bottom-12 sm:-right-8 z-30 select-none pointer-events-none">
+                <span className="font-display font-extrabold text-7xl sm:text-9xl text-primary drop-shadow-[4px_4px_0_#B08A4A] tracking-tighter opacity-95 inline-block scroll-count-numeral">
+                  12+
+                </span>
+                <span className="block text-right font-mono text-[10px] sm:text-xs uppercase tracking-widest text-primary font-bold -mt-2 sm:-mt-4">
+                  Years of Service
+                </span>
+              </div>
+            </div>
+          </Reveal>
+        </div>
       </div>
     </section>
   )

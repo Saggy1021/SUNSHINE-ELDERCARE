@@ -71,9 +71,9 @@ export default async function EmployeesPage({
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-[#091329]">Employee & Admin Management</h1>
-        <p className="text-sm text-slate-500 mt-1">
+      <div className="pb-2 border-b border-primary/10">
+        <h1 className="text-2xl sm:text-3xl font-serif font-bold tracking-tight text-primary">Employee &amp; Admin Management</h1>
+        <p className="text-sm text-foreground/60 mt-1">
           Manage operational care staff, caregivers, administrative access accounts, and role permissions.
         </p>
       </div>

@@ -45,32 +45,32 @@ export function WorkspaceNavLink({ href, icon, children, tone = 'default' }: Wor
   const isAdminTone = tone === 'admin'
   const containerClasses = isAdminTone
     ? isActive
-      ? 'bg-[#162850] text-[#FCE08B] font-semibold shadow-xs'
-      : 'text-[#E5BC5B] hover:bg-[#132347] hover:text-[#FCE08B]'
+      ? 'bg-[#162850] text-[#FCE08B] font-bold border-l-2 border-gold shadow-xs'
+      : 'text-[#E5BC5B] hover:bg-white/[0.07] hover:text-[#FCE08B] font-medium'
     : isActive
-      ? 'bg-[#162850] text-[#B08A4A] shadow-xs'
-      : 'text-slate-300 hover:bg-white/5 hover:text-white'
+      ? 'bg-[#162850] text-gold font-bold border-l-2 border-gold shadow-xs'
+      : 'text-slate-300 hover:bg-white/[0.07] hover:text-white font-medium'
 
   const iconClasses = isAdminTone
     ? isActive
       ? 'text-[#FCE08B]'
       : 'text-[#E5BC5B] group-hover:text-[#FCE08B]'
     : isActive
-      ? 'text-[#B08A4A]'
-      : 'text-slate-400 group-hover:text-slate-200'
+      ? 'text-gold'
+      : 'text-slate-400 group-hover:text-gold'
 
   return (
     <Link
       href={href}
       prefetch={false}
       onClick={handleClick}
-      className={`group relative flex items-center justify-between px-3 py-2 rounded-md text-sm font-medium transition-all duration-150 select-none ${containerClasses}`}
+      className={`group relative flex items-center justify-between px-3.5 py-2.5 rounded-lg text-sm transition-colors duration-150 select-none overflow-hidden ${containerClasses}`}
     >
       <div className="flex items-center gap-3 min-w-0">
-        <div className={`flex items-center justify-center shrink-0 transition-colors ${iconClasses}`}>
+        <div className={`flex items-center justify-center shrink-0 transition-colors duration-150 ${iconClasses}`}>
           {icon}
         </div>
-        <span className="truncate">{children}</span>
+        <span className="truncate tracking-wide">{children}</span>
       </div>
 
       {isNavigatingTarget && (

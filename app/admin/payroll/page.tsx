@@ -67,11 +67,11 @@ export default async function AdminPayrollPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-[#091329]">
+      <div className="pb-2 border-b border-primary/10">
+        <h1 className="text-2xl sm:text-3xl font-serif font-bold tracking-tight text-primary">
           Payroll &amp; Payslips
         </h1>
-        <p className="text-sm text-slate-500 mt-1">
+        <p className="text-sm text-foreground/60 mt-1">
           Configure designation reference salaries and individual monthly salaries, prepare &amp;
           approve monthly payroll, generate or email PDF payslips, and record salary disbursements.
         </p>

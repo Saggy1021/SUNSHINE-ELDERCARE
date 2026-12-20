@@ -159,9 +159,9 @@ export function ResetPasswordForm() {
       <div>
         <label
           htmlFor="password"
-          className="mb-1.5 block text-sm font-medium text-foreground/80"
+          className="mb-1.5 block text-xs uppercase tracking-wider font-bold text-primary"
         >
-          New Password
+          New Password *
         </label>
         <div className="relative">
           <input
@@ -175,7 +175,7 @@ export function ResetPasswordForm() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="••••••••"
-            className="w-full rounded-xl border border-input bg-background px-4 py-3 pr-11 font-serif text-base outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-60"
+            className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 pr-11 font-sans text-base outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold disabled:opacity-60"
           />
           <button
             type="button"
@@ -198,9 +198,9 @@ export function ResetPasswordForm() {
       <div>
         <label
           htmlFor="confirmPassword"
-          className="mb-1.5 block text-sm font-medium text-foreground/80"
+          className="mb-1.5 block text-xs uppercase tracking-wider font-bold text-primary"
         >
-          Confirm New Password
+          Confirm New Password *
         </label>
         <div className="relative">
           <input
@@ -214,7 +214,7 @@ export function ResetPasswordForm() {
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
             placeholder="••••••••"
-            className="w-full rounded-xl border border-input bg-background px-4 py-3 pr-11 font-serif text-base outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-60"
+            className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 pr-11 font-sans text-base outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold disabled:opacity-60"
           />
           <button
             type="button"
@@ -236,7 +236,7 @@ export function ResetPasswordForm() {
       <button
         type="submit"
         disabled={isPending || password.length < 8 || !confirmPassword}
-        className="mt-2 w-full rounded-full bg-primary px-7 py-3.5 text-base font-medium text-primary-foreground shadow-md transition-transform hover:-translate-y-0.5 disabled:opacity-70 disabled:hover:translate-y-0 flex items-center justify-center gap-2"
+        className="mt-2 w-full rounded-md bg-gold px-7 py-3.5 text-base font-bold text-primary shadow-[3px_3px_0_#162850] hover:bg-gold/90 transition-all disabled:opacity-70 flex items-center justify-center gap-2"
       >
         {isPending && <Loader2 className="h-4 w-4 animate-spin shrink-0" />}
         <span>{isPending ? 'Updating Password...' : 'Update Password'}</span>

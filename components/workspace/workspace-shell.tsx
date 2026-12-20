@@ -146,7 +146,7 @@ function WorkspaceShellContent({
       {/* Mobile overlay backdrop */}
       {mobileSidebarOpen && (
         <div
-          className="fixed inset-0 z-40 bg-[#091329]/60 backdrop-blur-sm lg:hidden transition-opacity"
+          className="fixed inset-0 z-40 bg-[#0B172B]/80 backdrop-blur-sm lg:hidden transition-opacity"
           onClick={() => setMobileSidebarOpen(false)}
           aria-hidden="true"
         />
@@ -155,7 +155,8 @@ function WorkspaceShellContent({
       {/* Responsive + Collapsible Sidebar */}
       <aside
         data-desktop-collapsed={desktopSidebarCollapsed ? 'true' : 'false'}
-        className={`fixed inset-y-0 left-0 z-50 w-64 bg-[#091329] text-white transition-[width,transform,opacity] duration-200 ease-in-out lg:sticky lg:top-0 lg:h-screen flex flex-col border-r border-[#162850] shadow-xl lg:shadow-none flex-shrink-0 ${
+        aria-label={`${portalName} navigation`}
+        className={`fixed inset-y-0 left-0 z-50 w-64 bg-gradient-to-b from-[#0F2347]/95 via-[#162850]/95 to-[#0b162c]/95 backdrop-blur-2xl text-primary-foreground transition-[width,transform,opacity] duration-200 ease-in-out lg:sticky lg:top-0 lg:h-screen flex flex-col border-r border-white/10 shadow-[8px_0_32px_rgba(11,23,43,0.35)] lg:shadow-none flex-shrink-0 ${
           mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full'
         } ${
           desktopSidebarCollapsed
@@ -163,16 +164,16 @@ function WorkspaceShellContent({
             : 'lg:w-64 lg:translate-x-0 lg:opacity-100'
         }`}
       >
-        <div className="flex h-16 flex-shrink-0 items-center px-6 border-b border-[#162850] min-w-[16rem]">
-          <div className="flex items-center gap-3 text-[#B08A4A] font-serif font-bold text-lg whitespace-nowrap">
-             <div className="h-8 w-8 rounded bg-[#162850] flex items-center justify-center text-[#B08A4A] border border-[#B08A4A]/30">
-               S
-             </div>
-             Sunshine Care
+        <div className="flex h-16 flex-shrink-0 items-center px-6 border-b border-white/10 min-w-[16rem]">
+          <div className="flex items-center gap-3 text-gold font-display font-bold text-lg whitespace-nowrap">
+            <div className="h-8 w-8 rounded-lg bg-gold/20 flex items-center justify-center text-gold border border-gold/40 shadow-[0_0_12px_rgba(176,138,74,0.25)] font-bold text-sm tracking-wider">
+              SE
+            </div>
+            <span className="font-serif tracking-wide text-white">Sunshine Care</span>
           </div>
           <button
             type="button"
-            className="ml-auto text-slate-400 hover:text-white cursor-pointer"
+            className="ml-auto text-slate-400 hover:text-white p-1 rounded-md transition-colors cursor-pointer"
             onClick={closeSidebar}
             aria-label="Close sidebar"
           >
@@ -180,9 +181,16 @@ function WorkspaceShellContent({
           </button>
         </div>
 
-        <div className="px-6 py-5 border-b border-[#162850] bg-[#091329] min-w-[16rem]">
-          <div className="text-[10px] uppercase tracking-wider text-slate-500 font-bold mb-1.5">{portalName}</div>
-          <div className="text-sm font-medium text-slate-200 truncate">{userDisplay}</div>
+        <div className="px-6 py-4 border-b border-white/10 bg-black/20 backdrop-blur-md min-w-[16rem]">
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold tracking-wider uppercase bg-gold/15 text-gold border border-gold/30">
+              <span className="h-1.5 w-1.5 rounded-full bg-gold animate-pulse" />
+              {portalName}
+            </span>
+          </div>
+          <div className="text-sm font-semibold text-slate-100 truncate tracking-wide" title={userDisplay}>
+            {userDisplay}
+          </div>
         </div>
 
         <nav
@@ -194,16 +202,16 @@ function WorkspaceShellContent({
               }
             }
           }}
-          className="flex-1 overflow-y-auto px-4 py-4 space-y-1 min-w-[16rem]"
+          className="flex-1 overflow-y-auto px-3.5 py-4 space-y-1.5 custom-scrollbar min-w-[16rem]"
         >
           {sidebarNav}
         </nav>
 
-        <div className="p-4 border-t border-[#162850] bg-[#0a152e] min-w-[16rem]">
+        <div className="p-4 border-t border-white/10 bg-black/30 backdrop-blur-md min-w-[16rem]">
           <button
             type="button"
             onClick={() => signOut({ callbackUrl: '/login' })}
-            className="flex w-full items-center gap-3 px-3 py-2 text-sm font-medium text-slate-400 rounded-md hover:bg-[#162850] hover:text-white transition-colors cursor-pointer"
+            className="flex w-full items-center gap-3 px-3.5 py-2.5 text-sm font-semibold text-slate-300 rounded-lg hover:bg-white/10 hover:text-gold transition-all duration-150 cursor-pointer"
           >
             <LogOut className="h-4 w-4" />
             Sign out
@@ -213,23 +221,23 @@ function WorkspaceShellContent({
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0 relative">
-        {/* Workspace Header */}
-        <header className="h-16 flex-shrink-0 flex items-center gap-4 border-b border-[#E2E8F0] bg-white px-4 sm:px-6 lg:px-8 shadow-sm z-20 sticky top-0">
+        {/* Workspace Header with Blurred Sticky Top Bar */}
+        <header className="h-16 flex-shrink-0 flex items-center gap-4 border-b border-primary/10 bg-card/85 backdrop-blur-xl px-4 sm:px-6 lg:px-8 shadow-[0_4px_24px_-4px_rgba(16,30,50,0.06)] z-20 sticky top-0">
           <button
             type="button"
             onClick={handleToggleSidebar}
             aria-label="Toggle navigation sidebar"
             aria-expanded={mobileSidebarOpen || !desktopSidebarCollapsed}
             title={desktopSidebarCollapsed ? 'Show navigation sidebar' : 'Hide navigation sidebar'}
-            className="inline-flex items-center justify-center p-2 -ml-1 rounded-lg text-slate-600 hover:text-[#091329] hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-[#091329]/20 transition-colors cursor-pointer"
+            className="inline-flex items-center justify-center p-2 -ml-1 rounded-lg text-primary/75 hover:text-primary hover:bg-primary/5 focus:outline-none focus:ring-2 focus:ring-primary/20 transition-colors cursor-pointer"
           >
             <Menu className="h-5 w-5" />
           </button>
 
-          <div className="flex items-center text-sm font-medium text-[#64748B] min-w-0">
-            <span className="hidden sm:inline-block shrink-0">{portalName}</span>
-            <ChevronRight className="h-4 w-4 mx-2 hidden sm:inline-block text-[#E2E8F0] shrink-0" />
-            <span className="text-[#162850] font-semibold truncate">{pageTitle}</span>
+          <div className="flex items-center text-sm font-medium text-foreground/60 min-w-0">
+            <span className="hidden sm:inline-block shrink-0 font-serif">{portalName}</span>
+            <ChevronRight className="h-4 w-4 mx-2 hidden sm:inline-block text-gold/50 shrink-0" />
+            <span className="font-display font-bold text-primary truncate tracking-tight">{pageTitle}</span>
           </div>
         </header>
 

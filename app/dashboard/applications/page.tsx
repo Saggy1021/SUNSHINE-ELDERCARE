@@ -24,33 +24,33 @@ export default async function MemberApplicationsPage() {
 
   return (
     <div className="space-y-6 max-w-4xl">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/40 pb-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-primary/10 pb-4">
         <div>
-          <h1 className="text-2xl font-bold text-[#091329] flex items-center gap-2">
-            <FileText className="h-6 w-6 text-[#091329]" /> My Membership Applications
+          <h1 className="text-2xl sm:text-3xl font-serif font-bold text-primary flex items-center gap-2">
+            <FileText className="h-6 w-6 text-gold" /> My Membership Applications
           </h1>
-          <p className="text-sm text-muted-foreground mt-1">
+          <p className="text-sm font-serif text-foreground/70 mt-1">
             Track review progress, respond to information requests, and complete approved payments.
           </p>
         </div>
         <Link
           href="/membership"
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#091329] px-4 py-2 text-xs font-semibold text-white hover:bg-[#162850]"
+          className="inline-flex items-center gap-1.5 rounded-md glass-button-gold px-4 py-2 text-xs font-bold"
         >
           <Plus className="h-3.5 w-3.5" /> Apply for Membership
         </Link>
       </div>
 
       {applications.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-10 text-center space-y-3">
-          <Clock className="h-8 w-8 text-slate-400 mx-auto" />
-          <h2 className="font-semibold text-slate-800">No Applications Found</h2>
-          <p className="text-xs text-slate-500">
+        <div className="rounded-sm border-2 border-primary/20 bg-card p-10 text-center space-y-3 shadow-[4px_4px_0_#162850]">
+          <Clock className="h-8 w-8 text-gold mx-auto" />
+          <h2 className="font-serif font-bold text-lg text-primary">No Applications Found</h2>
+          <p className="text-xs text-foreground/70">
             Select a care package to submit an application for administrator approval.
           </p>
           <Link
             href="/membership"
-            className="inline-flex items-center rounded-lg bg-[#091329] px-5 py-2.5 text-xs font-semibold text-white"
+            className="inline-flex items-center rounded-md glass-button-primary px-5 py-2.5 text-xs font-bold"
           >
             Explore Care Plans
           </Link>
@@ -69,7 +69,7 @@ export default async function MemberApplicationsPage() {
             return (
               <div
                 key={app.id}
-                className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                className="rounded-sm border-2 border-primary/20 bg-card p-5 shadow-[4px_4px_0_#162850] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
               >
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">

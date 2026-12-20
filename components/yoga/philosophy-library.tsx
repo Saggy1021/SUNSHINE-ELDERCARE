@@ -32,45 +32,47 @@ export function PhilosophyLibrary({ faqs }: { faqs?: any[] }) {
       ];
 
   return (
-    <section className="relative overflow-hidden bg-secondary/50 py-24 paper-texture sm:py-32">
+    <section className="relative overflow-hidden bg-muted/30 py-20 paper-texture sm:py-28">
       <div className="mx-auto max-w-4xl px-5 sm:px-8">
         <Reveal className="text-center">
           <Eyebrow>Common Questions</Eyebrow>
-          <h2 className="mx-auto mt-5 max-w-3xl text-balance font-display text-3xl font-bold leading-tight sm:text-5xl">
+          <h2 className="mx-auto mt-4 max-w-3xl text-balance font-display text-3xl font-bold leading-tight sm:text-5xl text-primary">
             Frequently Asked Questions
           </h2>
-          <p className="mx-auto mt-5 max-w-2xl text-pretty font-serif text-lg text-foreground/75">
+          <p className="mx-auto mt-4 max-w-2xl text-pretty font-serif text-lg text-foreground/75">
             Learn more about how Sunshine Eldercare works and how we provide peace of mind for you and your loved ones.
           </p>
         </Reveal>
 
-        <div className="mt-16 space-y-4">
+        <div className="mt-14 space-y-4">
           {displayFaqs.map((faq, i) => (
-            <Reveal key={i} delay={i * 100}>
+            <Reveal key={i} delay={i * 80}>
               <div 
                 className={cn(
-                  'overflow-hidden rounded-2xl border bg-card transition-colors duration-300',
-                  active === i ? 'border-gold shadow-md' : 'border-primary/10 hover:border-primary/30'
+                  'overflow-hidden rounded-md border-2 bg-card transition-all duration-200',
+                  active === i 
+                    ? 'border-primary shadow-[4px_4px_0_#B08A4A]' 
+                    : 'border-primary/20 shadow-[2px_2px_0_#162850] hover:border-primary/50'
                 )}
               >
                 <button
                   onClick={() => setActive(active === i ? null : i)}
-                  className="flex w-full items-center justify-between p-6 text-left focus:outline-none focus:ring-2 focus:ring-gold/50 focus:ring-offset-2 focus:ring-offset-background rounded-2xl"
+                  className="flex w-full items-center justify-between p-6 text-left focus:outline-none focus:ring-2 focus:ring-gold/50 focus:ring-offset-2 focus:ring-offset-background"
                   aria-expanded={active === i}
                 >
                   <span className="font-display text-lg font-bold sm:text-xl text-primary">{faq.question}</span>
-                  <span className="ml-4 flex-shrink-0 text-gold transition-transform duration-300">
+                  <span className="ml-4 flex-shrink-0 text-gold transition-transform duration-200">
                     {active === i ? <Minus className="size-5" /> : <Plus className="size-5" />}
                   </span>
                 </button>
                 <div 
                   className={cn(
-                    'grid transition-all duration-300 ease-in-out',
+                    'grid transition-all duration-200 ease-in-out',
                     active === i ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
                   )}
                 >
                   <div className="overflow-hidden">
-                    <p className="px-6 pb-6 font-serif text-base leading-relaxed text-foreground/80">
+                    <p className="px-6 pb-6 font-serif text-base leading-relaxed text-foreground/80 border-t border-primary/10 pt-4">
                       {faq.answer}
                     </p>
                   </div>
@@ -80,9 +82,12 @@ export function PhilosophyLibrary({ faqs }: { faqs?: any[] }) {
           ))}
         </div>
 
-        <Reveal delay={600} className="mt-12 text-center">
-          <Link href="/faqs" className="inline-flex items-center gap-2 rounded-full border border-primary px-8 py-3.5 text-sm font-medium text-primary transition-all duration-300 hover:bg-primary hover:text-primary-foreground hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98]">
-            <HelpCircle className="size-4" />
+        <Reveal delay={400} className="mt-12 text-center">
+          <Link 
+            href="/faqs" 
+            className="inline-flex items-center gap-2 rounded-md border-2 border-primary bg-primary px-7 py-3 text-sm font-bold text-primary-foreground shadow-[3px_3px_0_#B08A4A] transition-all duration-150 hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[2px_2px_0_#B08A4A] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none"
+          >
+            <HelpCircle className="size-4 text-gold" />
             View All FAQs
           </Link>
         </Reveal>

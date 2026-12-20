@@ -33,38 +33,49 @@ export function Testimonials({ testimonials }: { testimonials?: any[] }) {
     : notes;
 
   return (
-    <section className="relative overflow-hidden py-24 sm:py-32">
+    <section className="relative overflow-hidden py-24 sm:py-32 bg-mist/20 border-t-2 border-border/60">
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
         <Reveal className="text-center">
-          <Eyebrow>From the Journal</Eyebrow>
-          <h2 className="mx-auto mt-5 max-w-3xl text-balance font-display text-3xl font-bold leading-tight sm:text-5xl">
-            Pages from fellow travellers
+          <Eyebrow>From Families We Support</Eyebrow>
+          <h2 className="mx-auto mt-4 max-w-3xl text-balance font-display text-3xl font-bold leading-tight sm:text-5xl text-primary">
+            Moments of Trust & Care
           </h2>
+          <p className="mx-auto mt-4 max-w-2xl font-serif text-lg text-foreground/80">
+            Real feedback from families who rely on Sunshine for continuous eldercare and emergency response.
+          </p>
         </Reveal>
 
-        <div className="mt-16 grid gap-8 md:grid-cols-3">
+        <div className="mt-16 grid gap-8 md:grid-cols-3 items-stretch">
           {displayNotes.map((n, i) => (
-            <Reveal key={n.name + i} delay={i * 110}>
+            <Reveal key={n.name + i} delay={i * 110} className="flex">
               <figure
-                className={`relative rounded-sm bg-sandstone p-8 shadow-lg shadow-brown/15 paper-texture transition-all duration-500 ${n.rotate} hover:rotate-0 hover:-translate-y-2 hover:shadow-xl`}
+                className="relative flex w-full flex-col justify-between rounded-sm border-2 border-primary/30 bg-card p-8 sm:p-9 shadow-[6px_6px_0_#162850] transition-all duration-300 hover:border-primary hover:shadow-[8px_8px_0_#162850] hover:-translate-y-1"
               >
-                {/* tape */}
-                <span className="absolute -top-3 left-1/2 h-6 w-24 -translate-x-1/2 rotate-1 bg-gold/30 backdrop-blur-sm" />
-                <blockquote className="font-serif text-xl italic leading-relaxed text-brown">
-                  “{n.text}”
-                </blockquote>
-                <figcaption className="mt-6 border-t border-brown/15 pt-4">
-                  <p className="font-display text-lg font-bold text-brown">
-                    {n.name}
-                  </p>
-                  <p className="text-sm text-brown/60">{n.place}</p>
+                <div className="space-y-4">
+                  <span className="font-serif text-6xl text-gold/80 leading-none select-none block -mb-2">
+                    “
+                  </span>
+                  <blockquote className="font-serif text-xl sm:text-2xl italic leading-relaxed text-foreground/90">
+                    {n.text}
+                  </blockquote>
+                </div>
+                <figcaption className="mt-8 border-t-2 border-border/60 pt-5 flex items-center justify-between">
+                  <div>
+                    <p className="font-display text-lg font-bold text-primary">
+                      {n.name}
+                    </p>
+                    {n.place && <p className="text-xs font-mono text-muted-foreground mt-0.5">{n.place}</p>}
+                  </div>
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-sage/15 border border-sage/40 text-primary font-mono text-xs font-semibold">
+                    <span className="size-2 rounded-full bg-sage" />
+                    Verified
+                  </span>
                 </figcaption>
               </figure>
             </Reveal>
           ))}
         </div>
       </div>
-      <LotusDivider />
     </section>
   )
 }

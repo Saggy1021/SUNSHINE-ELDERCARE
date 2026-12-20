@@ -3,7 +3,7 @@ import { Metadata } from "next"
 import { CmsService } from "@/lib/services/cms"
 
 export async function generateMetadata(): Promise<Metadata> {
-  const page = await CmsService.getPageBySlug('faqs');
+  const page = await CmsService.getPageBySlug('faqs').catch(() => null);
   const seo = page?.seoMetadata;
   return {
     title: seo?.title || "Frequently Asked Questions | Sunshine Eldercare",
@@ -13,7 +13,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function FAQsPage() {
-  const faqs = await CmsService.getFaqs();
+  const faqs = await CmsService.getFaqs().catch(() => []);
   
   return (
     <main className="relative overflow-x-clip">

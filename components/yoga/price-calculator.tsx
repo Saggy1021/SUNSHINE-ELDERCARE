@@ -194,16 +194,16 @@ export function PriceCalculator({
   }
 
   return (
-    <div id="price-calculator" className="rounded-2xl border border-gold/30 bg-card p-8 shadow-lg sticky top-28">
-      <h2 className="font-display text-xl font-bold text-foreground">Price Calculator</h2>
-      <p className="mt-1 text-sm text-foreground/60">
+    <div id="price-calculator" className="rounded-md border-2 border-primary bg-card p-6 sm:p-8 shadow-[6px_6px_0_#162850] sticky top-28">
+      <h2 className="font-display text-2xl font-bold text-primary">Price Calculator</h2>
+      <p className="mt-1 text-sm text-foreground/65">
         Select your options and optional add-ons for an authoritative live quote.
       </p>
 
       <div className="mt-6 space-y-5">
         {/* Variant Selection */}
         <div>
-          <label className="block text-sm font-semibold text-foreground/80 mb-2">Plan Type</label>
+          <label className="block text-xs uppercase tracking-wider font-bold text-primary mb-2">Plan Type</label>
           <div className="flex gap-3">
             {(['SINGLE', 'COUPLE'] as const).map((v) => {
               const available = plan.variants.some((pv) => pv.variantType === v)
@@ -216,10 +216,10 @@ export function PriceCalculator({
                     setVariantType(v)
                     onChangeVariant?.(v)
                   }}
-                  className={`flex-1 rounded-xl border px-4 py-3 text-sm font-medium transition-all ${
+                  className={`flex-1 rounded-md border-2 px-4 py-3 text-sm font-bold transition-all duration-150 ${
                     variantType === v
-                      ? 'border-gold bg-gold/10 text-gold font-semibold'
-                      : 'border-border text-foreground/60 hover:border-gold/50'
+                      ? 'border-primary bg-primary text-primary-foreground shadow-[2px_2px_0_#B08A4A]'
+                      : 'border-primary/20 bg-background text-foreground/70 hover:border-primary/60'
                   } disabled:opacity-40 disabled:cursor-not-allowed`}
                 >
                   {v === 'SINGLE' ? 'Single' : 'Couple'}
@@ -231,7 +231,7 @@ export function PriceCalculator({
 
         {/* Duration Selection */}
         <div>
-          <label className="block text-sm font-semibold text-foreground/80 mb-2">Duration</label>
+          <label className="block text-xs uppercase tracking-wider font-bold text-primary mb-2">Duration</label>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {[1, 3, 6, 12].map((m) => {
               const available = availableDurations.includes(m)
@@ -241,10 +241,10 @@ export function PriceCalculator({
                   type="button"
                   disabled={!available}
                   onClick={() => setMonths(m)}
-                  className={`rounded-xl border px-3 py-2.5 text-xs font-medium transition-all ${
+                  className={`rounded-md border-2 px-3 py-2.5 text-xs font-bold transition-all duration-150 ${
                     months === m
-                      ? 'border-gold bg-gold/10 text-gold font-semibold'
-                      : 'border-border text-foreground/60 hover:border-gold/50'
+                      ? 'border-primary bg-primary text-primary-foreground shadow-[2px_2px_0_#B08A4A]'
+                      : 'border-primary/20 bg-background text-foreground/70 hover:border-primary/60'
                   } disabled:opacity-40 disabled:cursor-not-allowed`}
                 >
                   {m === 1 ? '1 Month' : `${m} Months`}
@@ -301,7 +301,7 @@ export function PriceCalculator({
           type="button"
           onClick={() => runServerCalculation(variantType, months, activeSelections)}
           disabled={loading}
-          className="w-full rounded-xl border border-gold/40 bg-gold/10 px-4 py-2.5 text-xs font-semibold text-gold transition-colors hover:bg-gold/20 disabled:opacity-50"
+          className="w-full rounded-md border-2 border-primary/25 bg-background px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-primary transition-colors hover:border-gold hover:bg-secondary/50 disabled:opacity-50"
         >
           {loading ? 'Updating Live Quote...' : 'Refresh Server Quote'}
         </button>
@@ -313,13 +313,13 @@ export function PriceCalculator({
 
       {/* Live Result Display */}
       {result && (
-        <div className="mt-6 rounded-xl border border-gold/30 bg-gold/5 p-6 space-y-4">
-          <div className="flex items-baseline justify-between border-b border-gold/20 pb-4">
+        <div className="mt-6 rounded-md border-2 border-primary/30 bg-background p-6 space-y-4">
+          <div className="flex items-baseline justify-between border-b-2 border-primary/15 pb-4">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-gold">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-gold">
                 Combined Total Payable
               </p>
-              <p className="font-display text-3xl font-bold text-foreground mt-0.5">
+              <p className="font-mono text-3xl font-bold tabular-nums text-primary mt-0.5">
                 {formatINR(combinedTotal ?? result.documentedTotal)}
               </p>
               <p className="text-xs text-foreground/60 mt-1">
@@ -445,14 +445,14 @@ export function PriceCalculator({
                 e.preventDefault()
                 handleSubscribe()
               }}
-              className="block w-full rounded-xl bg-gold px-6 py-3.5 text-center text-sm font-semibold text-brown transition-opacity hover:opacity-90 shadow-sm"
+              className="block w-full rounded-md bg-gold px-6 py-3.5 text-center text-sm font-bold text-primary shadow-[3px_3px_0_#162850] hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[2px_2px_0_#162850] transition-all duration-150"
             >
               Apply for Membership
             </Link>
             {!isAuthenticated && (
               <Link
                 href={`/login?callbackUrl=${encodeURIComponent(getCheckoutUrl())}`}
-                className="block w-full rounded-xl border border-gold/40 bg-card px-4 py-2.5 text-center text-xs font-semibold text-foreground/80 hover:border-gold hover:text-gold transition-colors"
+                className="block w-full rounded-md border-2 border-primary/25 bg-card px-4 py-2.5 text-center text-xs font-bold text-primary hover:border-gold hover:bg-secondary/50 transition-colors"
               >
                 Already a Member? Sign In &amp; Continue
               </Link>

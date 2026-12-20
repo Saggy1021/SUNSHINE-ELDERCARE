@@ -107,9 +107,9 @@ export function ForgotPasswordForm() {
       <div>
         <label
           htmlFor="email"
-          className="mb-1.5 block text-sm font-medium text-foreground/80"
+          className="mb-1.5 block text-xs uppercase tracking-wider font-bold text-primary"
         >
-          Registered Email Address
+          Registered Email Address *
         </label>
         <input
           id="email"
@@ -121,7 +121,7 @@ export function ForgotPasswordForm() {
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="you@example.com"
-          className="w-full rounded-xl border border-input bg-background px-4 py-3 font-serif text-base outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-60"
+          className="w-full rounded-md border-2 border-primary/20 bg-background px-4 py-3 font-sans text-base outline-none transition-colors focus:border-gold focus:ring-1 focus:ring-gold disabled:opacity-60"
         />
         <p className="mt-1.5 text-xs text-foreground/60">
           We will send a secure single-use password reset link to this address.
@@ -131,7 +131,7 @@ export function ForgotPasswordForm() {
       <button
         type="submit"
         disabled={isPending || !email}
-        className="mt-2 w-full rounded-full bg-primary px-7 py-3.5 text-base font-medium text-primary-foreground shadow-md transition-transform hover:-translate-y-0.5 disabled:opacity-70 disabled:hover:translate-y-0 flex items-center justify-center gap-2"
+        className="mt-2 w-full rounded-md bg-gold px-7 py-3.5 text-base font-bold text-primary shadow-[3px_3px_0_#162850] hover:bg-gold/90 transition-all disabled:opacity-70 flex items-center justify-center gap-2"
       >
         {isPending && <Loader2 className="h-4 w-4 animate-spin shrink-0" />}
         <span>{isPending ? 'Sending Link...' : 'Send Reset Link'}</span>

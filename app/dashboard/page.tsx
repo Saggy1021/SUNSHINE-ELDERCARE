@@ -71,54 +71,54 @@ export default async function DashboardPage({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border/40">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-primary/10">
         <div>
-          <nav className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1">
+          <nav className="flex items-center gap-1.5 text-xs text-foreground/55 mb-1">
             <span>Member</span>
             <span>/</span>
-            <span className="text-[#091329] dark:text-amber-300 font-medium">Overview</span>
+            <span className="text-primary font-bold">Overview</span>
           </nav>
-          <h1 className="text-2xl font-bold tracking-tight text-[#091329] dark:text-white">
+          <h1 className="text-2xl sm:text-3xl font-serif font-bold tracking-tight text-primary">
             Welcome, {session?.user?.name || "Member"}
           </h1>
-          <p className="text-sm text-muted-foreground mt-0.5">
+          <p className="text-sm font-serif text-foreground/70 mt-0.5">
             Manage your Sunshine Eldercare care plan, family profiles, and membership perks.
           </p>
         </div>
-        <div className="bg-card border border-border/60 rounded-xl p-3 px-4 flex items-center gap-3 shadow-xs">
-          <div className="bg-[#091329]/10 dark:bg-amber-500/10 p-2 rounded-lg text-[#091329] dark:text-amber-400">
+        <div className="bg-card rounded-sm p-3 px-4 flex items-center gap-3 border-2 border-primary/20 shadow-[3px_3px_0_#162850]">
+          <div className="bg-gold/15 p-2 rounded-sm text-gold border-2 border-gold/40">
             <Fingerprint className="h-5 w-5" />
           </div>
           <div>
-            <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">Member ID</p>
-            <p className="font-mono font-bold text-foreground text-sm">{memberProfile?.memberId || "UNASSIGNED"}</p>
+            <p className="text-[10px] font-bold text-foreground/50 uppercase tracking-wider">Member ID</p>
+            <p className="font-mono font-bold text-primary text-sm">{memberProfile?.memberId || "UNASSIGNED"}</p>
           </div>
         </div>
       </div>
 
       {params.renewal === "success" && (
-        <div className="bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl p-4 flex items-center gap-3 text-sm font-medium">
+        <div className="bg-emerald-50 border-2 border-emerald-600/30 text-emerald-900 rounded-sm p-4 flex items-center gap-3 text-sm font-semibold shadow-[3px_3px_0_#162850]">
           <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
           <span>Your membership renewal request has been submitted and is now awaiting admin approval.</span>
         </div>
       )}
 
       {latestApplication && (
-        <div className="rounded-xl border border-amber-200 bg-white p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="rounded-sm border-2 border-primary/25 bg-card p-5 shadow-[4px_4px_0_#162850] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-xs font-bold text-[#091329]">
+              <span className="font-mono text-xs font-bold text-primary">
                 {latestApplication.applicationNumber}
               </span>
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-900 border border-amber-200">
+              <span className="px-2.5 py-0.5 rounded-sm text-[11px] font-bold bg-gold/15 text-primary border border-gold/40">
                 {APPLICATION_STATUS_LABELS[latestApplication.status] || latestApplication.status}
               </span>
             </div>
-            <p className="font-semibold text-sm text-slate-900">
+            <p className="font-bold text-sm text-primary">
               Membership Application: {latestApplication.planNameSnapshot} ({latestApplication.variantType} · {latestApplication.durationMonths}M)
               {latestApplication.addOns.length > 0 ? ` + ${latestApplication.addOns.length} Add-On(s)` : ""}
             </p>
-            <p className="text-xs text-slate-600">
+            <p className="text-xs text-foreground/70">
               {latestApplication.status === "APPROVED_PENDING_PAYMENT"
                 ? `Approved for ₹${Number(latestApplication.approvedTotal ?? latestApplication.proposedTotal).toLocaleString("en-IN")}. Secure payment is now unlocked.`
                 : latestApplication.status === "ADDITIONAL_INFO_REQUIRED"
@@ -137,14 +137,14 @@ export default async function DashboardPage({
                 new Date(latestApplication.approvalExpiresAt) > new Date()) && (
                 <Link
                   href={`/checkout/${encodeURIComponent(latestApplication.invoice.id)}?token=${encodeURIComponent(latestApplication.paymentToken)}`}
-                  className="inline-flex items-center rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+                  className="inline-flex items-center rounded-sm bg-emerald-700 px-4 py-2 text-xs font-bold text-white shadow-[2px_2px_0_#162850] hover:bg-emerald-800"
                 >
                   Proceed to Payment
                 </Link>
               )}
             <Link
               href={`/dashboard/applications/${encodeURIComponent(latestApplication.id)}`}
-              className="inline-flex items-center rounded-lg bg-[#091329] px-4 py-2 text-xs font-semibold text-white hover:bg-[#162850]"
+              className="inline-flex items-center rounded-sm glass-button-primary px-4 py-2 text-xs font-bold"
             >
               Track Application
             </Link>
@@ -153,10 +153,10 @@ export default async function DashboardPage({
       )}
 
       {oosState?.activeOutOfStation && (
-        <div className={`rounded-xl border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs ${
+        <div className={`rounded-sm border-2 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[4px_4px_0_#162850] ${
           oosState.returnPromptDue
-            ? "bg-amber-50 border-amber-300 text-amber-950"
-            : "bg-sky-50 border-sky-200 text-sky-950"
+            ? "bg-amber-50 border-amber-500/40 text-amber-950"
+            : "bg-sky-50 border-primary/25 text-primary"
         }`}>
           <div className="flex items-start gap-3">
             <div className={`p-2 rounded-lg shrink-0 ${oosState.returnPromptDue ? "bg-amber-100 text-amber-800" : "bg-sky-100 text-sky-800"}`}>
@@ -194,24 +194,24 @@ export default async function DashboardPage({
       )}
 
       {!subscription ? (
-        <div className="bg-card p-10 rounded-xl border border-border/60 shadow-xs text-center max-w-xl mx-auto">
-          <div className="h-14 w-14 rounded-full bg-amber-500/10 text-[#B08A4A] flex items-center justify-center mx-auto mb-4 border border-amber-500/20">
+        <div className="bg-card p-10 rounded-sm border-2 border-primary/20 shadow-[4px_4px_0_#162850] text-center max-w-xl mx-auto">
+          <div className="h-14 w-14 rounded-sm bg-gold/15 text-gold flex items-center justify-center mx-auto mb-4 border-2 border-gold/40">
             <Shield className="h-7 w-7" />
           </div>
-          <h2 className="text-lg font-semibold text-foreground mb-2">No Active Membership</h2>
-          <p className="text-sm text-muted-foreground mb-6">Your eldercare membership has not been activated yet. Choose a care plan to begin services.</p>
+          <h2 className="text-xl font-serif font-bold text-primary mb-2">No Active Membership</h2>
+          <p className="text-sm text-foreground/70 mb-6">Your eldercare membership has not been activated yet. Choose a care plan to begin services.</p>
           <Link 
             href="/dashboard/renew" 
-            className="inline-flex justify-center rounded-lg bg-[#091329] px-6 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#162850] transition-colors"
+            className="inline-flex justify-center rounded-sm glass-button-gold px-6 py-3 text-sm font-bold text-white transition-all duration-200"
           >
             Choose Membership
           </Link>
         </div>
       ) : (
-        <div className="bg-card rounded-xl border border-border/60 shadow-xs overflow-hidden">
-          <div className="bg-[#091329] px-6 py-4 flex justify-between items-center text-white border-b border-[#162850]">
-            <h2 className="text-base font-semibold text-white flex items-center gap-2">
-              <Shield className="h-4 w-4 text-[#B08A4A]" />
+        <div className="bg-card rounded-sm border-2 border-primary/20 shadow-[4px_4px_0_#162850] overflow-hidden">
+          <div className="bg-primary px-6 py-4 flex justify-between items-center text-white border-b-2 border-gold/40">
+            <h2 className="text-base font-serif font-bold text-white flex items-center gap-2 tracking-wide">
+              <Shield className="h-4 w-4 text-gold" />
               {subscription.carePlan?.name || "Care Plan"}
             </h2>
             <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium tracking-wide
@@ -327,17 +327,17 @@ export default async function DashboardPage({
       )}
 
       {/* Active Add-On Services Summary */}
-      <div className="bg-card rounded-xl border border-border/60 shadow-xs p-6">
+      <div className="bg-card rounded-sm border-2 border-primary/20 shadow-[4px_4px_0_#162850] p-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
           <div className="flex items-center gap-2">
-            <PackagePlus className="h-5 w-5 text-[#B08A4A]" />
-            <h2 className="text-base font-semibold text-[#091329] dark:text-white">
+            <PackagePlus className="h-5 w-5 text-gold" />
+            <h2 className="text-base font-serif font-bold text-primary">
               Add-On Services ({activeAddOns.length} Active{pendingApprovalAddOns.length > 0 ? ` · ${pendingApprovalAddOns.length} Pending Approval` : ""})
             </h2>
           </div>
           <Link
             href="/dashboard/add-ons"
-            className="text-xs font-semibold text-[#091329] border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1.5 rounded-lg"
+            className="text-xs font-bold text-primary border-2 border-primary/20 bg-background hover:border-gold px-3 py-1.5 rounded-sm transition-colors"
           >
             Browse / Purchase Add-Ons →
           </Link>
@@ -379,9 +379,9 @@ export default async function DashboardPage({
       </div>
 
       {renewalState && (
-        <div className="bg-card rounded-xl border border-border/60 shadow-xs p-6">
-          <h2 className="text-base font-semibold text-[#091329] dark:text-white mb-4 flex items-center gap-2">
-            <Receipt className="h-5 w-5 text-[#B08A4A]" />
+        <div className="bg-card rounded-sm border-2 border-primary/20 shadow-[4px_4px_0_#162850] p-6">
+          <h2 className="text-base font-serif font-bold text-primary mb-4 flex items-center gap-2">
+            <Receipt className="h-5 w-5 text-gold" />
             Membership Renewal Status
           </h2>
           

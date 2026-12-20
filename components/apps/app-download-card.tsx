@@ -78,15 +78,15 @@ export function AppDownloadCard({ app }: PublishedAppCardProps) {
   const directDownloadUrl = release?.apkUrl || `/api/apps/${app.slug}/download`;
 
   return (
-    <div className="relative flex flex-col justify-between overflow-hidden rounded-2xl border border-[#B08A4A]/25 bg-white/95 p-6 sm:p-8 shadow-xl shadow-amber-950/5 transition-all duration-300 hover:border-[#B08A4A]/60 hover:shadow-2xl">
+    <div className="relative flex flex-col justify-between overflow-hidden rounded-md border-2 border-primary bg-card p-6 sm:p-8 shadow-[6px_6px_0_#162850] transition-all duration-200 hover:shadow-[4px_4px_0_#162850] hover:translate-x-[1px] hover:translate-y-[1px]">
       {/* Top Banner Accent */}
-      <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-[#B08A4A] via-[#D4AF37] to-[#8C6D37]" />
+      <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-[#B08A4A] via-[#D4AF37] to-[#162850]" />
 
       <div>
         {/* Header: Icon, Titles & Platform Badges */}
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex items-center gap-4">
-            <div className="relative h-20 w-20 flex-shrink-0 overflow-hidden rounded-2xl border border-[#B08A4A]/20 bg-gradient-to-br from-amber-50 to-orange-50 p-2 shadow-inner">
+            <div className="relative h-20 w-20 flex-shrink-0 overflow-hidden rounded-md border-2 border-primary/20 bg-secondary p-2">
               {app.iconUrl ? (
                 <img
                   src={app.iconUrl}
@@ -226,14 +226,14 @@ export function AppDownloadCard({ app }: PublishedAppCardProps) {
                 }
               } catch (_) {}
             }}
-            className="flex w-full items-center justify-center gap-2.5 rounded-xl bg-[#B08A4A] px-5 py-3.5 text-center text-sm font-bold text-white shadow-md shadow-amber-900/20 transition-all duration-200 hover:bg-[#977338] hover:shadow-lg active:scale-[0.99]"
+            className="flex w-full items-center justify-center gap-2.5 rounded-md bg-gold px-5 py-3.5 text-center text-sm font-bold text-primary shadow-[3px_3px_0_#162850] transition-all duration-150 hover:bg-gold/90 hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[2px_2px_0_#162850] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none"
           >
             <Download className="h-5 w-5" />
             <span>Download {app.name} APK</span>
-            <span className="text-xs font-normal text-amber-100">({formatFileSize(release.fileSize)})</span>
+            <span className="font-mono text-xs font-semibold text-primary/80">({formatFileSize(release.fileSize)})</span>
           </a>
         ) : (
-          <div className="rounded-xl bg-neutral-100 px-4 py-3 text-center text-xs font-medium text-neutral-500">
+          <div className="rounded-md border border-border bg-secondary px-4 py-3 text-center text-xs font-medium text-foreground/60">
             No published release available at this time
           </div>
         )}

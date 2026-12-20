@@ -4,26 +4,26 @@ import { AlertCircle, ArrowRight, MessageSquare } from "lucide-react"
 
 export function NeedsAttentionSkeleton() {
   return (
-    <div className="bg-white rounded-xl border border-slate-200/90 shadow-sm overflow-hidden flex flex-col h-full animate-pulse">
-      <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+    <div className="bg-card rounded-sm border-2 border-primary/20 shadow-[4px_4px_0_#162850] overflow-hidden flex flex-col h-full">
+      <div className="px-6 py-4 border-b-2 border-primary/10 flex items-center justify-between bg-muted/40">
         <div className="flex items-center gap-2">
-          <div className="h-4 w-4 bg-slate-200 rounded" />
-          <div className="h-4 w-28 bg-slate-200 rounded" />
+          <div className="h-4 w-4 skeleton-shimmer rounded" />
+          <div className="h-4 w-28 skeleton-shimmer rounded" />
         </div>
-        <div className="h-5 w-14 bg-slate-200 rounded-full" />
+        <div className="h-5 w-14 skeleton-shimmer rounded-full" />
       </div>
       <div className="p-6 flex-1 space-y-6">
         <div>
-          <div className="h-3 w-32 bg-slate-200 rounded mb-3" />
-          <div className="h-12 bg-slate-100 rounded-lg" />
+          <div className="h-3 w-32 skeleton-shimmer rounded mb-3" />
+          <div className="h-12 skeleton-shimmer rounded-sm" />
         </div>
         <div>
-          <div className="h-3 w-32 bg-slate-200 rounded mb-3" />
-          <div className="h-12 bg-slate-100 rounded-lg" />
+          <div className="h-3 w-32 skeleton-shimmer rounded mb-3" />
+          <div className="h-12 skeleton-shimmer rounded-sm" />
         </div>
         <div>
-          <div className="h-3 w-32 bg-slate-200 rounded mb-3" />
-          <div className="h-12 bg-slate-100 rounded-lg" />
+          <div className="h-3 w-32 skeleton-shimmer rounded mb-3" />
+          <div className="h-12 skeleton-shimmer rounded-sm" />
         </div>
       </div>
     </div>
@@ -43,13 +43,13 @@ export async function NeedsAttentionWidget() {
     pendingAppCount;
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200/90 shadow-sm overflow-hidden flex flex-col h-full">
-      <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+    <div className="bg-card rounded-sm border-2 border-primary/20 shadow-[4px_4px_0_#162850] overflow-hidden flex flex-col h-full">
+      <div className="px-6 py-4 border-b-2 border-primary/10 flex items-center justify-between bg-muted/40">
         <div className="flex items-center gap-2">
           <AlertCircle className="h-4 w-4 text-amber-600" />
-          <h2 className="text-sm font-semibold text-slate-900">Needs Attention</h2>
+          <h2 className="text-xs font-bold text-primary font-serif uppercase tracking-wider">Needs Attention</h2>
         </div>
-        <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200/60">
+        <span className="text-xs font-bold font-mono tabular-nums px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-800 border border-amber-500/30">
           {totalActionItems} items
         </span>
       </div>
@@ -212,12 +212,12 @@ export async function NeedsAttentionWidget() {
 
 export function InquiriesSkeleton() {
   return (
-    <div className="bg-white rounded-xl border border-slate-200/90 shadow-sm p-6 animate-pulse">
+    <div className="bg-card rounded-sm border-2 border-primary/20 shadow-[4px_4px_0_#162850] p-6">
       <div className="flex items-center justify-between mb-4">
-        <div className="h-4 w-32 bg-slate-200 rounded" />
-        <div className="h-3 w-12 bg-slate-200 rounded" />
+        <div className="h-4 w-32 skeleton-shimmer rounded" />
+        <div className="h-3 w-12 skeleton-shimmer rounded" />
       </div>
-      <div className="h-16 bg-slate-100 rounded-lg" />
+      <div className="h-16 skeleton-shimmer rounded-sm" />
     </div>
   );
 }
@@ -226,12 +226,12 @@ export async function InquiriesWidget() {
   const queue = await getNeedsAttentionQueue();
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200/90 shadow-sm p-6">
+    <div className="bg-card rounded-sm border-2 border-primary/20 shadow-[4px_4px_0_#162850] p-6">
       <div className="flex items-center justify-between mb-4">
-        <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wider flex items-center gap-2">
-          <MessageSquare className="h-4 w-4 text-[#091329]" /> New Inquiries ({queue.newInquiries.length})
+        <h3 className="text-xs font-bold text-primary font-serif uppercase tracking-wider flex items-center gap-2">
+          <MessageSquare className="h-4 w-4 text-gold" /> New Inquiries ({queue.newInquiries.length})
         </h3>
-        <Link href="/admin/inquiries" className="text-xs text-[#B08A4A] hover:underline font-medium">
+        <Link href="/admin/inquiries" className="text-xs text-gold hover:underline font-bold">
           View all
         </Link>
       </div>

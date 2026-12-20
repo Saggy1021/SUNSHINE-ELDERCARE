@@ -176,41 +176,41 @@ export function MembershipDetailConfigurator({
     <div className="mt-12 grid gap-12 lg:grid-cols-12 items-start">
       {/* Left Column: Plan Imagery, Pricing Breakdown, Included Services, Enhance Your Membership */}
       <div className="lg:col-span-7 space-y-8">
-        <div className="relative overflow-hidden rounded-2xl border border-gold/40 shadow-lg">
+        <div className="relative overflow-hidden rounded-md border-2 border-primary shadow-[6px_6px_0_#162850]">
           <img
             src={PLAN_IMAGES[plan.slug] || '/images/care-plan-shield-shine.jpg'}
             alt={`${plan.name} care plan`}
             className="aspect-[16/9] w-full object-cover object-top"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-brown/60 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-primary/65 to-transparent" />
         </div>
 
         <div>
-          <h2 className="font-display text-2xl font-bold mb-4">Monthly Pricing</h2>
+          <h2 className="font-display text-2xl font-bold text-primary mb-4">Monthly Pricing</h2>
           <div className="grid gap-4 sm:grid-cols-2">
             {singleVariant && (
-              <div className="rounded-2xl border border-gold/30 bg-card p-6 transition-all duration-300 hover:shadow-md hover:-translate-y-1">
-                <p className="text-xs uppercase tracking-widest text-gold font-semibold">Single</p>
-                <p className="mt-3 text-3xl font-bold font-display">
+              <div className="rounded-md border-2 border-primary bg-card p-6 shadow-[4px_4px_0_#162850] transition-all duration-200 hover:-translate-y-0.5">
+                <p className="text-xs uppercase tracking-widest text-gold font-bold">Single</p>
+                <p className="mt-3 text-3xl font-bold font-mono tabular-nums text-primary">
                   {formatINR(singleVariant.monthlyTotal)}
-                  <span className="text-sm font-normal text-foreground/50"> /mo</span>
+                  <span className="text-sm font-sans font-normal text-foreground/60"> /mo</span>
                 </p>
-                <div className="mt-3 text-xs text-foreground/50 space-y-1">
+                <div className="mt-3 text-xs font-mono text-foreground/65 space-y-1">
                   <p>Base: {formatINR(singleVariant.monthlyBasePrice)}</p>
-                  <p>Inclusive of all applicable taxes/charges: {formatINR(singleVariant.monthlyGst)}</p>
+                  <p>Inclusive of taxes/charges: {formatINR(singleVariant.monthlyGst)}</p>
                 </div>
               </div>
             )}
             {coupleVariant && (
-              <div className="rounded-2xl border border-gold/30 bg-card p-6 transition-all duration-300 hover:shadow-md hover:-translate-y-1">
-                <p className="text-xs uppercase tracking-widest text-gold font-semibold">Couple</p>
-                <p className="mt-3 text-3xl font-bold font-display">
+              <div className="rounded-md border-2 border-primary bg-card p-6 shadow-[4px_4px_0_#B08A4A] transition-all duration-200 hover:-translate-y-0.5">
+                <p className="text-xs uppercase tracking-widest text-gold font-bold">Couple</p>
+                <p className="mt-3 text-3xl font-bold font-mono tabular-nums text-primary">
                   {formatINR(coupleVariant.monthlyTotal)}
-                  <span className="text-sm font-normal text-foreground/50"> /mo</span>
+                  <span className="text-sm font-sans font-normal text-foreground/60"> /mo</span>
                 </p>
-                <div className="mt-3 text-xs text-foreground/50 space-y-1">
+                <div className="mt-3 text-xs font-mono text-foreground/65 space-y-1">
                   <p>Base: {formatINR(coupleVariant.monthlyBasePrice)}</p>
-                  <p>Inclusive of all applicable taxes/charges: {formatINR(coupleVariant.monthlyGst)}</p>
+                  <p>Inclusive of taxes/charges: {formatINR(coupleVariant.monthlyGst)}</p>
                 </div>
               </div>
             )}
@@ -219,14 +219,14 @@ export function MembershipDetailConfigurator({
 
         {/* Duration prices */}
         <div>
-          <h3 className="font-semibold text-foreground mb-3">Package Pricing</h3>
-          <div className="overflow-hidden rounded-xl border border-border">
+          <h3 className="font-bold text-primary mb-3">Package Pricing</h3>
+          <div className="overflow-hidden rounded-md border-2 border-primary shadow-[4px_4px_0_#162850]">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-border bg-muted/30">
-                  <th className="px-4 py-3 text-left font-semibold text-foreground/70">Duration</th>
-                  {singleVariant && <th className="px-4 py-3 text-right font-semibold text-foreground/70">Single</th>}
-                  {coupleVariant && <th className="px-4 py-3 text-right font-semibold text-foreground/70">Couple</th>}
+                <tr className="border-b-2 border-primary bg-primary text-primary-foreground">
+                  <th className="px-4 py-3 text-left font-bold">Duration</th>
+                  {singleVariant && <th className="px-4 py-3 text-right font-bold">Single</th>}
+                  {coupleVariant && <th className="px-4 py-3 text-right font-bold">Couple</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -235,20 +235,20 @@ export function MembershipDetailConfigurator({
                   const cd = coupleVariant?.durations.find((d) => d.months === m)
                   if (!sd && !cd) return null
                   return (
-                    <tr key={m} className="bg-card hover:bg-muted/20 transition-colors">
+                    <tr key={m} className="bg-card hover:bg-secondary/50 transition-colors">
                       <td className="px-4 py-3 font-medium">
                         {m === 1 ? '1 Month' : `${m} Months`}
                         {(sd?.hasDiscount || cd?.hasDiscount) && (
-                          <span className="ml-2 text-xs text-gold">{sd?.discountNote ?? cd?.discountNote}</span>
+                          <span className="ml-2 text-xs font-bold text-gold">{sd?.discountNote ?? cd?.discountNote}</span>
                         )}
                       </td>
                       {singleVariant && (
-                        <td className="px-4 py-3 text-right font-semibold">
+                        <td className="px-4 py-3 text-right font-mono font-bold tabular-nums text-primary">
                           {sd ? formatINR(sd.documentedTotal) : '—'}
                         </td>
                       )}
                       {coupleVariant && (
-                        <td className="px-4 py-3 text-right font-semibold">
+                        <td className="px-4 py-3 text-right font-mono font-bold tabular-nums text-primary">
                           {cd ? formatINR(cd.documentedTotal) : '—'}
                         </td>
                       )}
@@ -282,7 +282,7 @@ export function MembershipDetailConfigurator({
         {addOns.length > 0 && (
           <section
             id="enhance-your-membership"
-            className="rounded-2xl border border-gold/40 bg-card p-6 sm:p-8 shadow-sm space-y-5"
+            className="rounded-md border-2 border-primary bg-card p-6 sm:p-8 shadow-[5px_5px_0_#162850] space-y-5"
           >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-gold/20 pb-4">
               <div>
@@ -334,10 +334,10 @@ export function MembershipDetailConfigurator({
                 return (
                   <div
                     key={addon.id}
-                    className={`rounded-xl border p-5 transition-all ${
+                    className={`rounded-md border-2 p-5 transition-all ${
                       isSelected
-                        ? 'border-gold bg-gold/5 shadow-sm ring-1 ring-gold/30'
-                        : 'border-border bg-background/60 hover:border-gold/50'
+                        ? 'border-primary bg-gold/10 shadow-[3px_3px_0_#B08A4A]'
+                        : 'border-primary/20 bg-background hover:border-primary/50'
                     }`}
                   >
                     <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
@@ -449,10 +449,10 @@ export function MembershipDetailConfigurator({
                       <button
                         type="button"
                         onClick={() => toggleAddOn(addon)}
-                        className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition-all shrink-0 ${
+                        className={`inline-flex items-center justify-center gap-1.5 rounded-md px-4 py-2 text-xs font-bold transition-all shrink-0 ${
                           isSelected
-                            ? 'bg-brown text-white border border-brown hover:opacity-90'
-                            : 'border border-gold bg-gold/15 text-brown hover:bg-gold hover:text-brown'
+                            ? 'bg-primary text-white border-2 border-primary shadow-[2px_2px_0_#B08A4A]'
+                            : 'border-2 border-primary bg-gold text-primary shadow-[2px_2px_0_#162850] hover:bg-gold/90'
                         }`}
                       >
                         {isSelected ? (

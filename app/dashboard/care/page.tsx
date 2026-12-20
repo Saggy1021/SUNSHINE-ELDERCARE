@@ -41,29 +41,29 @@ export default async function MemberCarePage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border/40">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-primary/10">
         <div>
-          <nav className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1">
+          <nav className="flex items-center gap-1.5 text-xs text-foreground/55 mb-1">
             <span>Member</span>
             <span>/</span>
-            <span className="text-[#091329] dark:text-amber-300 font-medium">Care Tracking</span>
+            <span className="text-primary font-bold">Care Tracking</span>
           </nav>
-          <h1 className="text-2xl font-bold tracking-tight text-[#091329] dark:text-white">Care Tracking</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">Monitor care activities, scheduled visits, and operational logs for your loved ones.</p>
+          <h1 className="text-2xl sm:text-3xl font-serif font-bold tracking-tight text-primary">Care Tracking</h1>
+          <p className="text-sm font-serif text-foreground/70 mt-0.5">Monitor care activities, scheduled visits, and operational logs for your loved ones.</p>
         </div>
       </div>
 
       {elders.length === 0 ? (
-        <div className="bg-card p-10 rounded-xl border border-border/60 shadow-xs text-center text-muted-foreground text-sm max-w-lg mx-auto">
+        <div className="bg-card p-10 rounded-sm border-2 border-primary/20 shadow-[4px_4px_0_#162850] text-center text-foreground/60 text-sm max-w-lg mx-auto">
           No care recipients registered under your family account yet.
         </div>
       ) : (
         <div className="space-y-6">
           {elders.map(elder => (
-            <div key={elder.id} className="bg-card rounded-xl border border-border/60 overflow-hidden shadow-xs">
-              <div className="px-6 py-4 border-b border-border/40 bg-muted/15 flex items-center justify-between">
-                <h3 className="text-base font-semibold text-[#091329] dark:text-white">{elder.firstName} {elder.lastName}</h3>
-                <span className="text-xs text-muted-foreground font-medium px-2.5 py-0.5 rounded-full bg-muted border border-border/40">Relationship: {elder.relationship}</span>
+            <div key={elder.id} className="bg-card rounded-sm border-2 border-primary/20 overflow-hidden shadow-[4px_4px_0_#162850]">
+              <div className="px-6 py-4 border-b-2 border-gold/40 bg-primary text-white flex items-center justify-between">
+                <h3 className="text-base font-serif font-bold text-white">{elder.firstName} {elder.lastName}</h3>
+                <span className="text-xs text-gold font-bold px-2.5 py-0.5 rounded-sm bg-gold/15 border border-gold/40">Relationship: {elder.relationship}</span>
               </div>
               
               <div className="p-6">
