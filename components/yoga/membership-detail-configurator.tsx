@@ -5,6 +5,7 @@ import { CheckCircle, Clock, Minus, Plus, Sparkles, Check } from 'lucide-react'
 import type { CarePlanCatalogEntry } from '@/lib/services/care-plans'
 import { PLAN_IMAGES } from '@/lib/constants/care-plans'
 import { PriceCalculator } from '@/components/yoga/price-calculator'
+import { Reveal } from '@/components/yoga/reveal'
 import { encodeAddOnConfigParam, decodeAddOnConfigParam, type SelectedPublicAddOn } from '@/lib/services/add-ons/selection-helpers'
 
 export interface PublicAddOnCatalogOption {
@@ -106,6 +107,9 @@ export function MembershipDetailConfigurator({
   const singleVariant = plan.variants.find((v) => v.variantType === 'SINGLE')
   const coupleVariant = plan.variants.find((v) => v.variantType === 'COUPLE')
   const services = singleVariant?.services ?? coupleVariant?.services ?? []
+  const [activeVariant, setActiveVariant] = useState<'SINGLE' | 'COUPLE'>(
+    initialVariant || (singleVariant ? 'SINGLE' : 'COUPLE')
+  )
 
   const durationMonthsList = Array.from(
     new Set([
@@ -173,117 +177,160 @@ export function MembershipDetailConfigurator({
   }
 
   return (
-    <div className="mt-12 grid gap-12 lg:grid-cols-12 items-start">
+    <div className="mt-8 sm:mt-12 grid gap-8 lg:gap-12 lg:grid-cols-12 items-start">
       {/* Left Column: Plan Imagery, Pricing Breakdown, Included Services, Enhance Your Membership */}
-      <div className="lg:col-span-7 space-y-8">
-        <div className="relative overflow-hidden rounded-md border-2 border-primary shadow-[6px_6px_0_#162850]">
-          <img
-            src={PLAN_IMAGES[plan.slug] || '/images/care-plan-shield-shine.jpg'}
-            alt={`${plan.name} care plan`}
-            className="aspect-[16/9] w-full object-cover object-top"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-primary/65 to-transparent" />
-        </div>
-
-        <div>
-          <h2 className="font-display text-2xl font-bold text-primary mb-4">Monthly Pricing</h2>
-          <div className="grid gap-4 sm:grid-cols-2">
-            {singleVariant && (
-              <div className="rounded-md border-2 border-primary bg-card p-6 shadow-[4px_4px_0_#162850] transition-all duration-200 hover:-translate-y-0.5">
-                <p className="text-xs uppercase tracking-widest text-gold font-bold">Single</p>
-                <p className="mt-3 text-3xl font-bold font-mono tabular-nums text-primary">
-                  {formatINR(singleVariant.monthlyTotal)}
-                  <span className="text-sm font-sans font-normal text-foreground/60"> /mo</span>
-                </p>
-                <div className="mt-3 text-xs font-mono text-foreground/65 space-y-1">
-                  <p>Base: {formatINR(singleVariant.monthlyBasePrice)}</p>
-                  <p>Inclusive of taxes/charges: {formatINR(singleVariant.monthlyGst)}</p>
-                </div>
-              </div>
-            )}
-            {coupleVariant && (
-              <div className="rounded-md border-2 border-primary bg-card p-6 shadow-[4px_4px_0_#B08A4A] transition-all duration-200 hover:-translate-y-0.5">
-                <p className="text-xs uppercase tracking-widest text-gold font-bold">Couple</p>
-                <p className="mt-3 text-3xl font-bold font-mono tabular-nums text-primary">
-                  {formatINR(coupleVariant.monthlyTotal)}
-                  <span className="text-sm font-sans font-normal text-foreground/60"> /mo</span>
-                </p>
-                <div className="mt-3 text-xs font-mono text-foreground/65 space-y-1">
-                  <p>Base: {formatINR(coupleVariant.monthlyBasePrice)}</p>
-                  <p>Inclusive of taxes/charges: {formatINR(coupleVariant.monthlyGst)}</p>
-                </div>
-              </div>
-            )}
+      <div className="lg:col-span-7 space-y-7 sm:space-y-8">
+        <Reveal variant="image">
+          <div className="group relative overflow-hidden rounded-md border-2 border-primary shadow-[4px_4px_0_#162850] sm:shadow-[6px_6px_0_#162850]">
+            <img
+              src={PLAN_IMAGES[plan.slug] || '/images/care-plan-shield-shine.jpg'}
+              alt={`${plan.name} care plan`}
+              className="aspect-[16/10] sm:aspect-[16/9] w-full object-cover object-top transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-primary/70 via-primary/15 to-transparent" />
+            <div className="hidden sm:flex absolute bottom-3.5 left-4 right-4 items-center justify-between text-xs font-mono text-ivory/90">
+              <span className="glass-dark border border-gold/40 px-3 py-1 rounded-xs uppercase tracking-wider text-gold font-bold">
+                {plan.name} · Official Package
+              </span>
+              <span className="glass-dark border border-white/25 px-3 py-1 rounded-xs">
+                {singleVariant && coupleVariant ? 'Single & Couple Eligible' : 'Flexible Coverage'}
+              </span>
+            </div>
           </div>
-        </div>
+        </Reveal>
+
+        <Reveal variant="up" delay={60}>
+          <div>
+            <h2 className="font-display text-xl sm:text-2xl font-bold text-primary mb-4">Monthly Pricing</h2>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {singleVariant && (
+                <div
+                  className={`rounded-md border-2 bg-card p-5 sm:p-6 transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5 ${
+                    activeVariant === 'SINGLE'
+                      ? 'border-primary ring-2 ring-gold/50 shadow-[4px_4px_0_#B08A4A] sm:shadow-[5px_5px_0_#B08A4A]'
+                      : 'border-primary/40 shadow-[3px_3px_0_#162850] sm:shadow-[4px_4px_0_#162850]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs uppercase tracking-widest text-gold font-bold">Single</p>
+                    {activeVariant === 'SINGLE' && (
+                      <span className="rounded-xs bg-gold/20 px-2 py-0.5 text-[10px] font-mono font-bold uppercase text-primary">
+                        Selected
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-3 text-2xl sm:text-3xl font-bold font-mono tabular-nums text-primary">
+                    {formatINR(singleVariant.monthlyTotal)}
+                    <span className="text-sm font-sans font-normal text-foreground/60"> /mo</span>
+                  </p>
+                  <div className="mt-3 text-xs font-mono text-foreground/65 space-y-1">
+                    <p>Base: {formatINR(singleVariant.monthlyBasePrice)}</p>
+                    <p>Inclusive of taxes/charges: {formatINR(singleVariant.monthlyGst)}</p>
+                  </div>
+                </div>
+              )}
+              {coupleVariant && (
+                <div
+                  className={`rounded-md border-2 bg-card p-5 sm:p-6 transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5 ${
+                    activeVariant === 'COUPLE'
+                      ? 'border-primary ring-2 ring-gold/50 shadow-[4px_4px_0_#B08A4A] sm:shadow-[5px_5px_0_#B08A4A]'
+                      : 'border-primary/40 shadow-[3px_3px_0_#162850] sm:shadow-[4px_4px_0_#162850]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs uppercase tracking-widest text-gold font-bold">Couple</p>
+                    {activeVariant === 'COUPLE' && (
+                      <span className="rounded-xs bg-gold/20 px-2 py-0.5 text-[10px] font-mono font-bold uppercase text-primary">
+                        Selected
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-3 text-2xl sm:text-3xl font-bold font-mono tabular-nums text-primary">
+                    {formatINR(coupleVariant.monthlyTotal)}
+                    <span className="text-sm font-sans font-normal text-foreground/60"> /mo</span>
+                  </p>
+                  <div className="mt-3 text-xs font-mono text-foreground/65 space-y-1">
+                    <p>Base: {formatINR(coupleVariant.monthlyBasePrice)}</p>
+                    <p>Inclusive of taxes/charges: {formatINR(coupleVariant.monthlyGst)}</p>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </Reveal>
 
         {/* Duration prices */}
-        <div>
-          <h3 className="font-bold text-primary mb-3">Package Pricing</h3>
-          <div className="overflow-hidden rounded-md border-2 border-primary shadow-[4px_4px_0_#162850]">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b-2 border-primary bg-primary text-primary-foreground">
-                  <th className="px-4 py-3 text-left font-bold">Duration</th>
-                  {singleVariant && <th className="px-4 py-3 text-right font-bold">Single</th>}
-                  {coupleVariant && <th className="px-4 py-3 text-right font-bold">Couple</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {durationMonthsList.map((m) => {
-                  const sd = singleVariant?.durations.find((d) => d.months === m)
-                  const cd = coupleVariant?.durations.find((d) => d.months === m)
-                  if (!sd && !cd) return null
-                  return (
-                    <tr key={m} className="bg-card hover:bg-secondary/50 transition-colors">
-                      <td className="px-4 py-3 font-medium">
-                        {m === 1 ? '1 Month' : `${m} Months`}
-                        {(sd?.hasDiscount || cd?.hasDiscount) && (
-                          <span className="ml-2 text-xs font-bold text-gold">{sd?.discountNote ?? cd?.discountNote}</span>
+        <Reveal variant="up" delay={90}>
+          <div>
+            <h3 className="font-bold text-primary mb-3">Package Pricing</h3>
+            <div className="overflow-x-auto rounded-md border-2 border-primary shadow-[4px_4px_0_#162850]">
+              <table className="w-full text-xs sm:text-sm">
+                <thead>
+                  <tr className="border-b-2 border-primary bg-primary text-primary-foreground">
+                    <th className="px-3 sm:px-4 py-3 text-left font-bold">Duration</th>
+                    {singleVariant && <th className="px-3 sm:px-4 py-3 text-right font-bold">Single</th>}
+                    {coupleVariant && <th className="px-3 sm:px-4 py-3 text-right font-bold">Couple</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {durationMonthsList.map((m) => {
+                    const sd = singleVariant?.durations.find((d) => d.months === m)
+                    const cd = coupleVariant?.durations.find((d) => d.months === m)
+                    if (!sd && !cd) return null
+                    return (
+                      <tr key={m} className="bg-card hover:bg-secondary/50 transition-colors">
+                        <td className="px-3 sm:px-4 py-3 font-medium">
+                          {m === 1 ? '1 Month' : `${m} Months`}
+                          {(sd?.hasDiscount || cd?.hasDiscount) && (
+                            <span className="ml-1.5 sm:ml-2 block sm:inline text-[11px] sm:text-xs font-bold text-gold">{sd?.discountNote ?? cd?.discountNote}</span>
+                          )}
+                        </td>
+                        {singleVariant && (
+                          <td className="px-3 sm:px-4 py-3 text-right font-mono font-bold tabular-nums text-primary whitespace-nowrap">
+                            {sd ? formatINR(sd.documentedTotal) : '—'}
+                          </td>
                         )}
-                      </td>
-                      {singleVariant && (
-                        <td className="px-4 py-3 text-right font-mono font-bold tabular-nums text-primary">
-                          {sd ? formatINR(sd.documentedTotal) : '—'}
-                        </td>
-                      )}
-                      {coupleVariant && (
-                        <td className="px-4 py-3 text-right font-mono font-bold tabular-nums text-primary">
-                          {cd ? formatINR(cd.documentedTotal) : '—'}
-                        </td>
-                      )}
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
+                        {coupleVariant && (
+                          <td className="px-3 sm:px-4 py-3 text-right font-mono font-bold tabular-nums text-primary whitespace-nowrap">
+                            {cd ? formatINR(cd.documentedTotal) : '—'}
+                          </td>
+                        )}
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
+        </Reveal>
 
         {/* Included Services */}
-        <div>
-          <h3 className="font-semibold text-foreground mb-3">Included Services</h3>
-          <ul className="space-y-2">
-            {services.map((svc) => (
-              <li key={svc.serviceName} className="flex items-start gap-3 text-sm text-foreground/80">
-                <CheckCircle className="mt-0.5 size-4 shrink-0 text-gold" />
-                <span>
-                  {svc.serviceName}
-                  {svc.serviceNote && (
-                    <span className="block text-xs text-foreground/50 mt-0.5">{svc.serviceNote}</span>
-                  )}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <Reveal variant="up" delay={120}>
+          <div>
+            <h3 className="font-semibold text-foreground mb-3">Included Services</h3>
+            <ul className="space-y-2.5">
+              {services.map((svc) => (
+                <li key={svc.serviceName} className="flex items-start gap-3 text-sm text-foreground/80">
+                  <CheckCircle className="mt-0.5 size-4 shrink-0 text-gold" />
+                  <span>
+                    {svc.serviceName}
+                    {svc.serviceNote && (
+                      <span className="block text-xs text-foreground/50 mt-0.5">{svc.serviceNote}</span>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </Reveal>
 
         {/* Enhance Your Membership (Positioned Immediately After Included Services & Before Final Checkout CTA) */}
         {addOns.length > 0 && (
-          <section
-            id="enhance-your-membership"
-            className="rounded-md border-2 border-primary bg-card p-6 sm:p-8 shadow-[5px_5px_0_#162850] space-y-5"
-          >
+          <Reveal variant="scale" delay={140}>
+            <section
+              id="enhance-your-membership"
+              className="rounded-md border-2 border-primary bg-card p-4 sm:p-8 shadow-[4px_4px_0_#162850] sm:shadow-[5px_5px_0_#162850] space-y-5"
+            >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-gold/20 pb-4">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-widest text-gold flex items-center gap-1.5">
@@ -449,7 +496,7 @@ export function MembershipDetailConfigurator({
                       <button
                         type="button"
                         onClick={() => toggleAddOn(addon)}
-                        className={`inline-flex items-center justify-center gap-1.5 rounded-md px-4 py-2 text-xs font-bold transition-all shrink-0 ${
+                        className={`inline-flex w-full sm:w-auto min-h-[42px] items-center justify-center gap-1.5 rounded-md px-4 py-2 text-xs font-bold transition-all duration-200 active:scale-[0.98] shrink-0 ${
                           isSelected
                             ? 'bg-primary text-white border-2 border-primary shadow-[2px_2px_0_#B08A4A]'
                             : 'border-2 border-primary bg-gold text-primary shadow-[2px_2px_0_#162850] hover:bg-gold/90'
@@ -473,6 +520,7 @@ export function MembershipDetailConfigurator({
               })}
             </div>
           </section>
+          </Reveal>
         )}
       </div>
 
@@ -484,6 +532,7 @@ export function MembershipDetailConfigurator({
           addOns={addOns}
           initialVariant={initialVariant}
           initialDuration={initialDuration}
+          onChangeVariant={(v) => setActiveVariant(v)}
           selectedAddOnSelections={selectedAddOns}
           onRemoveAddOn={(id) =>
             setSelectedAddOns((prev) => prev.filter((item) => item.addOnId !== id))

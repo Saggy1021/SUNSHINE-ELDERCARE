@@ -42,46 +42,46 @@ export function PracticeCollection({ hideCta = false }: { hideCta?: boolean }) {
   const secondaryServices = coreServices.slice(1)
 
   return (
-    <section className="relative overflow-hidden py-24 sm:py-32 bg-background border-b border-border/40">
-      <div className="mx-auto max-w-7xl px-5 sm:px-8">
-        <Reveal className="text-center">
+    <section className="relative overflow-hidden py-16 sm:py-28 lg:py-32 bg-background border-b border-border/40">
+      <div className="mx-auto max-w-7xl px-4 sm:px-8">
+        <Reveal variant="mask" className="text-center">
           <Eyebrow>Core Offerings</Eyebrow>
           <h2 className="mx-auto mt-4 max-w-3xl text-balance font-display text-3xl font-bold leading-tight sm:text-5xl text-primary">
             Core Eldercare Services
           </h2>
-          <p className="mx-auto mt-5 max-w-2xl text-pretty font-serif text-lg text-foreground/80">
+          <p className="mx-auto mt-4 sm:mt-5 max-w-2xl text-pretty font-serif text-base sm:text-lg text-foreground/80">
             Our fundamental services provided directly by Sunshine Eldercare to guarantee continuous support, engagement, and safety.
           </p>
         </Reveal>
 
         {/* Dynamic Bento Grid Layout */}
-        <div className="mt-16 grid grid-cols-1 md:grid-cols-12 gap-6 items-stretch">
+        <div className="mt-10 sm:mt-16 grid grid-cols-1 md:grid-cols-12 gap-5 sm:gap-6 items-stretch">
           {/* Main Large Bento Hero Tile (span 12 on mobile, 7 on desktop) */}
-          <Reveal className="md:col-span-7 h-full">
-            <div className="group relative h-full min-h-[360px] md:min-h-[460px] overflow-hidden rounded-md border-2 border-primary bg-primary p-1 shadow-[6px_6px_0_#162850] transition-transform duration-300 hover:translate-x-[2px] hover:translate-y-[2px]">
+          <Reveal variant="image" className="md:col-span-7 h-full">
+            <div className="group editorial-card relative h-full min-h-[340px] sm:min-h-[400px] md:min-h-[460px] overflow-hidden rounded-md border-2 border-primary bg-primary p-1 shadow-[4px_4px_0_#162850] sm:shadow-[6px_6px_0_#162850] hover:shadow-[8px_8px_0_#162850]">
               <div className="relative h-full w-full overflow-hidden rounded-xs">
                 <Image
                   src={mainFeatured.image}
                   alt={mainFeatured.name}
                   fill
                   sizes="(max-width: 768px) 100vw, 60vw"
-                  className="object-cover object-center transition-transform duration-700 group-hover:scale-105"
+                  className="object-cover object-center transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.04]"
                 />
                 {/* Dark scrim to protect text */}
                 <div className="absolute inset-0 bg-gradient-to-t from-[#162850]/90 via-[#162850]/40 to-transparent pointer-events-none" />
 
                 {/* Floating Glass Caption Panel */}
-                <div className="absolute bottom-5 left-5 right-5 z-20 glass-dark border border-white/25 p-6 shadow-2xl">
-                  <div className="flex items-center gap-2 mb-2">
+                <div className="absolute bottom-3 left-3 right-3 sm:bottom-5 sm:left-5 sm:right-5 z-20 glass-dark border border-white/25 p-4 sm:p-6 shadow-2xl transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:-translate-y-0.5">
+                  <div className="flex items-center gap-2 mb-1.5 sm:mb-2">
                     <span className="inline-flex size-2 rounded-full bg-gold" />
-                    <span className="font-mono text-xs uppercase tracking-widest text-gold font-bold">
+                    <span className="font-mono text-[11px] sm:text-xs uppercase tracking-widest text-gold font-bold">
                       Flagship Eldercare
                     </span>
                   </div>
-                  <h3 className="font-display text-2xl sm:text-3xl font-bold text-ivory">
+                  <h3 className="font-display text-xl sm:text-3xl font-bold text-ivory">
                     {mainFeatured.name}
                   </h3>
-                  <p className="mt-2 font-serif text-base text-ivory/85 leading-relaxed max-w-xl">
+                  <p className="mt-1.5 sm:mt-2 font-serif text-sm sm:text-base text-ivory/85 leading-relaxed max-w-xl">
                     {mainFeatured.desc}
                   </p>
                 </div>
@@ -94,8 +94,8 @@ export function PracticeCollection({ hideCta = false }: { hideCta?: boolean }) {
             {secondaryServices.slice(0, 2).map((service, index) => {
               const Icon = service.icon
               return (
-                <Reveal key={service.name} delay={index * 100} className="h-full">
-                  <div className="group relative h-full min-h-[200px] overflow-hidden rounded-md border-2 border-primary/20 bg-card p-1 shadow-[4px_4px_0_#162850] transition-all hover:border-primary hover:translate-x-[2px] hover:translate-y-[2px]">
+                <Reveal key={service.name} delay={index * 90} variant="scale" className="h-full">
+                  <div className="group editorial-card relative h-full min-h-[200px] overflow-hidden rounded-md border-2 border-primary/20 bg-card p-1 shadow-[4px_4px_0_#162850] hover:border-primary hover:shadow-[6px_6px_0_#162850]">
                     <div className="relative h-full w-full overflow-hidden rounded-xs p-5 flex flex-col justify-between">
                       <Image
                         src={service.image}
@@ -133,8 +133,8 @@ export function PracticeCollection({ hideCta = false }: { hideCta?: boolean }) {
           {secondaryServices.slice(2).map((service, index) => {
             const Icon = service.icon
             return (
-              <Reveal key={service.name} delay={(index + 2) * 100} className="md:col-span-6 h-full">
-                <div className="group relative h-full min-h-[220px] overflow-hidden rounded-md border-2 border-primary/20 bg-card p-1 shadow-[4px_4px_0_#162850] transition-all hover:border-primary hover:translate-x-[2px] hover:translate-y-[2px]">
+              <Reveal key={service.name} delay={(index + 2) * 90} variant="scale" className="md:col-span-6 h-full">
+                <div className="group editorial-card relative h-full min-h-[220px] overflow-hidden rounded-md border-2 border-primary/20 bg-card p-1 shadow-[4px_4px_0_#162850] hover:border-primary hover:shadow-[6px_6px_0_#162850]">
                   <div className="relative h-full w-full overflow-hidden rounded-xs p-6 flex flex-col justify-between">
                     <Image
                       src={service.image}
@@ -172,10 +172,10 @@ export function PracticeCollection({ hideCta = false }: { hideCta?: boolean }) {
           <Reveal className="mt-14 text-center">
             <Link
               href="/services"
-              className="inline-flex min-h-[48px] items-center gap-2 rounded-sm border-2 border-primary bg-card px-8 py-3.5 text-sm font-semibold text-primary shadow-[3px_3px_0_#162850] transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-none active:scale-[0.98]"
+              className="group brutal-btn inline-flex min-h-[48px] items-center gap-2 rounded-sm border-2 border-primary bg-card px-8 py-3.5 text-sm font-semibold text-primary active:scale-[0.98]"
             >
               <span>Explore All Services</span>
-              <ArrowRight className="h-4 w-4 text-gold" />
+              <ArrowRight className="h-4 w-4 text-gold transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-1" />
             </Link>
           </Reveal>
         )}

@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Plus, Minus } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Reveal } from './reveal'
 import { Eyebrow } from './ornaments'
@@ -12,7 +12,7 @@ export function FaqList({ faqs }: { faqs: any[] }) {
   return (
     <section className="relative overflow-hidden bg-background py-20 paper-texture min-h-screen sm:py-28">
       <div className="mx-auto max-w-4xl px-5 sm:px-8">
-        <Reveal className="text-center">
+        <Reveal variant="mask" className="text-center">
           <Eyebrow>Knowledge Base</Eyebrow>
           <h1 className="mx-auto mt-4 max-w-3xl text-balance font-display text-4xl font-bold leading-tight sm:text-6xl text-primary">
             Complete FAQs
@@ -24,13 +24,13 @@ export function FaqList({ faqs }: { faqs: any[] }) {
 
         <div className="mt-14 space-y-4">
           {faqs.map((faq, i) => (
-            <Reveal key={faq.id || i} delay={Math.min(i * 40, 400)}>
+            <Reveal key={faq.id || i} delay={Math.min(i * 45, 360)}>
               <div 
                 className={cn(
-                  'overflow-hidden rounded-md border-2 bg-card transition-all duration-200',
+                  'editorial-card overflow-hidden rounded-md border-2 bg-card',
                   active === i 
                     ? 'border-primary shadow-[4px_4px_0_#B08A4A]' 
-                    : 'border-primary/20 shadow-[2px_2px_0_#162850] hover:border-primary/50'
+                    : 'border-primary/20 shadow-[2px_2px_0_#162850] hover:border-primary/60'
                 )}
               >
                 <button
@@ -39,13 +39,18 @@ export function FaqList({ faqs }: { faqs: any[] }) {
                   aria-expanded={active === i}
                 >
                   <span className="font-display text-lg font-bold sm:text-xl text-primary pr-8">{faq.question}</span>
-                  <span className="flex-shrink-0 text-gold transition-transform duration-200">
-                    {active === i ? <Minus className="size-5" /> : <Plus className="size-5" />}
+                  <span
+                    className={cn(
+                      'flex-shrink-0 text-gold transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]',
+                      active === i ? 'rotate-45 text-primary' : 'rotate-0'
+                    )}
+                  >
+                    <Plus className="size-5" />
                   </span>
                 </button>
                 <div 
                   className={cn(
-                    'grid transition-all duration-200 ease-in-out',
+                    'grid transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]',
                     active === i ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
                   )}
                 >

@@ -1,17 +1,21 @@
 'use client'
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ElementType, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
+
+export type RevealVariant = 'up' | 'mask' | 'image' | 'scale' | 'slide-left' | 'slide-right'
 
 export function Reveal({
   children,
   className,
   delay = 0,
+  variant = 'up',
   as: Tag = 'div',
 }: {
   children: ReactNode
   className?: string
   delay?: number
+  variant?: RevealVariant
   as?: 'div' | 'li' | 'section' | 'article'
 }) {
   const ref = useRef<HTMLElement | null>(null)
@@ -45,8 +49,6 @@ export function Reveal({
     // 4. Element is below the fold. Arm it for scroll reveal animation.
     setStatus('pending')
 
-    let fallbackTimeout: NodeJS.Timeout
-
     const observer = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
@@ -57,16 +59,16 @@ export function Reveal({
           }
         })
       },
-      { threshold: 0.15, rootMargin: '0px 0px -8% 0px' },
+      { threshold: 0.12, rootMargin: '0px 0px -6% 0px' },
     )
-    
-    observer.observe(el)
 
     // Defensive fallback: If 1500ms passes after arming and observer hasn't fired, ensure visibility
-    fallbackTimeout = setTimeout(() => {
+    const fallbackTimeout = setTimeout(() => {
       setStatus('visible')
       if (el) observer.unobserve(el)
     }, 1500)
+
+    observer.observe(el)
 
     return () => {
       observer.disconnect()
@@ -74,10 +76,11 @@ export function Reveal({
     }
   }, [])
 
-  const Component = Tag as any
+  const Component = Tag as ElementType
   return (
     <Component
       ref={ref}
+      data-reveal-variant={variant}
       className={cn(
         'reveal',
         status === 'pending' && 'reveal-pending',

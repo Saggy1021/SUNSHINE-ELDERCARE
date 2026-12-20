@@ -156,7 +156,7 @@ function WorkspaceShellContent({
       <aside
         data-desktop-collapsed={desktopSidebarCollapsed ? 'true' : 'false'}
         aria-label={`${portalName} navigation`}
-        className={`fixed inset-y-0 left-0 z-50 w-64 bg-gradient-to-b from-[#0F2347]/95 via-[#162850]/95 to-[#0b162c]/95 backdrop-blur-2xl text-primary-foreground transition-[width,transform,opacity] duration-200 ease-in-out lg:sticky lg:top-0 lg:h-screen flex flex-col border-r border-white/10 shadow-[8px_0_32px_rgba(11,23,43,0.35)] lg:shadow-none flex-shrink-0 ${
+        className={`fixed inset-y-0 left-0 z-50 w-64 bg-gradient-to-b from-[#0F2347]/95 via-[#162850]/95 to-[#0b162c]/95 backdrop-blur-2xl text-primary-foreground transition-[width,transform,opacity] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] lg:sticky lg:top-0 lg:h-screen flex flex-col border-r border-white/10 shadow-[8px_0_32px_rgba(11,23,43,0.35)] lg:shadow-none flex-shrink-0 ${
           mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full'
         } ${
           desktopSidebarCollapsed

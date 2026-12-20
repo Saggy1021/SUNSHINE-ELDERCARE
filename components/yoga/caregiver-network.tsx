@@ -165,7 +165,7 @@ export function CaregiverNetwork() {
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
         {/* Section Header */}
         <div className="text-center">
-          <Reveal>
+          <Reveal variant="mask">
             <Eyebrow>Qualified · Verified · Compassionate</Eyebrow>
             <h2 className="mx-auto mt-4 max-w-3xl text-balance font-display text-3xl font-bold leading-tight sm:text-5xl text-primary">
               Our Caregiver Marketplace
@@ -253,38 +253,43 @@ export function CaregiverNetwork() {
 
             return (
               <Reveal className="lg:col-span-7 h-full">
-                <div className="group relative overflow-hidden rounded-md border-2 border-primary bg-card p-1 shadow-[8px_8px_0_#162850] transition-all card-roll-in">
+                <div
+                  key={spotlightCard.id}
+                  className="group editorial-card animate-page-enter relative overflow-hidden rounded-md border-2 border-primary bg-card p-1 shadow-[5px_5px_0_#162850] sm:shadow-[8px_8px_0_#162850] hover:shadow-[10px_10px_0_#162850]"
+                >
                   {!isFlipped ? (
-                    <div className="relative aspect-[16/11] sm:aspect-[16/10] w-full overflow-hidden rounded-xs bg-muted">
-                      <img
-                        src={spotlightCard.image}
-                        alt={spotlightCard.motto}
-                        className="h-full w-full object-cover object-center transition-transform duration-700 group-hover:scale-105"
-                        loading="lazy"
-                      />
-                      {/* Scrim strictly at the bottom to protect text */}
-                      <div className="absolute inset-0 bg-gradient-to-t from-primary/95 via-primary/30 to-transparent pointer-events-none" />
+                    <div className="relative flex flex-col bg-primary sm:block">
+                      <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xs bg-muted">
+                        <img
+                          src={spotlightCard.image}
+                          alt={spotlightCard.motto}
+                          className="h-full w-full object-cover object-center transition-transform duration-700 group-hover:scale-105"
+                          loading="lazy"
+                        />
+                        {/* Scrim strictly at the bottom to protect text on desktop */}
+                        <div className="absolute inset-0 bg-gradient-to-t from-primary/85 via-primary/20 to-transparent pointer-events-none sm:from-primary/95 sm:via-primary/30" />
 
-                      {/* Top Badges (Keeping baked logo at top-right uncovered!) */}
-                      <div className="absolute top-4 left-4 z-20 flex flex-wrap items-center gap-2 max-w-[60%]">
-                        <span className="glass-dark border border-white/20 px-3 py-1.5 text-xs font-bold text-ivory shadow-md flex items-center gap-1.5">
-                          <Icon className="size-3.5 text-gold" />
-                          {spotlightCard.category}
-                        </span>
-                        <span className="glass-dark border border-gold/40 px-2.5 py-1 text-xs font-mono font-bold text-gold shadow-md flex items-center gap-1">
-                          <Star className="size-3.5 fill-gold text-gold" />
-                          {spotlightCard.rating} ({spotlightCard.reviews})
-                        </span>
+                        {/* Top Badges */}
+                        <div className="absolute top-3 left-3 sm:top-4 sm:left-4 z-20 flex flex-wrap items-center gap-1.5 sm:gap-2 max-w-[90%] sm:max-w-[60%]">
+                          <span className="glass-dark border border-white/20 px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold text-ivory shadow-md flex items-center gap-1.5">
+                            <Icon className="size-3.5 text-gold shrink-0" />
+                            <span>{spotlightCard.category}</span>
+                          </span>
+                          <span className="glass-dark border border-gold/40 px-2.5 py-1 text-[11px] sm:text-xs font-mono font-bold text-gold shadow-md flex items-center gap-1">
+                            <Star className="size-3 sm:size-3.5 fill-gold text-gold shrink-0" />
+                            <span>{spotlightCard.rating} ({spotlightCard.reviews})</span>
+                          </span>
+                        </div>
                       </div>
 
-                      {/* Floating Glass Info Panel in safe zone (bottom) */}
-                      <div className="absolute bottom-4 left-4 right-4 z-20 glass-dark border border-white/25 p-5 shadow-2xl">
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/15 pb-3">
+                      {/* Info Panel: Cleanly stacked below image on mobile (< sm), frosted overlay on desktop */}
+                      <div className="relative sm:absolute sm:bottom-4 sm:left-4 sm:right-4 z-20 glass-dark border-t sm:border border-white/25 p-4 sm:p-5 sm:shadow-2xl">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 border-b border-white/15 pb-3">
                           <div>
                             <span className="font-mono text-[11px] uppercase tracking-widest text-gold font-bold">
                               Featured Specialist
                             </span>
-                            <h3 className="font-display text-2xl font-bold text-ivory">
+                            <h3 className="font-display text-xl sm:text-2xl font-bold text-ivory">
                               {spotlightCard.title}
                             </h3>
                           </div>
@@ -380,10 +385,10 @@ export function CaregiverNetwork() {
                 const Icon = card.icon
 
                 return (
-                  <Reveal key={card.id} delay={index * 80}>
+                  <Reveal key={card.id} delay={index * 70}>
                     <div
                       onClick={() => setActiveCardId(card.id)}
-                      className="group cursor-pointer rounded-sm border-2 border-primary/20 bg-card p-4 shadow-xs transition-all hover:border-primary hover:shadow-[4px_4px_0_#162850] hover:translate-x-1 card-roll-in"
+                      className="group editorial-card cursor-pointer rounded-sm border-2 border-primary/20 bg-card p-4 shadow-xs hover:border-primary hover:shadow-[4px_4px_0_#162850]"
                     >
                       <div className="flex gap-4 items-center">
                         <div className="relative aspect-square size-20 shrink-0 overflow-hidden rounded-xs border border-border/70 bg-muted">
@@ -437,14 +442,14 @@ export function CaregiverNetwork() {
             <div className="mt-5 flex flex-wrap items-center justify-center gap-4">
               <a
                 href="#contact"
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-sm bg-primary px-6 py-2.5 text-sm font-semibold text-white shadow-xs transition-all hover:bg-primary/95 hover:translate-x-[1px] hover:translate-y-[1px]"
+                className="group cta-sheen inline-flex min-h-[44px] items-center gap-2 rounded-sm bg-primary px-6 py-2.5 text-sm font-semibold text-white shadow-[3px_3px_0_#B08A4A] transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[1px_1px_0_#B08A4A]"
               >
                 <span>Schedule a Care Consultation</span>
-                <ArrowRight className="size-4 text-gold" />
+                <ArrowRight className="size-4 text-gold transition-transform duration-200 group-hover:translate-x-1" />
               </a>
               <a
                 href="tel:03340585515"
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-sm border-2 border-primary bg-card px-5 py-2.5 text-sm font-semibold text-primary transition-all hover:bg-primary/5 font-mono"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-sm border-2 border-primary bg-card px-5 py-2.5 text-sm font-semibold text-primary transition-all duration-200 hover:bg-primary/5 hover:border-gold font-mono"
               >
                 <PhoneCall className="size-4 text-gold" />
                 <span>Call Care Desk: 033-40585515</span>

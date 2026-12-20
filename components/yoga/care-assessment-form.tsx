@@ -78,7 +78,7 @@ export function CareAssessmentForm() {
 
   if (submitted) {
     return (
-      <div className="bg-card p-8 sm:p-12 rounded-md shadow-[6px_6px_0_#162850] border-2 border-primary text-center space-y-5">
+      <div className="bg-card p-5 sm:p-12 rounded-md shadow-[4px_4px_0_#162850] sm:shadow-[6px_6px_0_#162850] border-2 border-primary text-center space-y-5">
         <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-sm bg-emerald-50 border-2 border-emerald-700 text-emerald-700">
           <CheckCircle2 className="h-7 w-7" />
         </div>
@@ -109,8 +109,8 @@ export function CareAssessmentForm() {
   }
 
   return (
-    <div className="bg-card p-8 sm:p-12 rounded-md shadow-[6px_6px_0_#162850] border-2 border-primary">
-      <h1 className="text-3xl font-display font-bold text-primary mb-2">Custom Care Assessment</h1>
+    <div className="bg-card p-5 sm:p-12 rounded-md shadow-[4px_4px_0_#162850] sm:shadow-[6px_6px_0_#162850] border-2 border-primary">
+      <h1 className="text-2xl sm:text-3xl font-display font-bold text-primary mb-2">Custom Care Assessment</h1>
       <p className="text-foreground/70 font-serif mb-8 border-b-2 border-primary/10 pb-4">
         Tell us about the care requirements for your loved one. This allows us to create an accurate plan, confirm pricing, and determine applicable care support based on your exact needs.
       </p>

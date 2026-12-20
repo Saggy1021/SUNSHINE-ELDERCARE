@@ -39,7 +39,7 @@ export function DailyRitual() {
   return (
     <section className="relative overflow-hidden bg-primary py-24 text-primary-foreground sm:py-32 border-b-2 border-gold/40">
       <div className="relative mx-auto max-w-4xl px-5 sm:px-8">
-        <Reveal className="text-center">
+        <Reveal variant="mask" className="text-center">
           <Eyebrow className="text-gold">A Day with Sunshine</Eyebrow>
           <h2 className="mx-auto mt-4 max-w-2xl text-balance font-display text-3xl font-bold leading-tight text-ivory sm:text-5xl">
             Moments of Care
@@ -53,7 +53,7 @@ export function DailyRitual() {
           {ritual.map((r, i) => {
             const Icon = r.icon
             return (
-              <Reveal as="li" key={r.title} delay={i * 90} className="relative rounded-sm border border-primary-foreground/15 bg-primary-foreground/5 p-6 shadow-xs transition-all hover:border-gold/50">
+              <Reveal as="li" key={r.title} delay={i * 80} variant="scale" className="editorial-card relative rounded-sm border border-primary-foreground/15 bg-primary-foreground/5 p-6 shadow-xs hover:border-gold/50">
                 <span className="absolute -left-[35px] sm:-left-[51px] top-6 flex size-8 sm:size-9 items-center justify-center rounded-sm border border-gold/60 bg-gold text-primary shadow-xs">
                   <Icon className="size-4 sm:size-5" />
                 </span>

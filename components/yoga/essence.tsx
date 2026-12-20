@@ -37,7 +37,7 @@ export function Essence() {
         <div className="grid gap-12 lg:grid-cols-12 lg:gap-16">
           {/* Sticky Editorial Header on Left */}
           <div className="lg:col-span-5 lg:sticky lg:top-28 lg:self-start space-y-5">
-            <Reveal>
+            <Reveal variant="mask">
               <Eyebrow>How We Care</Eyebrow>
               <h2 className="mt-4 text-balance font-display text-3xl font-bold leading-tight sm:text-5xl text-primary">
                 Our Structured <span className="italic font-serif font-normal text-gold">Approach</span>
@@ -71,8 +71,9 @@ export function Essence() {
               {approachSteps.map((item, index) => (
                 <Reveal
                   key={item.step}
-                  delay={index * 80}
-                  className="group relative rounded-md border-2 border-primary/20 bg-card p-7 shadow-[4px_4px_0_#162850] transition-all duration-200 hover:border-primary hover:translate-x-1"
+                  delay={index * 75}
+                  variant="scale"
+                  className="group editorial-card relative rounded-md border-2 border-primary/20 bg-card p-7 shadow-[4px_4px_0_#162850] hover:border-primary hover:shadow-[6px_6px_0_#162850]"
                 >
                   {/* Pinned Timeline Node */}
                   <span className="absolute -left-[41px] sm:-left-[57px] top-7 flex h-5 w-5 items-center justify-center rounded-full bg-gold border-2 border-primary shadow-xs" />

@@ -40,7 +40,7 @@ export function Certifications() {
               <div
                 key={`${b.code}-${idx}`}
                 aria-hidden={isDuplicate ? 'true' : undefined}
-                className="flex items-center gap-5 px-6 py-3.5 glass-dark border border-white/20 rounded-md min-w-[340px] sm:min-w-[420px] transition-transform hover:scale-[1.02]"
+                className="flex items-center gap-3.5 sm:gap-5 px-4 sm:px-6 py-3 sm:py-3.5 glass-dark border border-white/20 rounded-md min-w-[270px] sm:min-w-[420px] transition-transform hover:scale-[1.02]"
               >
                 <div className="flex flex-col items-baseline shrink-0">
                   <span className="font-display font-extrabold text-3xl sm:text-4xl text-gold tracking-tight">

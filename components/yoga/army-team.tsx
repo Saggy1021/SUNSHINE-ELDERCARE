@@ -9,7 +9,7 @@ export function ArmyTeam() {
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
         <div className="grid items-center gap-12 lg:grid-cols-12 lg:gap-16">
           {/* Story */}
-          <Reveal className="lg:col-span-6">
+          <Reveal variant="mask" className="lg:col-span-6">
             <Eyebrow>A Team Built on Service</Eyebrow>
             <h2 className="mt-4 text-balance font-display text-3xl font-bold leading-tight sm:text-5xl text-primary">
               Unwavering Discipline & Responsibility
@@ -36,7 +36,7 @@ export function ArmyTeam() {
                 {['Discipline', 'Responsibility', 'Preparedness', 'Accountability', 'Service', 'Respect'].map((value) => (
                   <div
                     key={value}
-                    className="flex items-center gap-2 rounded-xs border-2 border-primary/20 bg-card px-3.5 py-2 text-xs font-bold text-primary shadow-xs transition-all hover:border-gold hover:translate-x-0.5"
+                    className="editorial-card flex items-center gap-2 rounded-xs border-2 border-primary/20 bg-card px-3.5 py-2 text-xs font-bold text-primary shadow-xs hover:border-gold"
                   >
                     <ShieldCheck className="size-3.5 text-gold shrink-0" />
                     <span className="font-mono uppercase tracking-wider text-[11px]">{value}</span>
@@ -47,7 +47,7 @@ export function ArmyTeam() {
           </Reveal>
 
           {/* Photo Stage with Glass Chips & Oversized Colliding Numeral */}
-          <Reveal delay={120} className="lg:col-span-6 relative">
+          <Reveal delay={120} variant="image" className="lg:col-span-6 relative">
             <div className="relative mx-auto max-w-[540px]">
               {/* Photo Frame */}
               <div className="relative aspect-square w-full overflow-hidden rounded-md border-2 border-primary bg-card p-1 shadow-[8px_8px_0_#162850]">
@@ -86,14 +86,16 @@ export function ArmyTeam() {
                 </div>
               </div>
 
-              {/* Giant Colliding Numeral (Toggl / 10011 style) overlapping the bottom-right outside corner */}
-              <div className="absolute -bottom-8 -right-6 sm:-bottom-12 sm:-right-8 z-30 select-none pointer-events-none">
-                <span className="font-display font-extrabold text-7xl sm:text-9xl text-primary drop-shadow-[4px_4px_0_#B08A4A] tracking-tighter opacity-95 inline-block scroll-count-numeral">
-                  12+
-                </span>
-                <span className="block text-right font-mono text-[10px] sm:text-xs uppercase tracking-widest text-primary font-bold -mt-2 sm:-mt-4">
-                  Years of Service
-                </span>
+              {/* Giant Colliding Numeral (Toggl / 10011 style) kept safely inside bounds on narrow viewports */}
+              <div className="mt-4 flex justify-end sm:mt-0 sm:block sm:absolute sm:-bottom-12 sm:-right-8 z-30 select-none pointer-events-none">
+                <div>
+                  <span className="font-display font-extrabold text-6xl sm:text-9xl text-primary drop-shadow-[4px_4px_0_#B08A4A] tracking-tighter opacity-95 inline-block scroll-count-numeral">
+                    12+
+                  </span>
+                  <span className="block text-right font-mono text-[10px] sm:text-xs uppercase tracking-widest text-primary font-bold -mt-2 sm:-mt-4">
+                    Years of Service
+                  </span>
+                </div>
               </div>
             </div>
           </Reveal>

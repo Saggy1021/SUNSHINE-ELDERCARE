@@ -6,7 +6,7 @@ export function Credentials() {
   return (
     <section className="relative overflow-hidden py-16 sm:py-24 bg-mist/20 border-t border-border/40">
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
-        <Reveal className="text-center">
+        <Reveal variant="mask" className="text-center">
           <Eyebrow>Trust & Verification</Eyebrow>
           <h2 className="mx-auto mt-4 max-w-3xl text-balance font-display text-3xl font-bold leading-tight sm:text-4xl text-primary">
             Credentials & Certifications
@@ -17,7 +17,7 @@ export function Credentials() {
         </Reveal>
 
         <div className="mt-14 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-          <Reveal delay={100} className="rounded-sm border-2 border-border/80 bg-card p-6 shadow-xs transition-all duration-200 hover:border-primary hover:shadow-[4px_4px_0_#162850] hover:-translate-x-0.5 hover:-translate-y-0.5">
+          <Reveal delay={80} variant="scale" className="editorial-card rounded-sm border-2 border-border/80 bg-card p-6 shadow-xs hover:border-primary hover:shadow-[4px_4px_0_#162850]">
             <div className="flex h-11 w-11 items-center justify-center rounded-sm bg-primary/10 text-primary mb-4 border border-primary/20">
               <ShieldCheck className="h-6 w-6" />
             </div>
@@ -30,7 +30,7 @@ export function Credentials() {
             </div>
           </Reveal>
 
-          <Reveal delay={200} className="rounded-sm border-2 border-border/80 bg-card p-6 shadow-xs transition-all duration-200 hover:border-primary hover:shadow-[4px_4px_0_#162850] hover:-translate-x-0.5 hover:-translate-y-0.5">
+          <Reveal delay={160} variant="scale" className="editorial-card rounded-sm border-2 border-border/80 bg-card p-6 shadow-xs hover:border-primary hover:shadow-[4px_4px_0_#162850]">
             <div className="flex h-11 w-11 items-center justify-center rounded-sm bg-primary/10 text-primary mb-4 border border-primary/20">
               <FileText className="h-6 w-6" />
             </div>
@@ -43,7 +43,7 @@ export function Credentials() {
             </div>
           </Reveal>
 
-          <Reveal delay={300} className="rounded-sm border-2 border-border/80 bg-card p-6 shadow-xs transition-all duration-200 hover:border-primary hover:shadow-[4px_4px_0_#162850] hover:-translate-x-0.5 hover:-translate-y-0.5">
+          <Reveal delay={240} variant="scale" className="editorial-card rounded-sm border-2 border-border/80 bg-card p-6 shadow-xs hover:border-primary hover:shadow-[4px_4px_0_#162850]">
             <div className="flex h-11 w-11 items-center justify-center rounded-sm bg-primary/10 text-primary mb-4 border border-primary/20">
               <Award className="h-6 w-6" />
             </div>
@@ -56,7 +56,7 @@ export function Credentials() {
             </div>
           </Reveal>
 
-          <Reveal delay={400} className="rounded-sm border-2 border-border/80 bg-card p-6 shadow-xs transition-all duration-200 hover:border-primary hover:shadow-[4px_4px_0_#162850] hover:-translate-x-0.5 hover:-translate-y-0.5">
+          <Reveal delay={320} variant="scale" className="editorial-card rounded-sm border-2 border-border/80 bg-card p-6 shadow-xs hover:border-primary hover:shadow-[4px_4px_0_#162850]">
             <div className="flex h-11 w-11 items-center justify-center rounded-sm bg-primary/10 text-primary mb-4 border border-primary/20">
               <CheckCircle className="h-6 w-6" />
             </div>

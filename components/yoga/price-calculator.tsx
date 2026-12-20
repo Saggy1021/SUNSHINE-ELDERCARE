@@ -194,8 +194,8 @@ export function PriceCalculator({
   }
 
   return (
-    <div id="price-calculator" className="rounded-md border-2 border-primary bg-card p-6 sm:p-8 shadow-[6px_6px_0_#162850] sticky top-28">
-      <h2 className="font-display text-2xl font-bold text-primary">Price Calculator</h2>
+    <div id="price-calculator" className="rounded-md border-2 border-primary bg-card p-5 sm:p-8 shadow-[4px_4px_0_#162850] sm:shadow-[6px_6px_0_#162850] lg:sticky lg:top-28 transition-shadow duration-300">
+      <h2 className="font-display text-xl sm:text-2xl font-bold text-primary">Price Calculator</h2>
       <p className="mt-1 text-sm text-foreground/65">
         Select your options and optional add-ons for an authoritative live quote.
       </p>
@@ -216,7 +216,7 @@ export function PriceCalculator({
                     setVariantType(v)
                     onChangeVariant?.(v)
                   }}
-                  className={`flex-1 rounded-md border-2 px-4 py-3 text-sm font-bold transition-all duration-150 ${
+                  className={`flex-1 rounded-md border-2 px-4 py-3 text-sm font-bold transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.98] ${
                     variantType === v
                       ? 'border-primary bg-primary text-primary-foreground shadow-[2px_2px_0_#B08A4A]'
                       : 'border-primary/20 bg-background text-foreground/70 hover:border-primary/60'
@@ -241,7 +241,7 @@ export function PriceCalculator({
                   type="button"
                   disabled={!available}
                   onClick={() => setMonths(m)}
-                  className={`rounded-md border-2 px-3 py-2.5 text-xs font-bold transition-all duration-150 ${
+                  className={`rounded-md border-2 px-3 py-2.5 text-xs font-bold transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.98] ${
                     months === m
                       ? 'border-primary bg-primary text-primary-foreground shadow-[2px_2px_0_#B08A4A]'
                       : 'border-primary/20 bg-background text-foreground/70 hover:border-primary/60'
@@ -313,13 +313,16 @@ export function PriceCalculator({
 
       {/* Live Result Display */}
       {result && (
-        <div className="mt-6 rounded-md border-2 border-primary/30 bg-background p-6 space-y-4">
-          <div className="flex items-baseline justify-between border-b-2 border-primary/15 pb-4">
-            <div>
+        <div className="mt-6 rounded-md border-2 border-primary/30 bg-background p-4 sm:p-6 space-y-4 transition-all duration-300">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 border-b-2 border-primary/15 pb-4">
+            <div
+              key={`${result.variantType}-${result.months}-${combinedTotal ?? result.documentedTotal}`}
+              className="animate-price-tick"
+            >
               <p className="text-[11px] font-bold uppercase tracking-wider text-gold">
                 Combined Total Payable
               </p>
-              <p className="font-mono text-3xl font-bold tabular-nums text-primary mt-0.5">
+              <p className="font-mono text-2xl sm:text-3xl font-bold tabular-nums text-primary mt-0.5">
                 {formatINR(combinedTotal ?? result.documentedTotal)}
               </p>
               <p className="text-xs text-foreground/60 mt-1">
@@ -445,7 +448,7 @@ export function PriceCalculator({
                 e.preventDefault()
                 handleSubscribe()
               }}
-              className="block w-full rounded-md bg-gold px-6 py-3.5 text-center text-sm font-bold text-primary shadow-[3px_3px_0_#162850] hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[2px_2px_0_#162850] transition-all duration-150"
+              className="cta-sheen block w-full rounded-md bg-gold px-6 py-3.5 text-center text-sm font-bold text-primary shadow-[3px_3px_0_#162850] hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[2px_2px_0_#162850] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all duration-150"
             >
               Apply for Membership
             </Link>

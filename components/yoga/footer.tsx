@@ -112,7 +112,7 @@ export function Footer({ settings }: { settings?: Record<string, string> }) {
                   <li key={link.label}>
                     <Link
                       href={link.href}
-                      className="inline-flex min-h-[36px] items-center font-serif text-base text-ivory/75 transition-all duration-200 hover:text-gold hover:translate-x-1"
+                      className="inline-flex min-h-[36px] items-center font-serif text-base text-ivory/75 transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:text-gold hover:translate-x-1"
                     >
                       {link.label}
                     </Link>

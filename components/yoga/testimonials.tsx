@@ -33,29 +33,29 @@ export function Testimonials({ testimonials }: { testimonials?: any[] }) {
     : notes;
 
   return (
-    <section className="relative overflow-hidden py-24 sm:py-32 bg-mist/20 border-t-2 border-border/60">
-      <div className="mx-auto max-w-7xl px-5 sm:px-8">
-        <Reveal className="text-center">
+    <section className="relative overflow-hidden py-16 sm:py-28 lg:py-32 bg-mist/20 border-t-2 border-border/60">
+      <div className="mx-auto max-w-7xl px-4 sm:px-8">
+        <Reveal variant="mask" className="text-center">
           <Eyebrow>From Families We Support</Eyebrow>
           <h2 className="mx-auto mt-4 max-w-3xl text-balance font-display text-3xl font-bold leading-tight sm:text-5xl text-primary">
-            Moments of Trust & Care
+            Moments of Trust &amp; Care
           </h2>
-          <p className="mx-auto mt-4 max-w-2xl font-serif text-lg text-foreground/80">
+          <p className="mx-auto mt-4 max-w-2xl font-serif text-base sm:text-lg text-foreground/80">
             Real feedback from families who rely on Sunshine for continuous eldercare and emergency response.
           </p>
         </Reveal>
 
-        <div className="mt-16 grid gap-8 md:grid-cols-3 items-stretch">
+        <div className="mt-10 sm:mt-16 grid gap-6 sm:gap-8 md:grid-cols-3 items-stretch">
           {displayNotes.map((n, i) => (
-            <Reveal key={n.name + i} delay={i * 110} className="flex">
+            <Reveal key={n.name + i} delay={i * 110} variant="scale" className="flex">
               <figure
-                className="relative flex w-full flex-col justify-between rounded-sm border-2 border-primary/30 bg-card p-8 sm:p-9 shadow-[6px_6px_0_#162850] transition-all duration-300 hover:border-primary hover:shadow-[8px_8px_0_#162850] hover:-translate-y-1"
+                className="editorial-card relative flex w-full flex-col justify-between rounded-sm border-2 border-primary/30 bg-card p-5 sm:p-9 shadow-[4px_4px_0_#162850] sm:shadow-[6px_6px_0_#162850] hover:border-primary hover:shadow-[8px_8px_0_#162850]"
               >
-                <div className="space-y-4">
-                  <span className="font-serif text-6xl text-gold/80 leading-none select-none block -mb-2">
+                <div className="space-y-3 sm:space-y-4">
+                  <span className="font-serif text-5xl sm:text-6xl text-gold/80 leading-none select-none block -mb-2">
                     “
                   </span>
-                  <blockquote className="font-serif text-xl sm:text-2xl italic leading-relaxed text-foreground/90">
+                  <blockquote className="font-serif text-lg sm:text-2xl italic leading-relaxed text-foreground/90">
                     {n.text}
                   </blockquote>
                 </div>

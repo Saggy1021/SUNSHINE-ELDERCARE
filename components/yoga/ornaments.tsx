@@ -88,13 +88,13 @@ export function Eyebrow({
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-3 text-xs font-medium uppercase tracking-[0.35em] text-primary',
+        'inline-flex items-center justify-center gap-2 sm:gap-3 text-[11px] sm:text-xs font-medium uppercase tracking-[0.2em] sm:tracking-[0.35em] text-primary text-center max-w-full',
         className,
       )}
     >
-      <span className="h-px w-8 bg-gold/70" />
-      {children}
-      <span className="h-px w-8 bg-gold/70" />
+      <span className="h-px w-4 sm:w-8 shrink-0 bg-gold/70" />
+      <span className="leading-snug">{children}</span>
+      <span className="h-px w-4 sm:w-8 shrink-0 bg-gold/70" />
     </span>
   )
 }

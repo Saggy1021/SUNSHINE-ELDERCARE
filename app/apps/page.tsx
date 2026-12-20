@@ -1,17 +1,15 @@
 import React from "react";
+import Link from "next/link";
 import { Metadata } from "next";
 import { AppsService } from "@/lib/services/apps";
 import { AppDownloadCard } from "@/components/apps/app-download-card";
 import {
   Smartphone,
   ShieldCheck,
-  DownloadCloud,
-  CheckCircle,
   HelpCircle,
   ChevronRight,
-  Info,
 } from "lucide-react";
-import { Mandala, Lotus, Eyebrow } from "@/components/yoga/ornaments";
+import { Mandala } from "@/components/yoga/ornaments";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +32,7 @@ export default async function AppsDirectoryPage() {
         <Mandala className="h-full w-full" />
       </div>
 
-      <div className="relative mx-auto max-w-6xl px-5 sm:px-8">
+      <div className="relative mx-auto max-w-6xl px-4 sm:px-8">
         {/* Hero Header */}
         <div className="text-center">
           <div className="inline-flex items-center gap-2 rounded-full border border-[#B08A4A]/30 bg-amber-50/80 px-4 py-1.5 text-xs font-semibold tracking-wider uppercase text-[#B08A4A] shadow-sm backdrop-blur-sm">
@@ -149,13 +147,13 @@ export default async function AppsDirectoryPage() {
               </div>
             </div>
             <div className="flex-shrink-0">
-              <a
+              <Link
                 href="/legal/privacy-policy"
                 className="inline-flex items-center gap-1 text-xs font-bold text-primary hover:text-gold hover:underline transition-colors"
               >
                 <span>Security &amp; Privacy Policy</span>
                 <ChevronRight className="h-3.5 w-3.5" />
-              </a>
+              </Link>
             </div>
           </div>
         </div>

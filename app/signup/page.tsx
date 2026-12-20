@@ -43,7 +43,7 @@ export default async function SignupPage() {
   }))
 
   return (
-    <main className="relative flex min-h-screen items-center justify-center overflow-hidden px-5 py-24 sm:px-8">
+    <main className="relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-24 sm:px-8">
       {/* Real Photographic Stage Backdrop */}
       <Image
         src="/images/Sunlit Wicker Chair and Tea Corner.png"
@@ -55,7 +55,7 @@ export default async function SignupPage() {
       <div className="absolute inset-0 bg-primary/40 backdrop-blur-[2px]" />
 
       {/* Floating Brutal Card with Glass Halo */}
-      <div className="relative z-10 w-full max-w-4xl rounded-sm border-2 border-gold/40 bg-card p-8 sm:p-12 shadow-[8px_8px_0_#0F1D38]">
+      <div className="relative z-10 w-full max-w-4xl rounded-sm border-2 border-gold/40 bg-card p-5 sm:p-12 shadow-[5px_5px_0_#0F1D38] sm:shadow-[8px_8px_0_#0F1D38]">
         <div className="mb-8 text-center">
           <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-sm bg-primary/10 border border-gold/40">
             <span className="size-3 rounded-full bg-gold" />

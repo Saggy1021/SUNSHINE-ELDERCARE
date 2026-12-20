@@ -104,7 +104,7 @@ export function ContactCommunity() {
       className="relative overflow-hidden bg-background py-24 sm:py-32 border-t border-border/40"
     >
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
-        <Reveal className="text-center">
+        <Reveal variant="mask" className="text-center">
           <Eyebrow>We&apos;re Here for You</Eyebrow>
           <h2 className="mx-auto mt-4 max-w-3xl text-balance font-display text-3xl font-bold leading-tight sm:text-5xl text-primary">
             Reach Out to Us
@@ -117,7 +117,7 @@ export function ContactCommunity() {
         <div className="mt-16 grid gap-8 lg:grid-cols-12 items-stretch">
           {/* Left Column: Atmospheric Photo Stage with Glass Info Card */}
           <div className="flex flex-col gap-6 lg:col-span-5">
-            <Reveal delay={80} className="relative h-full flex flex-col justify-between overflow-hidden rounded-sm border-2 border-primary/30 min-h-[420px] shadow-[6px_6px_0_#162850]">
+            <Reveal delay={80} variant="image" className="relative h-full flex flex-col justify-between overflow-hidden rounded-sm border-2 border-primary/30 min-h-[420px] shadow-[6px_6px_0_#162850]">
               <Image
                 src="/images/Warm Apartment Arrival.png"
                 alt="Sunshine Eldercare Welcoming Presence"
@@ -161,14 +161,14 @@ export function ContactCommunity() {
                 </div>
 
                 {/* Updates Subscription Box */}
-                <div className="mt-6 glass-dark rounded-sm border border-gold/40 p-6 shadow-[4px_4px_0_#0F1D38] text-ivory">
+                <div className="mt-6 glass-dark rounded-sm border border-gold/40 p-5 sm:p-6 shadow-[4px_4px_0_#0F1D38] text-ivory">
                   <h3 className="font-display text-lg font-bold text-ivory">
                     Subscribe to Updates
                   </h3>
                   <p className="mt-1 font-serif text-xs text-ivory/80 leading-relaxed">
                     Receive eldercare tips, health advice, and community news directly in your inbox.
                   </p>
-                  <form onSubmit={onSubscribe} className="mt-4 flex gap-2">
+                  <form onSubmit={onSubscribe} className="mt-4 flex flex-col sm:flex-row gap-2.5 sm:gap-2">
                     <input
                       type="email"
                       required
@@ -226,7 +226,7 @@ export function ContactCommunity() {
           <Reveal className="lg:col-span-7 flex">
             <form
               onSubmit={onSubmit}
-              className="w-full flex flex-col justify-between rounded-sm border-2 border-primary bg-card p-7 sm:p-10 shadow-[8px_8px_0_#162850]"
+              className="w-full flex flex-col justify-between rounded-sm border-2 border-primary bg-card p-5 sm:p-10 shadow-[5px_5px_0_#162850] sm:shadow-[8px_8px_0_#162850]"
             >
               <div>
                 <h3 className="font-display text-2xl sm:text-3xl font-bold text-primary">Send a message</h3>

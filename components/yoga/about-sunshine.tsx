@@ -5,21 +5,21 @@ import { Heart, ShieldCheck, MapPin } from 'lucide-react'
 
 export function AboutSunshine() {
   return (
-    <section className="relative overflow-hidden py-20 sm:py-28 bg-background">
-      <div className="mx-auto max-w-7xl px-5 sm:px-8">
-        <Reveal className="text-center">
-          <Eyebrow>Our Story & Mission</Eyebrow>
-          <h1 className="mx-auto mt-4 max-w-3xl text-balance font-display text-4xl font-bold leading-tight sm:text-6xl text-primary">
+    <section className="relative overflow-hidden py-14 sm:py-28 bg-background">
+      <div className="mx-auto max-w-7xl px-4 sm:px-8">
+        <Reveal variant="mask" className="text-center">
+          <Eyebrow>Our Story &amp; Mission</Eyebrow>
+          <h1 className="mx-auto mt-4 max-w-3xl text-balance font-display text-3xl font-bold leading-tight sm:text-6xl text-primary">
             SUNSHINE ELDERCARE
           </h1>
-          <p className="mx-auto mt-5 max-w-2xl font-serif text-lg leading-relaxed text-foreground/80">
+          <p className="mx-auto mt-4 sm:mt-5 max-w-2xl font-serif text-base sm:text-lg leading-relaxed text-foreground/80">
             A Kolkata-based eldercare organization dedicated to preserving senior dignity and providing absolute family reassurance.
           </p>
         </Reveal>
 
-        <div className="mt-16 grid gap-12 lg:grid-cols-12 lg:gap-16 items-center">
-          <Reveal className="lg:col-span-6 relative">
-            <div className="relative overflow-hidden rounded-sm border-2 border-primary bg-card p-2 shadow-[8px_8px_0_#162850]">
+        <div className="mt-10 sm:mt-16 grid gap-10 lg:grid-cols-12 lg:gap-16 items-center">
+          <Reveal variant="image" className="lg:col-span-6 relative">
+            <div className="relative overflow-hidden rounded-sm border-2 border-primary bg-card p-1.5 sm:p-2 shadow-[5px_5px_0_#162850] sm:shadow-[8px_8px_0_#162850]">
               <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xs bg-muted">
                 <Image
                   src="/images/about-sunshine.jpg"

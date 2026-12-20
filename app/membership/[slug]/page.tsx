@@ -72,18 +72,29 @@ export default async function CarePlanDetailPage({ params, searchParams }: Props
   }))
 
   return (
-    <main className="relative overflow-x-clip min-h-screen pt-24">
-      <section className="py-20 sm:py-28">
-        <div className="mx-auto max-w-7xl px-5 sm:px-8">
-          <Reveal>
+    <main className="relative overflow-x-clip min-h-screen pt-20 sm:pt-24 bg-background">
+      <section className="py-10 sm:py-20">
+        <div className="mx-auto max-w-7xl px-4 sm:px-8">
+          <Reveal variant="mask">
             <Link
               href="/membership"
-              className="inline-flex items-center gap-2 text-sm text-foreground/60 hover:text-gold transition-colors mb-8"
+              className="group inline-flex items-center gap-2 text-sm font-medium text-foreground/65 hover:text-gold transition-colors mb-6 sm:mb-8"
             >
-              ← Back to all plans
+              <span className="transition-transform duration-200 group-hover:-translate-x-1">←</span>
+              <span>Back to all plans</span>
             </Link>
-            <Eyebrow>Care Plan Details</Eyebrow>
-            <h1 className="mt-4 font-display text-4xl font-bold sm:text-5xl">{plan.name}</h1>
+            <div>
+              <Eyebrow>Care Plan Details</Eyebrow>
+            </div>
+            <h1 className="mt-4 font-display text-3xl font-bold sm:text-5xl text-primary tracking-tight">
+              <span className="inline-block animate-hero-mask" style={{ animationDelay: '60ms' }}>
+                {plan.name}
+              </span>
+            </h1>
+            <div
+              className="mt-3 h-[2px] w-20 bg-gradient-to-r from-gold via-gold/60 to-transparent animate-hero-line"
+              style={{ animationDelay: '180ms' }}
+            />
           </Reveal>
 
           <MembershipDetailConfigurator
