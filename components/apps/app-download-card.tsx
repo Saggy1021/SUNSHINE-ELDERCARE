@@ -65,11 +65,13 @@ export function AppDownloadCard({ app }: PublishedAppCardProps) {
   const formatDate = (date: Date | string): string => {
     try {
       const d = typeof date === "string" ? new Date(date) : date;
-      return d.toLocaleDateString("en-IN", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      });
+      if (isNaN(d.getTime())) return "Recent";
+      const ist = new Date(d.getTime() + 330 * 60 * 1000);
+      const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      const day = ist.getUTCDate();
+      const month = months[ist.getUTCMonth()];
+      const year = ist.getUTCFullYear();
+      return `${day} ${month} ${year}`;
     } catch {
       return "Recent";
     }
