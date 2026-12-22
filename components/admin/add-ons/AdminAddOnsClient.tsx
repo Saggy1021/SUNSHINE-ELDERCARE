@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   BarChart3,
+  CalendarClock,
   CalendarPlus,
   CheckCircle2,
   Clock,
@@ -13,12 +14,14 @@ import {
   FileText,
   Layers,
   PackagePlus,
+  Plus,
   RefreshCw,
   RotateCcw,
   Search,
   Settings,
   ShieldCheck,
   SlidersHorizontal,
+  Trash2,
   UserPlus,
 } from "lucide-react";
 import {
@@ -31,8 +34,14 @@ import {
   adminUpdateAddOnOptionPricingAction,
   adminUpdateAddOnServiceAction,
   adminUpdateCompanyTaxConfigAction,
+  adminVerifyAddOnOfflinePaymentAction,
 } from "@/app/actions/add-ons";
 import { formatCalendarDate, toCalendarDateInputValue } from "@/lib/utils/calendar-date";
+import type { OhaMonthlyHoursMonitor } from "@/lib/services/add-ons/monthly-hours";
+import {
+  ManageOhaVisitsModal,
+  type ManageOhaSlotRow,
+} from "@/components/admin/add-ons/ManageOhaVisitsModal";
 
 function getTodayIstKey(): string {
   return new Intl.DateTimeFormat("en-CA", {
@@ -172,6 +181,40 @@ export interface SerializedAdminAddOnsData {
       metadata: any;
       createdAt: string;
     }>;
+    visitSchedules: Array<{
+      id: string;
+      weekday: string;
+      visitTime: string;
+      durationMinutes: number;
+      assignedEmpId: string | null;
+      assignedEmpName: string | null;
+      notes: string | null;
+      isActive: boolean;
+    }>;
+    careVisits: Array<{
+      id: string;
+      scheduledStart: string;
+      scheduledEnd: string;
+      actualStart: string | null;
+      actualEnd: string | null;
+      status: string;
+      assignedEmpId: string | null;
+      assignedEmpName: string | null;
+      approvedServiceHours: number | null;
+      occurrenceType: string;
+      isIndividuallyRescheduled: boolean;
+      operationalNotes: string | null;
+      cancellationReason: string | null;
+      addOnScheduleSlotId: string | null;
+    }>;
+    scheduleSummary: {
+      statusLabel: string;
+      slotCount: number;
+      upcomingCount: number;
+      completedCount: number;
+      primaryCaregiverName: string | null;
+    };
+    monthlyMonitor: OhaMonthlyHoursMonitor | null;
   }>;
   addOnVisits: Array<{
     id: string;
@@ -294,6 +337,21 @@ export function AdminAddOnsClient({
   const [manualAdminRemarks, setManualAdminRemarks] = useState("");
   const [manualMarkPaid, setManualMarkPaid] = useState(false);
   const [manualPayRef, setManualPayRef] = useState("");
+  const [manualScheduleEnabled, setManualScheduleEnabled] = useState(false);
+  const [manualScheduleSlots, setManualScheduleSlots] = useState<ManageOhaSlotRow[]>([
+    { weekday: "Monday", visitTime: "08:00", durationMinutes: 60, assignedEmpId: "", notes: "" },
+  ]);
+
+  // Manage OHA Visits modal + Offline Payment Verification modal
+  const [manageVisitsPurchaseId, setManageVisitsPurchaseId] = useState<string | null>(null);
+  const manageVisitsPurchase = useMemo(
+    () => data.purchases.find((p) => p.id === manageVisitsPurchaseId) || null,
+    [data.purchases, manageVisitsPurchaseId]
+  );
+
+  const [verifyPayPurchase, setVerifyPayPurchase] = useState<SerializedAdminAddOnsData["purchases"][0] | null>(null);
+  const [verifyPayRef, setVerifyPayRef] = useState("");
+  const [verifyPayNotes, setVerifyPayNotes] = useState("");
 
   // Edit Purchase modal
   const [editPurchase, setEditPurchase] = useState<SerializedAdminAddOnsData["purchases"][0] | null>(null);
@@ -372,10 +430,41 @@ export function AdminAddOnsClient({
     });
   }, [data.purchases, searchQuery, statusFilter]);
 
+  const assignableAddOns = useMemo(() => {
+    const filtered = data.addOns.filter((a) => {
+      const slug = (a.slug || "").toLowerCase().trim();
+      const name = (a.name || "").toLowerCase().trim();
+      return (
+        a.active &&
+        (slug === "oha-lite" || slug === "oha" || name === "oha lite" || name === "oha")
+      );
+    });
+    return [...filtered].sort((a, b) => {
+      const aLite = (a.slug || "").toLowerCase() === "oha-lite" || /oha\s*lite/i.test(a.name);
+      const bLite = (b.slug || "").toLowerCase() === "oha-lite" || /oha\s*lite/i.test(b.name);
+      if (aLite && !bLite) return -1;
+      if (!aLite && bLite) return 1;
+      return a.name.localeCompare(b.name);
+    });
+  }, [data.addOns]);
+
   const selectedManualService = useMemo(
-    () => data.addOns.find((a) => a.id === manualAddOnId) || data.addOns[0],
-    [data.addOns, manualAddOnId]
+    () =>
+      assignableAddOns.find((a) => a.id === manualAddOnId) ||
+      assignableAddOns[0] ||
+      data.addOns.find((a) => a.id === manualAddOnId) ||
+      data.addOns[0],
+    [assignableAddOns, data.addOns, manualAddOnId]
   );
+
+  useEffect(() => {
+    if (
+      assignableAddOns.length > 0 &&
+      !assignableAddOns.some((a) => a.id === manualAddOnId)
+    ) {
+      setManualAddOnId(assignableAddOns[0].id);
+    }
+  }, [assignableAddOns, manualAddOnId]);
 
   // Auto-calculate manual assignment end date unless admin manually overrode it
   useEffect(() => {
@@ -504,8 +593,16 @@ export function AdminAddOnsClient({
     const isHourly =
       editSelectedService.billingModel === "HOUR_PACKAGE" ||
       editSelectedService.billingModel === "ADHOC_HOURLY";
-    const proposedHours = isHourly && editTotalHours !== "" ? Number(editTotalHours) : null;
-    if ((editPurchase.totalHoursPurchased ?? null) !== proposedHours) {
+    const proposedHours = isHourly
+      ? editTotalHours !== ""
+        ? Number(editTotalHours)
+        : null
+      : editPurchase.totalHoursPurchased !== null &&
+          editSelectedService.billingModel === "RECURRING_DURATION" &&
+          (editSelectedService.id !== editPurchase.addOnId || nextDur !== editPurchase.durationMonths)
+        ? (nextDur || 1) * ((editSelectedService.slug || "").toLowerCase() === "oha-lite" ? 5 : 10)
+        : editPurchase.totalHoursPurchased;
+    if ((editPurchase.totalHoursPurchased ?? null) !== (proposedHours ?? null)) {
       diffs.push({
         label: "Purchased Hours",
         original:
@@ -630,6 +727,16 @@ export function AdminAddOnsClient({
         adminRemarks: manualAdminRemarks || null,
         markVerifiedOffline: manualMarkPaid,
         paymentReference: manualPayRef || null,
+        initialScheduleSlots:
+          manualMarkPaid && manualScheduleEnabled
+            ? manualScheduleSlots.map((s) => ({
+                weekday: s.weekday,
+                visitTime: s.visitTime,
+                durationMinutes: Number(s.durationMinutes) || 60,
+                assignedEmpId: s.assignedEmpId || null,
+                notes: s.notes || null,
+              }))
+            : null,
       });
       if (!res.success) {
         setFeedback({ type: "error", text: (res as any).error || "Failed to assign add-on." });
@@ -642,7 +749,17 @@ export function AdminAddOnsClient({
         setManualAdminRemarks("");
         setManualMarkPaid(false);
         setManualPayRef("");
-        setFeedback({ type: "success", text: "Add-on purchase created with service validity dates." });
+        setManualScheduleEnabled(false);
+        setManualScheduleSlots([
+          { weekday: "Monday", visitTime: "08:00", durationMinutes: 60, assignedEmpId: "", notes: "" },
+        ]);
+        setFeedback({
+          type: "success",
+          text:
+            manualMarkPaid && manualScheduleEnabled
+              ? "Add-on purchase assigned, verified, and recurring OHA care visits scheduled."
+              : "Add-on purchase created with service validity dates.",
+        });
         router.refresh();
       }
     } catch (err: any) {
@@ -691,7 +808,7 @@ export function AdminAddOnsClient({
           editSelectedService.billingModel === "RECURRING_DURATION" ? editDurationMonths : null,
         serviceStartDate: editStartDate || null,
         expiresAt: editEndDate || null,
-        totalHoursPurchased: isHourly && editTotalHours !== "" ? Number(editTotalHours) : null,
+        totalHoursPurchased: isHourly && editTotalHours !== "" ? Number(editTotalHours) : undefined,
         status: editStatus,
         notes: editNotes,
         adminRemarks: editAdminRemarks,
@@ -1054,6 +1171,7 @@ export function AdminAddOnsClient({
                 <tr>
                   <th className="px-4 py-3 text-left">Purchase #</th>
                   <th className="px-4 py-3 text-left">Member</th>
+                  <th className="px-4 py-3 text-left">Care Visit Schedule</th>
                   <th className="px-4 py-3 text-left">Service / Plan</th>
                   <th className="px-4 py-3 text-left">Validity / Hours</th>
                   <th className="px-4 py-3 text-right">Amount Breakdown</th>
@@ -1064,7 +1182,7 @@ export function AdminAddOnsClient({
               <tbody className="divide-y divide-slate-100">
                 {filteredPurchases.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
+                    <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
                       No matching add-on purchases found.
                     </td>
                   </tr>
@@ -1080,6 +1198,46 @@ export function AdminAddOnsClient({
                         <div className="font-semibold text-slate-900">{p.memberName}</div>
                         <div className="text-xs font-mono text-slate-500">{p.memberId || "Pending ID"}</div>
                       </td>
+                      <td className="px-4 py-3 align-top text-xs min-w-[165px]">
+                        {p.billingModel === "RECURRING_DURATION" ? (
+                          <div className="space-y-1">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                                p.scheduleSummary.slotCount > 0
+                                  ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                                  : p.paymentStatus !== "PAID"
+                                    ? "bg-amber-50 text-amber-800 border-amber-200"
+                                    : "bg-slate-100 text-slate-600 border-slate-200"
+                              }`}
+                            >
+                              {p.scheduleSummary.slotCount > 0
+                                ? p.scheduleSummary.statusLabel
+                                : p.paymentStatus !== "PAID"
+                                  ? "Awaiting Payment"
+                                  : "Not Scheduled"}
+                            </span>
+                            {p.scheduleSummary.primaryCaregiverName && (
+                              <div className="text-[11px] text-slate-600 truncate max-w-[180px]">
+                                Staff: {p.scheduleSummary.primaryCaregiverName}
+                              </div>
+                            )}
+                            {p.scheduleSummary.upcomingCount > 0 && (
+                              <div className="text-[11px] text-slate-500">
+                                {p.scheduleSummary.upcomingCount} upcoming visit
+                                {p.scheduleSummary.upcomingCount === 1 ? "" : "s"}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="text-[11px] text-slate-500">
+                            {p.scheduleSummary.upcomingCount > 0
+                              ? `${p.scheduleSummary.upcomingCount} scheduled visit${
+                                  p.scheduleSummary.upcomingCount === 1 ? "" : "s"
+                                }`
+                              : "On-demand / Ad-hoc"}
+                          </div>
+                        )}
+                      </td>
                       <td className="px-4 py-3 align-top">
                         <div className="font-medium text-slate-900">{p.addOnNameSnapshot}</div>
                         <div className="text-xs text-slate-500">
@@ -1090,7 +1248,7 @@ export function AdminAddOnsClient({
                             : `${p.quantity} Hr(s) Adhoc`}
                         </div>
                       </td>
-                      <td className="px-4 py-3 align-top text-xs">
+                      <td className="px-4 py-3 align-top text-xs min-w-[190px]">
                         {p.billingModel === "RECURRING_DURATION" ? (
                           <div className="space-y-0.5">
                             {(p.serviceStartDate || p.activatedAt) && (
@@ -1101,10 +1259,31 @@ export function AdminAddOnsClient({
                             <div className="font-medium text-slate-800">
                               End: {formatDate(p.expiresAt)}
                             </div>
-                            {p.totalHoursPurchased !== null && (
-                              <div className="text-[11px] text-emerald-700 font-semibold">
-                                {p.hoursRemaining ?? 0} / {p.totalHoursPurchased} hrs left
+                            {p.monthlyMonitor && p.monthlyMonitor.isOhaSeries ? (
+                              <div className="mt-1 pt-1 border-t border-slate-100 space-y-0.5 text-[11px]">
+                                <div className="font-semibold text-[#091329]">
+                                  {p.monthlyMonitor.monthlyEntitledHours}h/mo · Left:{" "}
+                                  <span className="text-emerald-700">
+                                    {p.monthlyMonitor.remainingAvailableInPeriod}h
+                                  </span>
+                                </div>
+                                <div className="text-slate-500">
+                                  Done: {p.monthlyMonitor.completedHoursInPeriod}h · Planned:{" "}
+                                  {p.monthlyMonitor.upcomingScheduledHoursInPeriod}h
+                                </div>
+                                {p.monthlyMonitor.packageTotalHours > p.monthlyMonitor.monthlyEntitledHours && (
+                                  <div className="text-slate-400">
+                                    Total: {p.monthlyMonitor.packageRemainingHours}/
+                                    {p.monthlyMonitor.packageTotalHours}h left
+                                  </div>
+                                )}
                               </div>
+                            ) : (
+                              p.totalHoursPurchased !== null && (
+                                <div className="text-[11px] text-emerald-700 font-semibold">
+                                  {p.hoursRemaining ?? 0} / {p.totalHoursPurchased} hrs left
+                                </div>
+                              )
                             )}
                           </div>
                         ) : p.totalHoursPurchased !== null ? (
@@ -1147,7 +1326,7 @@ export function AdminAddOnsClient({
                           <button
                             type="button"
                             onClick={() => setInspectPurchase(p)}
-                            className="px-2 py-1 text-xs rounded border border-slate-200 hover:bg-slate-100 text-slate-700"
+                            className="px-2 py-1 text-xs rounded border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
                           >
                             Logs
                           </button>
@@ -1157,7 +1336,7 @@ export function AdminAddOnsClient({
                               <button
                                 type="button"
                                 onClick={() => openEditPurchaseModal(p)}
-                                className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded border border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100 font-medium"
+                                className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded border border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100 font-medium cursor-pointer"
                               >
                                 <Edit3 className="h-3 w-3" /> Edit
                               </button>
@@ -1172,15 +1351,42 @@ export function AdminAddOnsClient({
                               <Download className="h-3 w-3" /> PDF
                             </a>
                           )}
-                          {permissions.canScheduleVisit && p.status === "ACTIVE" && p.paymentStatus === "PAID" && (
-                            <button
-                              type="button"
-                              onClick={() => setSchedulePurchase(p)}
-                              className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded bg-blue-50 border border-blue-200 text-blue-700 hover:bg-blue-100"
-                            >
-                              <CalendarPlus className="h-3 w-3" /> Schedule
-                            </button>
-                          )}
+                          {permissions.canVerifyPayment &&
+                            p.paymentStatus !== "PAID" &&
+                            p.status !== "REFUNDED" &&
+                            p.status !== "CANCELLED" && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setVerifyPayPurchase(p);
+                                  setVerifyPayRef("");
+                                  setVerifyPayNotes("");
+                                }}
+                                className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 font-semibold cursor-pointer"
+                              >
+                                <ShieldCheck className="h-3 w-3" /> Verify Payment
+                              </button>
+                            )}
+                          {permissions.canScheduleVisit &&
+                            p.status === "ACTIVE" &&
+                            p.paymentStatus === "PAID" &&
+                            (p.billingModel === "RECURRING_DURATION" ? (
+                              <button
+                                type="button"
+                                onClick={() => setManageVisitsPurchaseId(p.id)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded bg-[#091329] text-[#F5D07B] hover:bg-[#162850] font-semibold cursor-pointer"
+                              >
+                                <CalendarClock className="h-3 w-3" /> Manage Visits
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setSchedulePurchase(p)}
+                                className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded bg-blue-50 border border-blue-200 text-blue-700 hover:bg-blue-100 cursor-pointer"
+                              >
+                                <CalendarPlus className="h-3 w-3" /> Schedule
+                              </button>
+                            ))}
                           {permissions.canManagePlan && p.totalHoursPurchased !== null && p.paymentStatus === "PAID" && (
                             <button
                               type="button"
@@ -1188,7 +1394,7 @@ export function AdminAddOnsClient({
                                 setAdjustPurchase(p);
                                 setAdjustDelta("1");
                               }}
-                              className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded border border-slate-200 hover:bg-slate-100 text-slate-700"
+                              className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
                             >
                               <SlidersHorizontal className="h-3 w-3" /> Hours
                             </button>
@@ -1200,7 +1406,7 @@ export function AdminAddOnsClient({
                                 setRefundPurchase(p);
                                 setRefundAmt(String(p.totalAmount));
                               }}
-                              className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                              className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 cursor-pointer"
                             >
                               <RotateCcw className="h-3 w-3" /> Refund
                             </button>
@@ -1505,100 +1711,124 @@ export function AdminAddOnsClient({
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex justify-between items-center border-b pb-3">
-              <h3 className="font-bold text-lg text-slate-900">Assign Add-On Service to Member</h3>
-              <button type="button" onClick={() => setShowManualModal(false)} className="text-slate-400 hover:text-slate-600 text-sm">Close</button>
-            </div>
-
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={memberSearch}
-                onChange={(e) => setMemberSearch(e.target.value)}
-                placeholder="Search Member ID, Name, Email, or Mobile..."
-                className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-              <button
-                type="button"
-                onClick={handleMemberSearch}
-                className="rounded-lg bg-slate-100 border border-slate-300 px-3 py-2 text-xs font-semibold hover:bg-slate-200"
-              >
-                Search
-              </button>
-            </div>
-
-            {memberResults.length > 0 && (
-              <div className="max-h-36 overflow-y-auto border border-slate-200 rounded-lg divide-y">
-                {memberResults.map((m) => (
-                  <button
-                    key={m.userId}
-                    type="button"
-                    onClick={() => setSelectedMember(m)}
-                    className={`w-full text-left px-3 py-2 text-xs hover:bg-slate-50 flex justify-between items-center ${
-                      selectedMember?.userId === m.userId ? "bg-blue-50" : ""
-                    }`}
-                  >
-                    <div>
-                      <span className="font-semibold text-slate-900">{m.fullName}</span>
-                      <span className="ml-2 font-mono text-slate-500">{m.memberId}</span>
-                    </div>
-                    <span className="text-slate-400">{m.subscription?.planName || "No active plan"}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <form onSubmit={handleCreateManualPurchase} className="space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Add-On Service *</label>
-                <select
-                  value={manualAddOnId}
-                  onChange={(e) => {
-                    setManualAddOnId(e.target.value);
-                    setManualEndOverridden(false);
-                  }}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                <h3 className="font-bold text-lg text-[#091329]">Assign Add-On Service to Member</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Configure OHA or OHA Lite plan, validity dates, payment verification, and optional Care Visit schedule.
+                </p>
+              </div>
+              <button type="button" onClick={() => setShowManualModal(false)} className="text-slate-400 hover:text-slate-600 text-sm cursor-pointer">Close</button>
+            </div>
+
+            {/* Step 1: Member Selection */}
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+              <div className="text-xs font-bold uppercase tracking-wider text-[#091329]">
+                Step 1 — Select Member
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={memberSearch}
+                  onChange={(e) => setMemberSearch(e.target.value)}
+                  placeholder="Search Member ID, Name, Email, or Mobile..."
+                  className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+                />
+                <button
+                  type="button"
+                  onClick={handleMemberSearch}
+                  className="rounded-lg bg-[#091329] text-white px-3.5 py-2 text-xs font-semibold hover:bg-[#162850] cursor-pointer"
                 >
-                  {data.addOns.filter((a) => a.active).map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name} ({a.billingModel})
-                    </option>
-                  ))}
-                </select>
+                  Search
+                </button>
               </div>
 
-              {selectedManualService?.billingModel === "RECURRING_DURATION" && (
+              {selectedMember && (
+                <div className="p-2.5 rounded-lg bg-white border border-emerald-200 text-xs flex items-center justify-between gap-2">
+                  <div>
+                    <span className="font-bold text-slate-900">{selectedMember.fullName}</span>
+                    <span className="ml-2 font-mono text-indigo-700">{selectedMember.memberId}</span>
+                  </div>
+                  <span className="text-emerald-700 font-semibold">
+                    {selectedMember.subscription?.planName || "Active Member"}
+                  </span>
+                </div>
+              )}
+
+              {memberResults.length > 0 && (
+                <div className="max-h-36 overflow-y-auto border border-slate-200 rounded-lg divide-y bg-white">
+                  {memberResults.map((m) => (
+                    <button
+                      key={m.userId}
+                      type="button"
+                      onClick={() => setSelectedMember(m)}
+                      className={`w-full text-left px-3 py-2 text-xs hover:bg-slate-50 flex justify-between items-center cursor-pointer ${
+                        selectedMember?.userId === m.userId ? "bg-blue-50" : ""
+                      }`}
+                    >
+                      <div>
+                        <span className="font-semibold text-slate-900">{m.fullName}</span>
+                        <span className="ml-2 font-mono text-slate-500">{m.memberId}</span>
+                      </div>
+                      <span className="text-slate-400">{m.subscription?.planName || "No active plan"}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <form onSubmit={handleCreateManualPurchase} className="space-y-4">
+              {/* Step 2: Service, Duration & Monthly Hours */}
+              <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-3">
+                <div className="text-xs font-bold uppercase tracking-wider text-[#091329]">
+                  Step 2 — Select Service, Duration & Service Dates
+                </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Duration *</label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Add-On Service *</label>
                   <select
-                    value={manualDuration}
+                    value={selectedManualService?.id || manualAddOnId}
                     onChange={(e) => {
-                      setManualDuration(Number(e.target.value));
+                      setManualAddOnId(e.target.value);
                       setManualEndOverridden(false);
                     }}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
                   >
-                    {selectedManualService.durationOptions.filter((o) => o.isActive).map((o) => (
-                      <option key={o.id} value={o.durationMonths || 1}>
-                        {o.label} — {formatINR(o.totalPrice)}
+                    {assignableAddOns.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
                       </option>
                     ))}
                   </select>
+                  {selectedManualService && (
+                    <p className="text-[11px] text-[#7A5D28] font-medium mt-1">
+                      Included allocation:{" "}
+                      {(selectedManualService.slug || "").toLowerCase() === "oha-lite" ||
+                      /oha\s*lite/i.test(selectedManualService.name)
+                        ? "5 dedicated service hours per month"
+                        : "10 dedicated service hours per month"}{" "}
+                      ({manualDuration * ((selectedManualService.slug || "").toLowerCase() === "oha-lite" || /oha\s*lite/i.test(selectedManualService.name) ? 5 : 10)} total hours across {manualDuration} month{manualDuration > 1 ? "s" : ""}).
+                    </p>
+                  )}
                 </div>
-              )}
 
-              {selectedManualService?.billingModel === "ADHOC_HOURLY" && (
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Hours Quantity *</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={100}
-                    value={manualQuantity}
-                    onChange={(e) => setManualQuantity(Number(e.target.value))}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                  />
-                </div>
-              )}
+                {selectedManualService?.billingModel === "RECURRING_DURATION" && (
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Duration *</label>
+                    <select
+                      value={manualDuration}
+                      onChange={(e) => {
+                        setManualDuration(Number(e.target.value));
+                        setManualEndOverridden(false);
+                      }}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+                    >
+                      {selectedManualService.durationOptions.filter((o) => o.isActive).map((o) => (
+                        <option key={o.id} value={o.durationMonths || 1}>
+                          {o.label} — {formatINR(o.totalPrice)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
 
               {/* Service Validity Dates */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
@@ -1710,35 +1940,161 @@ export function AdminAddOnsClient({
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
+              </div>
 
-              {permissions.canVerifyPayment && (
-                <div className="space-y-2 pt-1">
-                  <label className="flex items-center gap-2 text-xs font-medium text-slate-800">
-                    <input
-                      type="checkbox"
-                      checked={manualMarkPaid}
-                      onChange={(e) => setManualMarkPaid(e.target.checked)}
-                    />
-                    Verify offline payment & activate immediately
-                  </label>
-                  {manualMarkPaid && (
-                    <input
-                      type="text"
-                      value={manualPayRef}
-                      onChange={(e) => setManualPayRef(e.target.value)}
-                      required
-                      placeholder="UTR / Bank Reference Number *"
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  )}
+              {/* Step 3: Payment Verification & Optional Recurring Care Visit Schedule */}
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                <div className="text-xs font-bold uppercase tracking-wider text-[#091329]">
+                  Step 3 — Payment Verification & Care Visit Schedule
                 </div>
-              )}
+
+                {permissions.canVerifyPayment ? (
+                  <div className="space-y-2">
+                    <label className="flex items-center gap-2 text-xs font-medium text-slate-800 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={manualMarkPaid}
+                        onChange={(e) => {
+                          setManualMarkPaid(e.target.checked);
+                          if (!e.target.checked) setManualScheduleEnabled(false);
+                        }}
+                      />
+                      Verify offline payment & activate immediately
+                    </label>
+                    {manualMarkPaid && (
+                      <input
+                        type="text"
+                        value={manualPayRef}
+                        onChange={(e) => setManualPayRef(e.target.value)}
+                        required
+                        placeholder="UTR / Bank Reference Number *"
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+                      />
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-500">
+                    Purchase will be saved as Pending Payment until verified by Finance/Admin.
+                  </p>
+                )}
+
+                {manualMarkPaid ? (
+                  <div className="pt-2 border-t border-slate-200 space-y-2.5">
+                    <label className="flex items-center gap-2 text-xs font-semibold text-[#091329] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={manualScheduleEnabled}
+                        onChange={(e) => setManualScheduleEnabled(e.target.checked)}
+                      />
+                      Configure recurring Care Visit Schedule now (Optional)
+                    </label>
+                    {manualScheduleEnabled && (
+                      <div className="space-y-2.5">
+                        {manualScheduleSlots.map((slot, idx) => (
+                          <div key={idx} className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-2 text-xs">
+                            <div className="flex justify-between items-center">
+                              <span className="font-semibold text-slate-700">Visit Slot #{idx + 1}</span>
+                              {manualScheduleSlots.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setManualScheduleSlots((prev) => prev.filter((_, i) => i !== idx))
+                                  }
+                                  className="text-rose-600 hover:text-rose-800 inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Trash2 className="h-3 w-3" /> Remove
+                                </button>
+                              )}
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                              <select
+                                value={slot.weekday}
+                                onChange={(e) =>
+                                  setManualScheduleSlots((prev) =>
+                                    prev.map((row, i) => (i === idx ? { ...row, weekday: e.target.value } : row))
+                                  )
+                                }
+                                className="px-2 py-1.5 rounded border border-slate-300 bg-white"
+                              >
+                                {["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].map((d) => (
+                                  <option key={d} value={d}>{d}</option>
+                                ))}
+                              </select>
+                              <input
+                                type="time"
+                                value={slot.visitTime}
+                                onChange={(e) =>
+                                  setManualScheduleSlots((prev) =>
+                                    prev.map((row, i) => (i === idx ? { ...row, visitTime: e.target.value } : row))
+                                  )
+                                }
+                                className="px-2 py-1.5 rounded border border-slate-300 bg-white"
+                              />
+                              <select
+                                value={slot.durationMinutes}
+                                onChange={(e) =>
+                                  setManualScheduleSlots((prev) =>
+                                    prev.map((row, i) =>
+                                      i === idx ? { ...row, durationMinutes: Number(e.target.value) } : row
+                                    )
+                                  )
+                                }
+                                className="px-2 py-1.5 rounded border border-slate-300 bg-white"
+                              >
+                                <option value={30}>30m</option>
+                                <option value={60}>1h</option>
+                                <option value={90}>1.5h</option>
+                                <option value={120}>2h</option>
+                                <option value={180}>3h</option>
+                              </select>
+                              <select
+                                value={slot.assignedEmpId}
+                                onChange={(e) =>
+                                  setManualScheduleSlots((prev) =>
+                                    prev.map((row, i) =>
+                                      i === idx ? { ...row, assignedEmpId: e.target.value } : row
+                                    )
+                                  )
+                                }
+                                className="px-2 py-1.5 rounded border border-slate-300 bg-white"
+                              >
+                                <option value="">Unassigned</option>
+                                {data.employees.map((emp) => (
+                                  <option key={emp.id} value={emp.id}>
+                                    {emp.firstName} {emp.lastName}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setManualScheduleSlots((prev) => [
+                              ...prev,
+                              { weekday: "Thursday", visitTime: "10:00", durationMinutes: 60, assignedEmpId: "", notes: "" },
+                            ])
+                          }
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#091329] hover:underline cursor-pointer"
+                        >
+                          <Plus className="h-3.5 w-3.5" /> Add Another Weekly Slot
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-500">
+                    Care visits can be configured via <strong>Manage Visits</strong> immediately after payment verification.
+                  </p>
+                )}
+              </div>
 
               <div className="flex justify-end gap-2 pt-3 border-t">
-                <button type="button" onClick={() => setShowManualModal(false)} className="px-4 py-2 text-xs font-semibold border rounded-lg">
+                <button type="button" onClick={() => setShowManualModal(false)} className="px-4 py-2 text-xs font-semibold border rounded-lg cursor-pointer">
                   Cancel
                 </button>
-                <button type="submit" disabled={busy || !selectedMember} className="px-4 py-2 text-xs font-semibold bg-slate-900 text-white rounded-lg disabled:opacity-50">
+                <button type="submit" disabled={busy || !selectedMember} className="px-4 py-2 text-xs font-semibold bg-[#091329] text-white rounded-lg disabled:opacity-50 cursor-pointer">
                   {busy ? "Creating..." : "Create Purchase & Invoice"}
                 </button>
               </div>
@@ -1906,6 +2262,118 @@ export function AdminAddOnsClient({
               <div className="flex justify-end gap-2 pt-2">
                 <button type="button" onClick={() => setSchedulePurchase(null)} className="px-4 py-2 text-xs border rounded-lg">Cancel</button>
                 <button type="submit" disabled={busy} className="px-4 py-2 text-xs bg-slate-900 text-white rounded-lg">Schedule Visit</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: PURCHASE LOGS & DETAILS */}
+      {manageVisitsPurchase && (
+        <ManageOhaVisitsModal
+          purchase={manageVisitsPurchase}
+          employees={data.employees.map((e) => ({
+            id: e.id,
+            employeeId: e.employeeId,
+            name: `${e.firstName} ${e.lastName}`,
+            designation: e.designation || "Caregiver",
+          }))}
+          canScheduleVisit={permissions.canScheduleVisit}
+          onClose={() => setManageVisitsPurchaseId(null)}
+          onSaved={(msg) => {
+            setFeedback({ type: "success", text: msg });
+            router.refresh();
+          }}
+        />
+      )}
+
+      {/* MODAL: VERIFY OFFLINE PAYMENT */}
+      {verifyPayPurchase && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4">
+            <h3 className="font-bold text-lg text-[#091329]">
+              Verify Offline Payment — {verifyPayPurchase.purchaseNumber}
+            </h3>
+            <p className="text-xs text-slate-600">
+              Member: <strong>{verifyPayPurchase.memberName}</strong> ({verifyPayPurchase.memberId || "Member"}) ·{" "}
+              {verifyPayPurchase.addOnNameSnapshot} · Amount:{" "}
+              <strong>{formatINR(verifyPayPurchase.totalAmount)}</strong>
+            </p>
+            <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-900">
+              Only verify payment after confirming the bank UTR / offline receipt for{" "}
+              {formatINR(verifyPayPurchase.totalAmount)}.
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setBusy(true);
+                setFeedback(null);
+                try {
+                  const res = await adminVerifyAddOnOfflinePaymentAction({
+                    purchaseId: verifyPayPurchase.id,
+                    paymentReference: verifyPayRef,
+                    notes: verifyPayNotes || null,
+                  });
+                  if (!res.success) {
+                    setFeedback({
+                      type: "error",
+                      text: (res as any).error || "Failed to verify offline payment.",
+                    });
+                  } else {
+                    setVerifyPayPurchase(null);
+                    setVerifyPayRef("");
+                    setVerifyPayNotes("");
+                    setFeedback({
+                      type: "success",
+                      text: `Verified offline payment and activated ${verifyPayPurchase.purchaseNumber}.`,
+                    });
+                    router.refresh();
+                  }
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              className="space-y-3 text-sm"
+            >
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  Verified UTR / Bank Reference Number *
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={3}
+                  value={verifyPayRef}
+                  onChange={(e) => setVerifyPayRef(e.target.value)}
+                  placeholder="e.g. IMPS / NEFT / UTR reference"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Reconciliation Notes (Optional)</label>
+                <input
+                  type="text"
+                  value={verifyPayNotes}
+                  onChange={(e) => setVerifyPayNotes(e.target.value)}
+                  placeholder="Bank settlement verification note..."
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setVerifyPayPurchase(null)}
+                  className="px-4 py-2 text-xs border rounded-lg cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy || verifyPayRef.trim().length < 3}
+                  className="px-4 py-2 text-xs font-semibold bg-[#091329] text-white rounded-lg disabled:opacity-50 cursor-pointer"
+                >
+                  {busy ? "Verifying..." : "Verify & Activate Add-On"}
+                </button>
               </div>
             </form>
           </div>
@@ -2082,7 +2550,7 @@ export function AdminAddOnsClient({
                   >
                     {data.addOns.map((a) => (
                       <option key={a.id} value={a.id}>
-                        {a.name} ({a.billingModel})
+                        {a.name}
                       </option>
                     ))}
                   </select>

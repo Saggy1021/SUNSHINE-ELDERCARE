@@ -32,6 +32,13 @@ export interface ScheduleVisitDTO {
   id: string;
   careCaseId: string;
   subscriptionId?: string | null;
+  addOnPurchaseId?: string | null;
+  addOnScheduleSlotId?: string | null;
+  addOnPurchaseNumber?: string | null;
+  addOnSlug?: string | null;
+  addOnName?: string | null;
+  isOhaVisit?: boolean;
+  eventTitle?: string | null;
   memberProfileId?: string | null;
   membershipType?: "SINGLE" | "COUPLE";
   isCoupleVisit?: boolean;
@@ -465,6 +472,11 @@ export async function getScheduleVisits(filters: {
           cv."cancellationReason",
           cv."originalVisitId",
           cv."isIndividuallyRescheduled",
+          cv."addOnPurchaseId",
+          cv."addOnScheduleSlotId",
+          aop."purchaseNumber" AS "addOnPurchaseNumber",
+          aop."addOnNameSnapshot" AS "addOnNameSnapshot",
+          ao.slug AS "addOnSlug",
           e.id AS "elderId",
           e."firstName" AS "elderFirstName",
           e."lastName" AS "elderLastName",
@@ -506,6 +518,8 @@ export async function getScheduleVisits(filters: {
         LEFT JOIN "Subscription" sub ON cc."subscriptionId" = sub.id
         LEFT JOIN "CarePlan" cp ON sub."carePlanId" = cp.id
         LEFT JOIN "Employee" emp ON cv."assignedEmpId" = emp.id
+        LEFT JOIN "AddOnPurchase" aop ON cv."addOnPurchaseId" = aop.id
+        LEFT JOIN "AddOn" ao ON aop."addOnId" = ao.id
         WHERE cv."scheduledStart" >= ${rangeStart} AND cv."scheduledStart" <= ${rangeEnd}
           ${statusCondition}
           ${caregiverCondition}
@@ -642,10 +656,26 @@ export async function getScheduleVisits(filters: {
           }
         }
 
+        const isOhaVisit = Boolean(v.addOnPurchaseId);
+        const ohaSlug = String(v.addOnSlug || "").toLowerCase();
+        const ohaName = String(v.addOnNameSnapshot || "");
+        const ohaTitle = isOhaVisit
+          ? ohaSlug === "oha-lite" || /oha\s*lite/i.test(ohaName)
+            ? "OHA Lite Visit"
+            : "OHA Visit"
+          : null;
+
         dtoList.push({
           id: v.id,
           careCaseId: v.careCaseId,
           subscriptionId: v.subscriptionId || null,
+          addOnPurchaseId: v.addOnPurchaseId || null,
+          addOnScheduleSlotId: v.addOnScheduleSlotId || null,
+          addOnPurchaseNumber: v.addOnPurchaseNumber || null,
+          addOnSlug: v.addOnSlug || null,
+          addOnName: v.addOnNameSnapshot || null,
+          isOhaVisit,
+          eventTitle: ohaTitle,
           memberProfileId: v.memberProfileId || null,
           membershipType: participant.membershipType,
           isCoupleVisit: participant.isCoupleVisit,
@@ -758,6 +788,9 @@ export async function getScheduleVisits(filters: {
           },
         },
       },
+      addOnPurchase: {
+        include: { addOn: { select: { slug: true, name: true } } },
+      },
       assignedEmp: true,
       assignments: {
         include: {
@@ -856,10 +889,26 @@ export async function getScheduleVisits(filters: {
       }
     }
 
+    const isOhaVisit = Boolean(v.addOnPurchaseId);
+    const ohaSlug = String(v.addOnPurchase?.addOn?.slug || "").toLowerCase();
+    const ohaName = String(v.addOnPurchase?.addOnNameSnapshot || v.addOnPurchase?.addOn?.name || "");
+    const ohaTitle = isOhaVisit
+      ? ohaSlug === "oha-lite" || /oha\s*lite/i.test(ohaName)
+        ? "OHA Lite Visit"
+        : "OHA Visit"
+      : null;
+
     dtoList.push({
       id: v.id,
       careCaseId: v.careCaseId,
       subscriptionId: v.careCase?.subscriptionId || null,
+      addOnPurchaseId: v.addOnPurchaseId || null,
+      addOnScheduleSlotId: v.addOnScheduleSlotId || null,
+      addOnPurchaseNumber: v.addOnPurchase?.purchaseNumber || null,
+      addOnSlug: v.addOnPurchase?.addOn?.slug || null,
+      addOnName: v.addOnPurchase?.addOnNameSnapshot || null,
+      isOhaVisit,
+      eventTitle: ohaTitle,
       memberProfileId: profile?.id || null,
       membershipType: participant.membershipType,
       isCoupleVisit: participant.isCoupleVisit,
@@ -1691,11 +1740,25 @@ export async function updateCareVisitDetails(
 
   if (input.status) {
     dataToUpdate.status = input.status;
-    if (input.status === "COMPLETED" && !existing.actualEnd) {
-      dataToUpdate.actualEnd = new Date();
+    if (input.status === "COMPLETED") {
+      if (!existing.completedAt) dataToUpdate.completedAt = new Date();
+      if (!existing.completedById) dataToUpdate.completedById = admin.userId;
+      if (!existing.actualStart) dataToUpdate.actualStart = dataToUpdate.scheduledStart || existing.scheduledStart;
+      if (!existing.actualEnd) {
+        dataToUpdate.actualEnd = existing.addOnPurchaseId
+          ? (dataToUpdate.scheduledEnd || existing.scheduledEnd)
+          : new Date();
+      }
     } else if (input.status === "IN_PROGRESS" && !existing.actualStart) {
       dataToUpdate.actualStart = new Date();
     }
+  }
+
+  if (existing.addOnPurchaseId && (dataToUpdate.scheduledStart || dataToUpdate.scheduledEnd)) {
+    const s = dataToUpdate.scheduledStart || existing.scheduledStart;
+    const e = dataToUpdate.scheduledEnd || existing.scheduledEnd;
+    dataToUpdate.approvedServiceHours = Math.round(((new Date(e).getTime() - new Date(s).getTime()) / 3_600_000) * 100) / 100;
+    dataToUpdate.isIndividuallyRescheduled = true;
   }
 
   if (input.assignedEmpId !== undefined) {
@@ -1778,10 +1841,19 @@ export async function updateCareVisitDetails(
 
     revalidatePath("/admin/schedule");
     revalidatePath("/admin/care");
+    if (existing.addOnPurchaseId) {
+      revalidatePath("/admin/add-ons");
+      revalidatePath("/dashboard/add-ons");
+      revalidatePath("/employee/visits");
+    }
 
-    // Automatically reconcile monthly excess care hours statement
     if (dataToUpdate.status === "COMPLETED" || existing.status === "COMPLETED") {
-      const targetDate = dataToUpdate.scheduledStart || existing.scheduledStart || dataToUpdate.actualStart || existing.actualStart || new Date();
+      const targetDate =
+        dataToUpdate.scheduledStart ||
+        existing.scheduledStart ||
+        dataToUpdate.actualStart ||
+        existing.actualStart ||
+        new Date();
       await MonthlyExcessHoursService.reconcileVisitMonth(targetDate).catch((e) => {
         console.error("[updateCareVisitDetails] MonthlyExcessHours reconciliation error:", e);
       });
@@ -1881,6 +1953,13 @@ export async function rescheduleCareVisit(
         operationalNotes: reason
           ? `${existing.operationalNotes || ""}\n[Rescheduled: ${reason}]`.trim()
           : existing.operationalNotes,
+        ...(existing.addOnPurchaseId
+          ? {
+              isIndividuallyRescheduled: true,
+              approvedServiceHours:
+                Math.round(((end.getTime() - start.getTime()) / 3_600_000) * 100) / 100,
+            }
+          : {}),
       };
 
       if (assignedEmpId !== undefined) {
@@ -1921,6 +2000,11 @@ export async function rescheduleCareVisit(
 
     revalidatePath("/admin/schedule");
     revalidatePath("/admin/care");
+    if (existing.addOnPurchaseId) {
+      revalidatePath("/admin/add-ons");
+      revalidatePath("/dashboard/add-ons");
+      revalidatePath("/employee/visits");
+    }
 
     // Automatically reconcile monthly excess care hours statement
     if (existing.status === "COMPLETED") {
@@ -1961,7 +2045,7 @@ export async function updateCareVisitStatus(
       dataToUpdate.completedById = admin.userId;
     }
     if (!existing.actualEnd) {
-      dataToUpdate.actualEnd = new Date();
+      dataToUpdate.actualEnd = existing.addOnPurchaseId ? existing.scheduledEnd : new Date();
     }
     if (!existing.actualStart) {
       dataToUpdate.actualStart = existing.scheduledStart;
@@ -2004,10 +2088,14 @@ export async function updateCareVisitStatus(
 
     revalidatePath("/admin/schedule");
     revalidatePath("/admin/care");
+    if (existing.addOnPurchaseId) {
+      revalidatePath("/admin/add-ons");
+      revalidatePath("/dashboard/add-ons");
+      revalidatePath("/employee/visits");
+    }
 
-    // Automatically reconcile monthly excess care hours statement
     if (newStatus === "COMPLETED" || existing.status === "COMPLETED") {
-      const targetDate = dataToUpdate.scheduledStart || existing.scheduledStart || dataToUpdate.actualStart || existing.actualStart || new Date();
+      const targetDate = existing.scheduledStart || existing.actualStart || new Date();
       await MonthlyExcessHoursService.reconcileVisitMonth(targetDate).catch((e) => {
         console.error("[updateCareVisitStatus] MonthlyExcessHours reconciliation error:", e);
       });
@@ -2047,6 +2135,7 @@ export async function assignCaregiverDirectly(
   if (finalRes.success) {
     revalidatePath("/admin/schedule");
     revalidatePath("/admin/care");
+    revalidatePath("/admin/add-ons");
   }
 
   return finalRes;
@@ -2124,8 +2213,11 @@ export async function cancelCareVisit(
 
     revalidatePath("/admin/schedule");
     revalidatePath("/admin/care");
-
-    // Automatically reconcile monthly excess care hours statement if a completed visit is cancelled
+    if (existing.addOnPurchaseId) {
+      revalidatePath("/admin/add-ons");
+      revalidatePath("/dashboard/add-ons");
+      revalidatePath("/employee/visits");
+    }
     if (existing.status === "COMPLETED") {
       const targetDate = existing.scheduledStart || existing.actualStart || new Date();
       await MonthlyExcessHoursService.reconcileVisitMonth(targetDate).catch((e) => {

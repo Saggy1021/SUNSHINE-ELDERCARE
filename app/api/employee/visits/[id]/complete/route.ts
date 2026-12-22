@@ -152,6 +152,11 @@ export async function POST(
 
     const now = new Date();
 
+    const actualHoursWorked = Math.max(
+      0.25,
+      Math.round(((departureDate.getTime() - arrivalDate.getTime()) / 3_600_000) * 100) / 100
+    );
+
     const updated = await db.$transaction(async (tx) => {
       const visitUpdated = await tx.careVisit.update({
         where: { id },
@@ -162,6 +167,7 @@ export async function POST(
           status: "COMPLETED",
           completedAt: visit.completedAt || now,
           completedById: visit.completedById || employee.id,
+          ...(visit.addOnPurchaseId ? { approvedServiceHours: actualHoursWorked } : {}),
         },
         include: careVisitEmployeeIncludes,
       });

@@ -782,21 +782,43 @@ export async function activateAddOnPurchasesForInvoiceInTx(
     invoiceId: string;
     paymentId?: string;
     subscriptionId?: string | null;
-    now: Date;
+    now?: Date;
     actorUserId: string | null;
   }
 ): Promise<any[]> {
   if (typeof tx.addOnPurchase?.findMany !== "function") return [];
+  const effectiveNow = params.now || new Date();
 
   const linkedPurchases = await tx.addOnPurchase.findMany({
     where: { invoiceId: params.invoiceId },
-    include: { addOn: { select: { requiresApproval: true } } },
+    include: { addOn: { select: { slug: true, billingModel: true, defaultHours: true, requiresApproval: true } } },
   });
 
   const activated: any[] = [];
 
   for (const purchase of linkedPurchases || []) {
     if (purchase.paymentStatus === "PAID" && (purchase.status === "ACTIVE" || purchase.status === "PENDING_APPROVAL")) {
+      // Self-heal missing hours capacity for legacy/edited RECURRING_DURATION purchases on verified invoices
+      if (purchase.billingModel === "RECURRING_DURATION" && purchase.totalHoursPurchased === null) {
+        const resolvedHrs = resolveAddOnServiceHours({
+          addOn: purchase.addOn || { slug: null, billingModel: purchase.billingModel, defaultHours: purchase.unitHours },
+          option: { durationMonths: purchase.durationMonths ?? 1, hoursIncluded: null },
+          quantity: purchase.quantity ?? 1,
+        });
+        if (resolvedHrs.totalHoursPurchased !== null) {
+          const usedHrs = Number(purchase.hoursUsed || 0);
+          const repaired = await tx.addOnPurchase.update({
+            where: { id: purchase.id },
+            data: {
+              unitHours: resolvedHrs.unitHours,
+              totalHoursPurchased: resolvedHrs.totalHoursPurchased,
+              hoursRemaining: Math.max(0, roundCurrency(resolvedHrs.totalHoursPurchased - usedHrs)),
+            },
+          });
+          activated.push(repaired);
+          continue;
+        }
+      }
       activated.push(purchase);
       continue;
     }
@@ -815,7 +837,7 @@ export async function activateAddOnPurchasesForInvoiceInTx(
 
     if (!awaitsAdminApproval) {
       if (!serviceStartDate) {
-        serviceStartDate = parseCalendarDateToUTC(getBusinessTodayKey(params.now));
+        serviceStartDate = parseCalendarDateToUTC(getBusinessTodayKey(effectiveNow));
       }
       if (
         !expiresAt &&
@@ -823,11 +845,25 @@ export async function activateAddOnPurchasesForInvoiceInTx(
         purchase.durationMonths
       ) {
         expiresAt = calculateAddOnValidityEndDate(
-          serviceStartDate || params.now,
+          serviceStartDate || effectiveNow,
           purchase.durationMonths
         );
       }
     }
+
+    const resolvedHrsInfo = resolveAddOnServiceHours({
+      addOn: purchase.addOn || { slug: null, billingModel: purchase.billingModel, defaultHours: purchase.unitHours },
+      option: { durationMonths: purchase.durationMonths ?? 1, hoursIncluded: purchase.totalHoursPurchased ?? null },
+      quantity: purchase.quantity ?? 1,
+    });
+    const finalTotalHoursPurchased =
+      purchase.totalHoursPurchased !== null && purchase.totalHoursPurchased !== undefined
+        ? Number(purchase.totalHoursPurchased)
+        : resolvedHrsInfo.totalHoursPurchased;
+    const finalHoursRemaining =
+      finalTotalHoursPurchased !== null && finalTotalHoursPurchased !== undefined
+        ? Math.max(0, roundCurrency(finalTotalHoursPurchased - Number(purchase.hoursUsed || 0)))
+        : purchase.hoursRemaining;
 
     const resolvedSubscriptionId = purchase.subscriptionId || params.subscriptionId || null;
     const computedStatus = awaitsAdminApproval
@@ -837,12 +873,9 @@ export async function activateAddOnPurchasesForInvoiceInTx(
           paymentStatus: "PAID",
           billingModel: purchase.billingModel,
           expiresAt,
-          totalHoursPurchased: purchase.totalHoursPurchased,
-          hoursRemaining:
-            purchase.totalHoursPurchased !== null && purchase.totalHoursPurchased !== undefined
-              ? purchase.totalHoursPurchased
-              : purchase.hoursRemaining,
-          now: params.now,
+          totalHoursPurchased: finalTotalHoursPurchased,
+          hoursRemaining: finalHoursRemaining,
+          now: effectiveNow,
         });
 
     const updated = await tx.addOnPurchase.update({
@@ -851,20 +884,24 @@ export async function activateAddOnPurchasesForInvoiceInTx(
         status: computedStatus,
         paymentStatus: "PAID",
         approvalStatus: awaitsAdminApproval ? "PENDING_APPROVAL" : "APPROVED",
-        activatedAt: awaitsAdminApproval ? null : purchase.activatedAt || params.now,
+        activatedAt: awaitsAdminApproval ? null : purchase.activatedAt || effectiveNow,
         serviceStartDate,
         expiresAt,
         ...(resolvedSubscriptionId && !purchase.subscriptionId
           ? { subscriptionId: resolvedSubscriptionId }
           : {}),
-        hoursRemaining:
-          purchase.totalHoursPurchased !== null && purchase.totalHoursPurchased !== undefined
-            ? purchase.totalHoursPurchased
-            : purchase.hoursRemaining,
+        unitHours: purchase.unitHours ?? resolvedHrsInfo.unitHours,
+        totalHoursPurchased: finalTotalHoursPurchased,
+        hoursRemaining: finalHoursRemaining,
       },
     });
 
-    if (params.paymentId && typeof tx.payment?.update === "function") {
+    if (params.paymentId && typeof tx.payment?.updateMany === "function") {
+      await tx.payment.updateMany({
+        where: { id: params.paymentId, addOnPurchaseId: null },
+        data: { addOnPurchaseId: purchase.id },
+      }).catch(() => {});
+    } else if (params.paymentId && typeof tx.payment?.update === "function") {
       await tx.payment.update({
         where: { id: params.paymentId },
         data: { addOnPurchaseId: purchase.id },
@@ -900,7 +937,7 @@ export async function activateAddOnPurchasesForInvoiceInTx(
           invoiceId: params.invoiceId,
           paymentId: params.paymentId || null,
           awaitsAdminApproval,
-          activatedAt: awaitsAdminApproval ? null : params.now.toISOString(),
+          activatedAt: awaitsAdminApproval ? null : effectiveNow.toISOString(),
           serviceStartDate: serviceStartDate ? parseCalendarDateKey(serviceStartDate) : null,
           expiresAt: expiresAt ? expiresAt.toISOString() : null,
           totalHoursPurchased: purchase.totalHoursPurchased,
@@ -979,10 +1016,23 @@ export async function deductAddOnHoursOnVisitCompletionInTx(
     };
   }
 
-  let approvedHours =
-    typeof visit.approvedServiceHours === "number" && visit.approvedServiceHours > 0
-      ? visit.approvedServiceHours
-      : null;
+  let approvedHours: number | null = null;
+
+  if (visit.actualStart && visit.actualEnd) {
+    const startMs = new Date(visit.actualStart).getTime();
+    const endMs = new Date(visit.actualEnd).getTime();
+    if (endMs > startMs) {
+      approvedHours = roundCurrency((endMs - startMs) / 3_600_000);
+    }
+  }
+
+  if (
+    approvedHours === null &&
+    typeof visit.approvedServiceHours === "number" &&
+    visit.approvedServiceHours > 0
+  ) {
+    approvedHours = visit.approvedServiceHours;
+  }
 
   if (approvedHours === null) {
     const startMs = new Date(visit.actualStart || visit.scheduledStart).getTime();
@@ -1500,8 +1550,18 @@ export async function adminEditAddOnPurchaseCore(
               error: "Purchased hours must be specified for hour-based services.",
             };
           }
-          nextTotalHours = null;
-          nextHoursRemaining = null;
+          // Preserve or re-derive contractual duration service hours (e.g. OHA 10h/mo, OHA Lite 5h/mo)
+          const preservedHrs = resolveAddOnServiceHours({
+            addOn: targetAddOn,
+            option: matchingOption,
+            quantity: purchase.quantity,
+          });
+          if (!isCatalogChanged && nextTotalHours !== null) {
+            nextHoursRemaining = Math.max(0, roundCurrency(nextTotalHours - hoursUsed));
+          } else if (preservedHrs.totalHoursPurchased !== null) {
+            nextTotalHours = preservedHrs.totalHoursPurchased;
+            nextHoursRemaining = Math.max(0, roundCurrency(nextTotalHours - hoursUsed));
+          }
         } else {
           const numHours = Number(input.totalHoursPurchased);
           if (Number.isNaN(numHours) || numHours < 0) {
@@ -1519,7 +1579,7 @@ export async function adminEditAddOnPurchaseCore(
           nextTotalHours = roundCurrency(numHours);
           nextHoursRemaining = Math.max(0, roundCurrency(nextTotalHours - hoursUsed));
         }
-      } else if (isCatalogChanged) {
+      } else if (isCatalogChanged || (targetBillingModel === "RECURRING_DURATION" && nextTotalHours === null)) {
         const hoursInfo = resolveAddOnServiceHours({
           addOn: targetAddOn,
           option: matchingOption,
@@ -1749,7 +1809,7 @@ export async function getAdminAddOnsDashboardDataCore(database: any = defaultDb)
     await syncExpiredDurationAddOns(database).catch(() => {});
   }
 
-  const [{ taxConfig, addOns }, rawPurchases, refunds, addOnVisits, activeEmployees, auditLogs] = await Promise.all([
+  const [{ taxConfig, addOns }, rawPurchases, refunds, addOnVisits, activeEmployees, auditLogs, allVisitSchedules] = await Promise.all([
     getAddOnCatalogCore({ includeInactive: true }, database),
     database.addOnPurchase.findMany({
       orderBy: { createdAt: "desc" },
@@ -1800,10 +1860,10 @@ export async function getAdminAddOnsDashboardDataCore(database: any = defaultDb)
     }),
     database.careVisit.findMany({
       where: { addOnPurchaseId: { not: null } },
-      orderBy: { scheduledStart: "desc" },
-      take: 100,
+      orderBy: { scheduledStart: "asc" },
+      take: 1000,
       include: {
-        assignedEmp: { select: { id: true, employeeId: true, firstName: true, lastName: true } },
+        assignedEmp: { select: { id: true, employeeId: true, firstName: true, lastName: true, designation: true } },
         addOnPurchase: { select: { id: true, purchaseNumber: true, addOnNameSnapshot: true } },
         careCase: {
           include: {
@@ -1826,6 +1886,15 @@ export async function getAdminAddOnsDashboardDataCore(database: any = defaultDb)
           take: 500,
           include: {
             actor: { select: { id: true, name: true, email: true } },
+          },
+        })
+      : Promise.resolve([]),
+    typeof database.addOnVisitSchedule?.findMany === "function"
+      ? database.addOnVisitSchedule.findMany({
+          where: { isActive: true },
+          orderBy: { createdAt: "asc" },
+          include: {
+            assignedEmp: { select: { id: true, employeeId: true, firstName: true, lastName: true, designation: true } },
           },
         })
       : Promise.resolve([]),
@@ -1869,10 +1938,37 @@ export async function getAdminAddOnsDashboardDataCore(database: any = defaultDb)
     auditLogsByPurchase.set(log.entityId, arr);
   }
 
-  const enrichedPurchases = (purchases || []).map((p: any) => ({
-    ...p,
-    editLogs: auditLogsByPurchase.get(p.id) || [],
-  }));
+  const { summarizeOhaPurchaseSchedule } = require("./oha-scheduling");
+  const { computeOhaMonthlyHourMonitor } = require("./monthly-hours");
+
+  const visitsByPurchase = new Map<string, any[]>();
+  for (const v of addOnVisits || []) {
+    if (!v.addOnPurchaseId) continue;
+    const arr = visitsByPurchase.get(v.addOnPurchaseId) || [];
+    arr.push(v);
+    visitsByPurchase.set(v.addOnPurchaseId, arr);
+  }
+
+  const schedulesByPurchase = new Map<string, any[]>();
+  for (const s of allVisitSchedules || []) {
+    if (!s.addOnPurchaseId) continue;
+    const arr = schedulesByPurchase.get(s.addOnPurchaseId) || [];
+    arr.push(s);
+    schedulesByPurchase.set(s.addOnPurchaseId, arr);
+  }
+
+  const enrichedPurchases = (purchases || []).map((p: any) => {
+    const pVisits = visitsByPurchase.get(p.id) || [];
+    const pSchedules = schedulesByPurchase.get(p.id) || [];
+    return {
+      ...p,
+      editLogs: auditLogsByPurchase.get(p.id) || [],
+      visitSchedules: pSchedules,
+      careVisits: pVisits,
+      scheduleSummary: summarizeOhaPurchaseSchedule(pSchedules, pVisits),
+      monthlyMonitor: computeOhaMonthlyHourMonitor(p, pVisits, p.usageLogs || []),
+    };
+  });
 
   // Build Revenue & Usage Reports reconciled from verified purchases
   const salesByServiceMap = new Map<string, { name: string; count: number; base: number; tax: number; total: number }>();

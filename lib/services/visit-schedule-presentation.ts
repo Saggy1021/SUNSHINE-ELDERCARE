@@ -111,6 +111,7 @@ export function formatVisitParticipantNames(
 export interface GroupableScheduleVisit {
   id: string;
   careCaseId: string;
+  addOnPurchaseId?: string | null;
   isEmergency?: boolean;
   scheduledStart: string;
   scheduledEnd: string;
@@ -159,6 +160,8 @@ function getMinuteSlotKey(iso: string): string {
 
 function resolveCoupleRelationshipKey(visit: GroupableScheduleVisit): string | null {
   if (visit.isEmergency) return null;
+  // OHA / OHA Lite add-on visits remain independent calendar events and never merge into membership visits
+  if (visit.addOnPurchaseId) return null;
 
   const isCouple =
     visit.isCoupleVisit === true ||

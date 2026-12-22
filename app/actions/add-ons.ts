@@ -25,6 +25,11 @@ import {
   getAdminAddOnsDashboardDataCore,
 } from "@/lib/services/add-ons/purchases";
 import { scheduleAddOnVisitCore } from "@/lib/services/add-ons/scheduling";
+import {
+  saveOhaVisitScheduleCore,
+  updateSingleOhaVisitOccurrenceCore,
+  type OhaScheduleSlotInput,
+} from "@/lib/services/add-ons/oha-scheduling";
 import { adminVerifyPayment, submitOfflinePayment } from "@/lib/services/payment";
 
 async function requireAdminPermission(permissions: PermissionCode[]) {
@@ -306,6 +311,7 @@ export async function adminCreateManualAddOnPurchaseAction(input: {
   adminRemarks?: string | null;
   markVerifiedOffline?: boolean;
   paymentReference?: string | null;
+  initialScheduleSlots?: OhaScheduleSlotInput[] | null;
 }) {
   const admin = await requireAdminPermission([
     PERMISSIONS.PLAN_MANAGE,
@@ -354,6 +360,7 @@ export async function adminCreateManualAddOnPurchaseAction(input: {
     return orderRes;
   }
 
+  let scheduleWarning: string | null = null;
   if (input.markVerifiedOffline && input.paymentReference?.trim()) {
     const payment = await submitOfflinePayment(
       input.userId,
@@ -363,9 +370,28 @@ export async function adminCreateManualAddOnPurchaseAction(input: {
       input.paymentReference.trim()
     );
     await adminVerifyPayment(payment.id, admin.userId);
+
+    if (Array.isArray(input.initialScheduleSlots) && input.initialScheduleSlots.length > 0) {
+      const schedRes = await saveOhaVisitScheduleCore(
+        {
+          purchaseId: orderRes.purchase.id,
+          slots: input.initialScheduleSlots,
+          effectiveStartDate: input.serviceStartDate ?? null,
+          effectiveEndDate: input.expiresAt ?? null,
+          confirmFutureVisitUpdates: true,
+        },
+        admin.userId,
+        db
+      );
+      if (!schedRes.success) {
+        scheduleWarning = schedRes.error || "Purchase created, but initial visit schedule could not be saved.";
+      }
+    }
   }
 
   revalidatePath("/admin/add-ons");
+  revalidatePath("/admin/schedule");
+  revalidatePath("/admin/care");
   revalidatePath(`/admin/members/${input.userId}`);
   revalidatePath("/dashboard/add-ons");
   revalidatePath("/dashboard");
@@ -375,6 +401,7 @@ export async function adminCreateManualAddOnPurchaseAction(input: {
     purchaseId: orderRes.purchase.id,
     invoiceId: orderRes.invoice.id,
     checkoutUrl: `/checkout/${orderRes.invoice.id}`,
+    scheduleWarning,
   };
 }
 
@@ -480,4 +507,128 @@ export async function adminScheduleAddOnVisitAction(input: {
     revalidatePath("/employee/visits");
   }
   return res;
+}
+
+export async function adminSaveOhaVisitScheduleAction(input: {
+  purchaseId: string;
+  slots: OhaScheduleSlotInput[];
+  effectiveStartDate?: string | null;
+  effectiveEndDate?: string | null;
+  confirmFutureVisitUpdates?: boolean;
+}) {
+  const admin = await requireAdminPermission([
+    PERMISSIONS.CARE_VISIT_MANAGE,
+    PERMISSIONS.CARE_ASSIGNMENT_MANAGE,
+    PERMISSIONS.PLAN_MANAGE,
+  ]);
+  const res = await saveOhaVisitScheduleCore(input, admin.userId, db);
+  if (res.success) {
+    revalidatePath("/admin/add-ons");
+    revalidatePath("/admin/schedule");
+    revalidatePath("/admin/care");
+    revalidatePath("/employee/visits");
+    revalidatePath("/dashboard/add-ons");
+    revalidatePath("/dashboard");
+  }
+  return res;
+}
+
+export async function adminUpdateSingleOhaVisitAction(input: {
+  visitId: string;
+  dateKey?: string;
+  startTime?: string;
+  durationMinutes?: number;
+  assignedEmpId?: string | null;
+  status?: string;
+  notes?: string | null;
+  cancellationReason?: string | null;
+}) {
+  const admin = await requireAdminPermission([
+    PERMISSIONS.CARE_VISIT_MANAGE,
+    PERMISSIONS.CARE_ASSIGNMENT_MANAGE,
+    PERMISSIONS.PLAN_MANAGE,
+  ]);
+  const res = await updateSingleOhaVisitOccurrenceCore(input, admin.userId, db);
+  if (res.success) {
+    revalidatePath("/admin/add-ons");
+    revalidatePath("/admin/schedule");
+    revalidatePath("/admin/care");
+    revalidatePath("/employee/visits");
+    revalidatePath("/dashboard/add-ons");
+  }
+  return res;
+}
+
+export async function adminVerifyAddOnOfflinePaymentAction(input: {
+  purchaseId: string;
+  paymentReference: string;
+  notes?: string | null;
+}) {
+  const admin = await requireAdminPermission([PERMISSIONS.PAYMENT_VERIFY]);
+  const ref = (input.paymentReference || "").trim();
+  if (!ref || ref.length < 3) {
+    return {
+      success: false,
+      error: "A valid verified payment reference / UTR is required.",
+    };
+  }
+
+  const purchase = await db.addOnPurchase.findUnique({
+    where: { id: input.purchaseId },
+    include: { invoice: true },
+  });
+
+  if (!purchase) {
+    return { success: false, error: "Add-on purchase record not found." };
+  }
+  if (purchase.paymentStatus === "PAID") {
+    return { success: false, error: "Purchase payment is already marked PAID." };
+  }
+  if (!purchase.invoiceId || !purchase.invoice) {
+    return { success: false, error: "Purchase invoice not found for verification." };
+  }
+
+  try {
+    const pendingPayment = await db.payment.findFirst({
+      where: {
+        invoiceId: purchase.invoiceId,
+        status: "VERIFICATION_PENDING",
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    if (pendingPayment) {
+      await adminVerifyPayment(pendingPayment.id, admin.userId);
+    } else {
+      const payment = await submitOfflinePayment(
+        purchase.userId,
+        purchase.invoiceId,
+        null,
+        Number(purchase.invoice.total || purchase.totalAmount),
+        ref
+      );
+      await adminVerifyPayment(payment.id, admin.userId);
+    }
+
+    if (input.notes?.trim()) {
+      await db.addOnPurchase.update({
+        where: { id: purchase.id },
+        data: { adminRemarks: input.notes.trim() },
+      });
+    }
+
+    revalidatePath("/admin/add-ons");
+    revalidatePath("/admin/payments");
+    revalidatePath("/admin/orders");
+    revalidatePath(`/admin/members/${purchase.userId}`);
+    revalidatePath("/dashboard/add-ons");
+    revalidatePath("/dashboard");
+
+    return { success: true };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err?.message || "Failed to verify payment for purchase.",
+    };
+  }
 }

@@ -3,7 +3,9 @@ import { DocumentSequenceService } from '@/lib/services/document-sequence';
 import { MemberIdentityService } from '@/lib/services/member-identity';
 import { notificationService } from '@/lib/services/notification';
 import { calculateEndDate } from '@/lib/services/dates';
-import { activateAddOnPurchasesForInvoiceInTx } from '@/lib/services/add-ons/purchases';
+import { calculateAddOnValidityEndDate, activateAddOnPurchasesForInvoiceInTx } from '@/lib/services/add-ons/purchases';
+import { parseCalendarDateToUTC } from '@/lib/utils/calendar-date';
+import { getBusinessTodayKey } from '@/lib/services/out-of-station/date-utils';
 
 export interface SettleSuccessfulPaymentInput {
   orderId?: string;
@@ -597,9 +599,10 @@ export async function settleSuccessfulPayment(
               seqNum = `AON-${seq.current}`;
             }
 
+            const addonStartDate = parseCalendarDateToUTC(getBusinessTodayKey(now)) || now;
             const addonExpiresAt =
               appAddon.billingModel === 'RECURRING_DURATION' && appAddon.durationMonths
-                ? calculateEndDate(now, appAddon.durationMonths)
+                ? calculateAddOnValidityEndDate(addonStartDate, appAddon.durationMonths)
                 : null;
 
             const createdPurchase = await tx.addOnPurchase.create({
@@ -637,6 +640,7 @@ export async function settleSuccessfulPayment(
                 invoiceId: lockedInvoice.id,
                 idempotencyKey: pIdemKey,
                 activatedAt: now,
+                serviceStartDate: addonStartDate,
                 expiresAt: addonExpiresAt,
                 createdById: payment.userId,
               },
@@ -653,9 +657,12 @@ export async function settleSuccessfulPayment(
               }
             }
 
-            if (typeof tx.payment?.update === 'function') {
+            if (typeof tx.payment?.updateMany === 'function') {
               await tx.payment
-                .update({ where: { id: payment.id }, data: { addOnPurchaseId: createdPurchase.id } })
+                .updateMany({
+                  where: { id: payment.id, addOnPurchaseId: null },
+                  data: { addOnPurchaseId: createdPurchase.id },
+                })
                 .catch(() => {});
             }
           }

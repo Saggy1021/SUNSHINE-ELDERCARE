@@ -161,6 +161,44 @@ export default async function AdminAddOnsPage() {
           metadata: l.metadata || null,
           createdAt: new Date(l.createdAt).toISOString(),
         })),
+        visitSchedules: (p.visitSchedules || []).map((vs: any) => ({
+          id: vs.id,
+          weekday: vs.weekday,
+          visitTime: vs.visitTime,
+          durationMinutes: Number(vs.durationMinutes || 60),
+          assignedEmpId: vs.assignedEmpId || null,
+          assignedEmpName: vs.assignedEmp
+            ? `${vs.assignedEmp.firstName} ${vs.assignedEmp.lastName}`.trim()
+            : null,
+          notes: vs.notes || null,
+          isActive: Boolean(vs.isActive),
+        })),
+        careVisits: (p.careVisits || []).map((cv: any) => ({
+          id: cv.id,
+          scheduledStart: new Date(cv.scheduledStart).toISOString(),
+          scheduledEnd: new Date(cv.scheduledEnd).toISOString(),
+          actualStart: cv.actualStart ? new Date(cv.actualStart).toISOString() : null,
+          actualEnd: cv.actualEnd ? new Date(cv.actualEnd).toISOString() : null,
+          status: cv.status,
+          assignedEmpId: cv.assignedEmpId || null,
+          assignedEmpName: cv.assignedEmp
+            ? `${cv.assignedEmp.firstName} ${cv.assignedEmp.lastName} (${cv.assignedEmp.employeeId})`.trim()
+            : null,
+          approvedServiceHours: cv.approvedServiceHours ?? null,
+          occurrenceType: cv.occurrenceType || "RECURRING",
+          isIndividuallyRescheduled: Boolean(cv.isIndividuallyRescheduled),
+          operationalNotes: cv.operationalNotes || null,
+          cancellationReason: cv.cancellationReason || null,
+          addOnScheduleSlotId: cv.addOnScheduleSlotId || null,
+        })),
+        scheduleSummary: p.scheduleSummary || {
+          statusLabel: "Not Scheduled",
+          slotCount: 0,
+          upcomingCount: 0,
+          completedCount: 0,
+          primaryCaregiverName: null,
+        },
+        monthlyMonitor: p.monthlyMonitor || null,
       };
     }),
     addOnVisits: raw.addOnVisits.map((v: any) => ({

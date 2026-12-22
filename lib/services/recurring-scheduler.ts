@@ -451,6 +451,7 @@ export class RecurringSchedulerService {
       currentDb.careVisit.findMany({
         where: {
           careCaseId: careCase.id,
+          addOnPurchaseId: null,
           scheduledStart: {
             gte: new Date(minStart.getTime() - 24 * 3600 * 1000),
             lte: new Date(maxEnd.getTime() + 24 * 3600 * 1000),
@@ -512,6 +513,7 @@ export class RecurringSchedulerService {
           const existing = await currentDb.careVisit.findFirst({
             where: {
               careCaseId: careCase.id,
+              addOnPurchaseId: null,
               scheduledStart: v.scheduledStart,
             },
             select: { id: true },
@@ -625,11 +627,12 @@ export class RecurringSchedulerService {
 
     const now = new Date();
 
-    // Query all future visits + active Out of Station suspensions
+    // Query all future regular (non-add-on) visits + active Out of Station suspensions
     const [futureVisits, oosWindows] = await Promise.all([
       currentDb.careVisit.findMany({
         where: {
           careCaseId: careCase.id,
+          addOnPurchaseId: null,
           scheduledStart: { gt: now },
         },
         orderBy: { scheduledStart: "asc" },
@@ -655,6 +658,7 @@ export class RecurringSchedulerService {
     // Partition visits into protected vs eligible for modification
     const protectedVisits = futureVisits.filter((v: any) => {
       return (
+        Boolean(v.addOnPurchaseId) ||
         v.status === "COMPLETED" ||
         v.status === "CANCELLED" ||
         v.status === "IN_PROGRESS" ||
@@ -666,6 +670,7 @@ export class RecurringSchedulerService {
 
     const eligibleVisits = futureVisits.filter((v: any) => {
       return (
+        !v.addOnPurchaseId &&
         v.status === "SCHEDULED" &&
         v.occurrenceType === "RECURRING" &&
         v.isIndividuallyRescheduled === false &&

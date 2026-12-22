@@ -768,6 +768,7 @@ model Employee {
   emergencyIncidents EmergencyIncident[] @relation("EmergencyResponder")
   escortAssignments  EscortRequest[]     @relation("EscortAssignedEmployee")
   addOnUsageLogs     AddOnHourUsageLog[]
+  addOnVisitSchedules AddOnVisitSchedule[] @relation("AddOnScheduleEmployee")
 
   // Payroll & Compensation Relations
   salaryStructure EmployeeSalaryStructure?
@@ -1020,6 +1021,8 @@ model CareVisit {
   addOnPurchaseId           String?
   approvedServiceHours      Float?
   addOnPurchase             AddOnPurchase? @relation(fields: [addOnPurchaseId], references: [id], onDelete: SetNull)
+  addOnScheduleSlotId       String?
+  addOnScheduleSlot         AddOnVisitSchedule? @relation("AddOnScheduleVisits", fields: [addOnScheduleSlotId], references: [id], onDelete: SetNull)
   addOnHourUsageLogs        AddOnHourUsageLog[]
 
   careCase    CareCase   @relation(fields: [careCaseId], references: [id], onDelete: Cascade)
@@ -1038,6 +1041,8 @@ model CareVisit {
   @@index([careCaseId])
   @@index([occurrenceType])
   @@index([originalVisitId])
+  @@index([addOnPurchaseId])
+  @@index([addOnScheduleSlotId])
 }
 
 model CareTask {
@@ -2231,10 +2236,11 @@ model AddOnPurchase {
   durationOption AddOnDurationOption? @relation(fields: [durationOptionId], references: [id], onDelete: SetNull)
   invoice        Invoice?             @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
 
-  payments   Payment[]
-  usageLogs  AddOnHourUsageLog[]
-  careVisits CareVisit[]
-  refunds    AddOnRefund[]
+  payments       Payment[]
+  usageLogs      AddOnHourUsageLog[]
+  careVisits     CareVisit[]
+  visitSchedules AddOnVisitSchedule[]
+  refunds        AddOnRefund[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2266,6 +2272,27 @@ model AddOnHourUsageLog {
 
   @@unique([purchaseId, careVisitId, actionType])
   @@index([purchaseId, createdAt])
+}
+
+model AddOnVisitSchedule {
+  id              String   @id @default(cuid())
+  addOnPurchaseId String
+  weekday         String   // Monday .. Sunday
+  visitTime       String   // Canonical 12-hour IST string, e.g. "08:00 AM"
+  durationMinutes Int      @default(60)
+  assignedEmpId   String?
+  notes           String?  @db.Text
+  isActive        Boolean  @default(true)
+  createdById     String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  addOnPurchase AddOnPurchase @relation(fields: [addOnPurchaseId], references: [id], onDelete: Cascade)
+  assignedEmp   Employee?     @relation("AddOnScheduleEmployee", fields: [assignedEmpId], references: [id], onDelete: SetNull)
+  careVisits    CareVisit[]   @relation("AddOnScheduleVisits")
+
+  @@index([addOnPurchaseId, isActive])
+  @@index([assignedEmpId])
 }
 
 model AddOnRefund {

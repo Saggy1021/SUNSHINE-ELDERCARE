@@ -581,6 +581,13 @@ export function VisitScheduleCalendar({
       );
     }
     const isAdhoc = visit.occurrenceType === "ADHOC" || visit.category === "Ad-hoc";
+    if (visit.isOhaVisit) {
+      return (
+        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-[#091329] text-[#F5D07B] border border-[#B08A4A]">
+          {visit.eventTitle || (visit.addOnSlug === "oha-lite" ? "OHA Lite Visit" : "OHA Visit")}
+        </span>
+      );
+    }
     if (isAdhoc) {
       return (
         <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-purple-100 text-purple-800 border border-purple-200">
@@ -640,6 +647,10 @@ export function VisitScheduleCalendar({
       return "border border-rose-200 bg-rose-50/30 hover:border-rose-300 text-slate-800 shadow-2xs";
     }
 
+    if (visit.isOhaVisit) {
+      return "border border-[#B08A4A]/70 hover:border-[#091329] bg-amber-50/20 shadow-2xs";
+    }
+
     // Scheduled / Confirmed normal visits: retain existing styling
     return "border border-slate-200 hover:border-[#091329]/60 bg-white shadow-2xs";
   };
@@ -665,6 +676,10 @@ export function VisitScheduleCalendar({
 
     if (visit.status === "CANCELLED") {
       return "bg-rose-50 text-rose-800 border border-rose-200 font-medium";
+    }
+
+    if (visit.isOhaVisit) {
+      return "bg-amber-50 text-[#091329] border border-[#B08A4A]/70 font-semibold";
     }
 
     return "bg-slate-100 text-slate-800 border border-slate-200 font-medium";
@@ -1086,6 +1101,11 @@ export function VisitScheduleCalendar({
                               {/* Badges row */}
                               <div className="flex items-center gap-1.5 flex-wrap pr-7">
                                 {renderCategoryBadge(visit)}
+                                {visit.isOhaVisit && visit.addOnPurchaseNumber && (
+                                  <span className="font-mono text-[10px] font-semibold text-[#7A5D28] bg-amber-100/80 border border-amber-300 px-1.5 py-0.2 rounded">
+                                    {visit.addOnPurchaseNumber}
+                                  </span>
+                                )}
                                 {isCoupleVisit && (
                                   <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300">
                                     COUPLE VISIT
@@ -1259,6 +1279,12 @@ export function VisitScheduleCalendar({
                       <div className="space-y-1.5 flex-1 pr-8 sm:pr-10">
                         <div className="flex items-start sm:items-center gap-2 flex-wrap">
                           <div className="space-y-0.5">
+                            {visit.isOhaVisit && (
+                              <span className="block text-[11px] font-bold uppercase tracking-wider text-[#7A5D28]">
+                                {visit.eventTitle || (visit.addOnSlug === "oha-lite" ? "OHA Lite Visit" : "OHA Visit")}
+                                {visit.addOnPurchaseNumber ? ` · ${visit.addOnPurchaseNumber}` : ""}
+                              </span>
+                            )}
                             <span className="block font-bold text-sm text-[#091329] whitespace-normal break-words">
                               {primaryName}
                             </span>
@@ -1438,6 +1464,11 @@ export function VisitScheduleCalendar({
                           >
                             <span className="whitespace-normal break-words leading-tight">
                               {v.isEmergency && <span className="font-bold text-red-600 mr-1">SOS</span>}
+                              {v.isOhaVisit && (
+                                <span className="font-bold text-[#7A5D28] mr-1">
+                                  [{v.eventTitle || (v.addOnSlug === "oha-lite" ? "OHA Lite Visit" : "OHA Visit")}]
+                                </span>
+                              )}
                               {v.isCoupleVisit && <span className="font-bold text-amber-800 mr-1">[COUPLE]</span>}
                               {formatTimeIST(v.scheduledStart)} · {displayNames}
                             </span>
@@ -1483,6 +1514,11 @@ export function VisitScheduleCalendar({
                       <Flame className="h-5 w-5 text-red-500 animate-pulse" /> Emergency Incident Assignment —{" "}
                       {selectedVisit.emergencyClassification?.replace("_", " ") || "CODE RED"}
                     </>
+                  ) : selectedVisit.isOhaVisit ? (
+                    <>
+                      <CalendarDays className="h-5 w-5 text-[#B08A4A]" />
+                      {selectedVisit.eventTitle || (selectedVisit.addOnSlug === "oha-lite" ? "OHA Lite Visit" : "OHA Visit")}
+                    </>
                   ) : (
                     <>
                       <CalendarDays className="h-5 w-5 text-[#B08A4A]" /> Care Visit Details
@@ -1492,7 +1528,9 @@ export function VisitScheduleCalendar({
                 <p className="text-xs text-slate-300 font-mono mt-0.5">
                   {selectedVisit.isEmergency
                     ? `Incident Number: ${selectedVisit.emergencyIncidentNumber || selectedVisit.id}`
-                    : `Visit ID: ${selectedVisit.id}`}
+                    : selectedVisit.isOhaVisit && selectedVisit.addOnPurchaseNumber
+                      ? `Visit ID: ${selectedVisit.id} · Add-on: ${selectedVisit.addOnPurchaseNumber}`
+                      : `Visit ID: ${selectedVisit.id}`}
                 </p>
               </div>
               <button
@@ -1864,6 +1902,14 @@ export function VisitScheduleCalendar({
                     <ExternalLink className="h-3.5 w-3.5" /> View Member Details
                   </Link>
                 ) : null}
+                {selectedVisit.isOhaVisit && (
+                  <Link
+                    href="/admin/add-ons"
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#7A5D28] hover:underline"
+                  >
+                    <CalendarClock className="h-3.5 w-3.5" /> Manage OHA Visits ({selectedVisit.addOnPurchaseNumber || "Add-on"})
+                  </Link>
+                )}
               </div>
 
               {!selectedVisit.isEmergency && canManage && (
