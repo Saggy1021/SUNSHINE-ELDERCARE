@@ -12,10 +12,12 @@ export default function ResetPasswordPage() {
   return (
     <main className="relative flex min-h-screen items-center justify-center overflow-hidden px-5 py-24 sm:px-8">
       <Image
-        src="/images/Warm Apartment Arrival.png"
+        src="/images/warm-apartment-arrival.webp"
         alt="Sunshine Eldercare Atmosphere"
         fill
         priority
+        sizes="100vw"
+        quality={90}
         className="object-cover object-center filter brightness-[0.45] contrast-[1.05]"
       />
       <div className="absolute inset-0 bg-primary/40 backdrop-blur-[2px]" />

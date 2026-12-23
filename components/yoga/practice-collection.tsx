@@ -9,31 +9,31 @@ const coreServices = [
     name: 'Comprehensive Care',
     desc: 'Holistic care management tailored to your specific requirements and health conditions.',
     icon: HeartHandshake,
-    image: '/images/Compassionate Care Over Tea.png',
+    image: '/images/compassionate-care-over-tea.webp',
   },
   {
     name: 'Daily Wellness Calls',
     desc: 'Regular check-ins to monitor health, mood, and provide daily reassurance.',
     icon: PhoneCall,
-    image: '/images/Morning Messages by the Window.png',
+    image: '/images/morning-messages-window.webp',
   },
   {
     name: 'Monthly Senior Staff Visit',
     desc: 'In-person visits by our experienced senior staff to ensure care quality and well-being.',
     icon: UserCheck,
-    image: '/images/Warm Apartment Arrival.png',
+    image: '/images/warm-apartment-arrival.webp',
   },
   {
     name: 'Outdoor Visits',
     desc: 'Accompanied outdoor visits according to plan, assisting with essential errands or social outings.',
     icon: Stethoscope,
-    image: '/images/Morning Walk Companions.png',
+    image: '/images/morning-walk-companions.webp',
   },
   {
     name: '24/7 Emergency Assistance',
     desc: 'Immediate round-the-clock support when you need it most.',
     icon: ShieldAlert,
-    image: '/images/Reassuring Bedside Emergency Pendant.png',
+    image: '/images/reassuring-bedside-pendant.webp',
   },
 ]
 
@@ -65,6 +65,7 @@ export function PracticeCollection({ hideCta = false }: { hideCta?: boolean }) {
                   alt={mainFeatured.name}
                   fill
                   sizes="(max-width: 768px) 100vw, 60vw"
+                  quality={90}
                   className="object-cover object-center transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.04]"
                 />
                 {/* Dark scrim to protect text */}
@@ -102,6 +103,7 @@ export function PracticeCollection({ hideCta = false }: { hideCta?: boolean }) {
                         alt={service.name}
                         fill
                         sizes="(max-width: 768px) 100vw, 40vw"
+                        quality={90}
                         className="object-cover object-center opacity-25 transition-transform duration-700 group-hover:scale-105"
                       />
                       <div className="absolute inset-0 bg-gradient-to-r from-card via-card/90 to-transparent pointer-events-none" />
@@ -141,6 +143,7 @@ export function PracticeCollection({ hideCta = false }: { hideCta?: boolean }) {
                       alt={service.name}
                       fill
                       sizes="(max-width: 768px) 100vw, 50vw"
+                      quality={90}
                       className="object-cover object-center opacity-20 transition-transform duration-700 group-hover:scale-105"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-card via-card/95 to-transparent pointer-events-none" />

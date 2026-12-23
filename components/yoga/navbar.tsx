@@ -76,12 +76,12 @@ export function Navbar({ isAuthenticated: initialAuthenticated = false }: { isAu
         >
           <div className="relative flex size-9 sm:size-11 shrink-0 items-center justify-center rounded-full bg-white/95 p-0.5 ring-1 ring-gold/70 shadow-xs overflow-hidden transition-transform duration-300 group-hover:scale-[1.03]">
             <Image
-              src="/images/emblem-transparent.png"
+              src="/images/emblem-nav.webp"
               alt="Sunshine Eldercare Emblem"
               width={88}
               height={88}
               priority
-              quality={100}
+              quality={90}
               className="size-full object-contain"
             />
           </div>

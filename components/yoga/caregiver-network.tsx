@@ -47,7 +47,7 @@ const caregiverCards: CaregiverCardData[] = [
     subtitle: 'Reliable Diagnostics Closer to Care',
     motto: 'Health Checks Today, Brighter Tomorrows',
     category: 'Diagnostics & Vitals',
-    image: '/images/caregiver-diagnostics.jpg',
+    image: '/images/caregiver-diagnostics.webp',
     icon: Stethoscope,
     badge: 'Certified Phlebotomy Care',
     rating: '4.95',
@@ -70,7 +70,7 @@ const caregiverCards: CaregiverCardData[] = [
     subtitle: 'Move Better, Live Brighter',
     motto: 'Stronger Steps, Happier Days',
     category: 'Rehab & Physical Therapy',
-    image: '/images/caregiver-physiotherapy.jpg',
+    image: '/images/caregiver-physiotherapy.webp',
     icon: Activity,
     badge: 'Licensed Physiotherapists',
     rating: '4.98',
@@ -93,7 +93,7 @@ const caregiverCards: CaregiverCardData[] = [
     subtitle: 'A Brighter, Healthier Tomorrow',
     motto: 'Compassion, Care, Comfort Always',
     category: 'Attendant & Nursing Care',
-    image: '/images/caregiver-bedside.jpg',
+    image: '/images/caregiver-bedside.webp',
     icon: Heart,
     badge: 'Trained Geriatric Attendants',
     rating: '4.97',
@@ -116,7 +116,7 @@ const caregiverCards: CaregiverCardData[] = [
     subtitle: 'Good Health, Happier Tomorrows',
     motto: 'Caring, Connecting, Coordinating',
     category: 'Supervision & Management',
-    image: '/images/caregiver-consultation.jpg',
+    image: '/images/caregiver-consultation.webp',
     icon: ClipboardCheck,
     badge: 'Senior Care Managers',
     rating: '5.0',
@@ -266,6 +266,7 @@ export function CaregiverNetwork() {
                           alt={spotlightCard.motto}
                           fill
                           sizes="(max-width: 1024px) 100vw, 60vw"
+                          quality={90}
                           className="object-cover object-center transition-transform duration-700 group-hover:scale-105"
                         />
                         {/* Scrim strictly at the bottom to protect text on desktop */}
@@ -398,7 +399,8 @@ export function CaregiverNetwork() {
                             src={card.image}
                             alt={card.title}
                             fill
-                            sizes="80px"
+                            sizes="160px"
+                            quality={90}
                             className="object-cover object-center transition-transform duration-500 group-hover:scale-105"
                           />
                         </div>

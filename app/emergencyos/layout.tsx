@@ -58,10 +58,11 @@ export default async function EmergencyOSLayout({
             >
               <div className="relative h-10 w-32 flex items-center justify-start">
                 <Image
-                  src="/images/logo.png"
+                  src="/images/logo.webp"
                   alt="Sunshine Eldercare"
                   width={128}
                   height={38}
+                  quality={90}
                   className="object-contain"
                   priority
                 />

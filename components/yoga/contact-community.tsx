@@ -119,10 +119,11 @@ export function ContactCommunity() {
           <div className="flex flex-col gap-6 lg:col-span-5">
             <Reveal delay={80} variant="image" className="relative h-full flex flex-col justify-between overflow-hidden rounded-sm border-2 border-primary/30 min-h-[420px] shadow-[6px_6px_0_#162850]">
               <Image
-                src="/images/Warm Apartment Arrival.png"
+                src="/images/warm-apartment-arrival.webp"
                 alt="Sunshine Eldercare Welcoming Presence"
                 fill
                 sizes="(max-width: 1024px) 100vw, 480px"
+                quality={90}
                 className="object-cover object-center filter brightness-[0.75]"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-primary/95 via-primary/50 to-transparent" />

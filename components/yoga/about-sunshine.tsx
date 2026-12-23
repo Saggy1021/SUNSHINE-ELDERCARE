@@ -22,10 +22,11 @@ export function AboutSunshine() {
             <div className="relative overflow-hidden rounded-sm border-2 border-primary bg-card p-1.5 sm:p-2 shadow-[5px_5px_0_#162850] sm:shadow-[8px_8px_0_#162850]">
               <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xs bg-muted">
                 <Image
-                  src="/images/about-sunshine.jpg"
+                  src="/images/about-sunshine.webp"
                   alt="Happy senior with a caregiver"
                   fill
                   sizes="(max-width: 1024px) 100vw, 550px"
+                  quality={90}
                   className="object-cover transition-transform duration-700 hover:scale-105"
                 />
               </div>

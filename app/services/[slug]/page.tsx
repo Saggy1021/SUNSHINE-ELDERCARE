@@ -101,10 +101,12 @@ export default async function ServicePage({ params }: PageProps) {
             <div className="relative aspect-[4/5] w-full overflow-hidden rounded-sm border-2 border-primary bg-card p-2 shadow-[6px_6px_0_#162850]">
               <div className="relative h-full w-full overflow-hidden rounded-xs bg-muted">
                 <Image 
-                  src={service.image || '/images/hero-1.png'} 
+                  src={service.image || '/images/compassionate-care-over-tea.webp'} 
                   alt={service.title}
                   fill
+                  priority
                   sizes="(max-width: 1024px) 100vw, 480px"
+                  quality={90}
                   className="object-cover transition-transform duration-700 hover:scale-105"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-primary/70 via-transparent to-transparent" />

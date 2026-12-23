@@ -46,10 +46,12 @@ export default async function SignupPage() {
     <main className="relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-24 sm:px-8">
       {/* Real Photographic Stage Backdrop */}
       <Image
-        src="/images/Sunlit Wicker Chair and Tea Corner.png"
+        src="/images/sunlit-wicker-chair.webp"
         alt="Sunshine Eldercare Atmosphere"
         fill
         priority
+        sizes="100vw"
+        quality={90}
         className="object-cover object-center filter brightness-[0.45] contrast-[1.05]"
       />
       <div className="absolute inset-0 bg-primary/40 backdrop-blur-[2px]" />

@@ -67,10 +67,11 @@ export function Footer({ settings }: { settings?: Record<string, string> }) {
           <div className="lg:col-span-2 space-y-4">
             <div className="flex items-center gap-3">
               <Image
-                src="/images/emblem-transparent.png"
+                src="/images/emblem-nav.webp"
                 alt="Sunshine Eldercare Logo"
                 width={56}
                 height={56}
+                quality={90}
                 className="h-14 w-14 rounded-sm object-cover shadow-sm bg-white p-1 border border-gold/40"
               />
               <span className="font-display text-2xl font-bold tracking-[0.18em] text-ivory">

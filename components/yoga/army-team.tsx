@@ -54,10 +54,11 @@ export function ArmyTeam() {
                 <div className="relative aspect-[5/4] sm:aspect-square w-full overflow-hidden rounded-md border-2 border-primary bg-card p-1 shadow-[6px_6px_0_#162850] sm:shadow-[8px_8px_0_#162850]">
                   <div className="relative h-full w-full overflow-hidden rounded-xs">
                     <Image
-                      src="/images/army-team.jpg"
+                      src="/images/army-team.webp"
                       alt="Retired Army personnel standing together"
                       fill
                       sizes="(max-width: 1024px) 100vw, 540px"
+                      quality={90}
                       className="object-cover object-[center_45%]"
                     />
                     {/* Subtle bottom scrim */}

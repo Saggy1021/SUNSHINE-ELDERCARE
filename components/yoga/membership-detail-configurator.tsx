@@ -238,11 +238,12 @@ export function MembershipDetailConfigurator({
           <div className="group relative overflow-hidden rounded-md border-2 border-primary shadow-[4px_4px_0_#162850] sm:shadow-[6px_6px_0_#162850]">
             <div className="relative aspect-[16/10] sm:aspect-[16/9] w-full">
               <Image
-                src={PLAN_IMAGES[plan.slug] || '/images/care-plan-shield-shine.jpg'}
+                src={PLAN_IMAGES[plan.slug] || '/images/care-plan-shield-shine.webp'}
                 alt={`${plan.name} care plan`}
                 fill
                 priority
-                sizes="(max-width: 1024px) 100vw, 60vw"
+                sizes="(max-width: 768px) 100vw, (max-width: 1200px) 60vw, 900px"
+                quality={90}
                 className="object-cover object-top transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
               />
             </div>

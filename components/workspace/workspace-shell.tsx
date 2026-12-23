@@ -169,10 +169,11 @@ function WorkspaceShellContent({
           <div className="flex items-center gap-2.5 whitespace-nowrap">
             <div className="h-9 w-9 shrink-0 rounded-full bg-white/95 p-0.5 ring-1 ring-gold/60 overflow-hidden flex items-center justify-center">
               <Image
-                src="/images/emblem-transparent.png"
+                src="/images/emblem-nav.webp"
                 alt="Sunshine Eldercare"
                 width={36}
                 height={36}
+                quality={90}
                 className="size-full object-contain"
               />
             </div>

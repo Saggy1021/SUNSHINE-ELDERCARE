@@ -41,7 +41,7 @@ export async function CarePlansSection({ hideHeader = false }: { hideHeader?: bo
         <div className={`${hideHeader ? 'mt-2' : 'mt-12 sm:mt-16'} grid gap-7 sm:gap-8 md:grid-cols-3 items-stretch`}>
           {catalog.map((plan, i) => {
             const singleVariant = plan.variants.find((v) => v.variantType === 'SINGLE')
-            const image = PLAN_IMAGES[plan.slug] || '/images/care-plan-shield-shine.jpg'
+            const image = PLAN_IMAGES[plan.slug] || '/images/care-plan-shield-shine.webp'
             const monthlyDisplay = singleVariant
               ? `${formatINR(singleVariant.monthlyTotal)} / mo`
               : 'View plans'
@@ -72,8 +72,9 @@ export async function CarePlansSection({ hideHeader = false }: { hideHeader?: bo
                       src={image}
                       alt={`${plan.name} care plan`}
                       fill
-                      priority={i === 0}
-                      sizes="(max-width: 768px) 100vw, 380px"
+                      priority
+                      sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 420px"
+                      quality={90}
                       className="object-cover object-center transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-105 membership-card-image"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-primary/95 via-primary/30 to-transparent" />

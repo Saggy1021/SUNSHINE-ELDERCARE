@@ -15,13 +15,13 @@ export function Hero() {
         {/* ================= LAYER 1: BACKGROUND MOUNTAIN ================= */}
         <div className="absolute inset-0 z-0 hero-layer-bg">
           <Image
-            src="/images/bright-sunrise.jpg"
+            src="/images/bright-sunrise.webp"
             alt=""
             aria-hidden="true"
             fill
             priority
             sizes="100vw"
-            quality={75}
+            quality={90}
             className="object-cover object-[center_30%]"
           />
           <div className="absolute inset-0 bg-gradient-to-b from-[#E6EEF5]/60 via-white/20 to-[#FAF9F5]/20 sm:from-[#E6EEF5]/45 sm:via-white/10 sm:to-transparent pointer-events-none" />
@@ -36,12 +36,13 @@ export function Hero() {
             {/* Crisp Anti-Aliased Sun Emblem */}
             <div className="relative size-[300px] lg:size-[430px] drop-shadow-[0_4px_24px_rgba(22,40,80,0.18)]">
               <Image
-                src="/images/emblem-transparent.png"
+                src="/images/emblem-transparent.webp"
                 alt="Sunshine Eldercare Sun Emblem"
                 aria-hidden="true"
                 fill
                 priority
                 sizes="(max-width: 1024px) 300px, 430px"
+                quality={90}
                 className="object-contain"
               />
             </div>
@@ -54,13 +55,13 @@ export function Hero() {
         {/* ================= LAYER 4: FOREGROUND MOUNTAIN OCCLUSION ================= */}
         <div className="absolute inset-0 z-30 pointer-events-none hero-layer-fg">
           <Image
-            src="/images/bright-sunrise-foreground.png"
+            src="/images/bright-sunrise-foreground.webp"
             alt=""
             aria-hidden="true"
             fill
             priority
             sizes="100vw"
-            quality={75}
+            quality={90}
             className="object-cover object-[center_30%]"
           />
         </div>
