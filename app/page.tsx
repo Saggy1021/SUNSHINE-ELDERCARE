@@ -10,7 +10,17 @@ import { CarePlansSection } from "@/components/yoga/care-plans-section"
 import { ContactCommunity } from "@/components/yoga/contact-community"
 import { TestimonialsSection, FaqsSection } from "@/components/yoga/cms-sections"
 
+import type { Metadata } from "next"
+import { buildPublicPageMetadata } from "@/lib/seo"
+
 export const revalidate = 300
+
+export const metadata: Metadata = buildPublicPageMetadata({
+  title: "Sunshine Eldercare | Premium Senior Care & Home Healthcare in Kolkata, India",
+  description:
+    "Sunshine Eldercare in Kolkata, West Bengal provides 24/7 emergency assistance, home healthcare, retired Army veteran caregivers, and trusted companionship for seniors.",
+  canonicalPath: "/",
+})
 
 export default function Page() {
   return (

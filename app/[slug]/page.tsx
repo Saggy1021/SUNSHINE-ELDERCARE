@@ -2,16 +2,19 @@ import { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { CmsService } from '@/lib/services/cms'
 import { Eyebrow } from '@/components/yoga/ornaments'
+import { buildPublicPageMetadata } from '@/lib/seo'
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params
   const page = await CmsService.getPageBySlug(slug, true).catch(() => null)
   if (!page) return {}
   
-  return {
+  return buildPublicPageMetadata({
     title: page.seoMetadata?.title || `${page.title} | Sunshine Eldercare`,
-    description: page.seoMetadata?.description || undefined,
-  }
+    description: page.seoMetadata?.description || `${page.title} — Sunshine Eldercare senior care in Kolkata, India.`,
+    canonicalPath: `/${slug}`,
+    noIndex: Boolean(page.seoMetadata?.noIndex),
+  })
 }
 
 export default async function DynamicCmsPage({ params }: { params: Promise<{ slug: string }> }) {

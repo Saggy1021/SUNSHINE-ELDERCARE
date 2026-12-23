@@ -6,6 +6,7 @@ import { VerifyEmailForm } from "./verify-email-form"
 export const metadata: Metadata = {
   title: "Verify Email | Sunshine Eldercare",
   description: "Verify your email address for Sunshine Eldercare.",
+  robots: { index: false, follow: false },
 }
 
 export default function VerifyEmailPage() {

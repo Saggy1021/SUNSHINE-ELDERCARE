@@ -6,6 +6,7 @@ import { LoginForm } from "./login-form"
 export const metadata: Metadata = {
   title: "Login | Sunshine Eldercare",
   description: "Login to your Sunshine Eldercare member dashboard.",
+  robots: { index: false, follow: false },
 }
 
 export default function LoginPage() {

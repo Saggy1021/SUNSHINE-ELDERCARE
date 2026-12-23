@@ -8,6 +8,7 @@ import Link from 'next/link'
 import type { Metadata } from 'next'
 import { db } from '@/lib/db'
 import { getAddOnCatalogCore } from '@/lib/services/add-ons/catalog'
+import { buildPublicPageMetadata } from '@/lib/seo'
 
 // ISR with 5-minute edge cache + on-demand tag/path invalidation when plans or add-ons change.
 export const revalidate = 300
@@ -34,10 +35,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const catalog = await carePricingService.getCatalog()
   const plan = catalog.find((p) => p.slug === slug)
   if (!plan) return {}
-  return {
-    title: `${plan.name} | Sunshine Eldercare`,
-    description: `View ${plan.name} care plan pricing, included services, and available durations.`,
-  }
+  return buildPublicPageMetadata({
+    title: `${plan.name} Membership Plan | Sunshine Eldercare`,
+    description: `View ${plan.name} senior care plan pricing, included services, optional OHA add-ons, and coverage durations in Kolkata, India.`,
+    canonicalPath: `/membership/${plan.slug}`,
+  })
 }
 
 export default async function CarePlanDetailPage({ params }: Props) {

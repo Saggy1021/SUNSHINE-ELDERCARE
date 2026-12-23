@@ -5,6 +5,7 @@ import { ForgotPasswordForm } from "./forgot-password-form"
 export const metadata: Metadata = {
   title: "Forgot Password | Sunshine Eldercare",
   description: "Reset your Sunshine Eldercare account password.",
+  robots: { index: false, follow: false },
 }
 
 export default function ForgotPasswordPage() {

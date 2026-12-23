@@ -10,6 +10,7 @@ export const dynamic = "force-dynamic"
 export const metadata: Metadata = {
   title: "Sign Up | Sunshine Eldercare",
   description: "Create an account to manage your Sunshine Eldercare services.",
+  robots: { index: false, follow: false },
 }
 
 export default async function SignupPage() {

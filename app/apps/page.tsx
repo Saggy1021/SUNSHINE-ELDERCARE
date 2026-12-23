@@ -10,14 +10,16 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { Mandala } from "@/components/yoga/ornaments";
+import { buildPublicPageMetadata } from "@/lib/seo";
 
 export const revalidate = 300;
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPublicPageMetadata({
   title: "Official Mobile Apps | Sunshine Eldercare",
   description:
     "Download official Android applications for Sunshine Eldercare members and staff. Dedicated eldercare assistance, one-tap emergency SOS, and live visit schedules.",
-};
+  canonicalPath: "/apps",
+});
 
 export default async function AppsDirectoryPage() {
   const apps = await AppsService.getPublishedApps();

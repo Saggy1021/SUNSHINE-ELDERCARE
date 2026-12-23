@@ -6,6 +6,7 @@ import Image from 'next/image'
 import { Reveal } from '@/components/yoga/reveal'
 import { Eyebrow } from '@/components/yoga/ornaments'
 import { CheckCircle2, ArrowLeft } from 'lucide-react'
+import { buildPublicPageMetadata } from '@/lib/seo'
 
 interface PageProps {
   params: Promise<{
@@ -29,10 +30,11 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     }
   }
 
-  return {
-    title: `${service.title} | ${businessData.name}`,
-    description: service.description,
-  }
+  return buildPublicPageMetadata({
+    title: `${service.title} — Senior Care Program | ${businessData.name}`,
+    description: `${service.description} Structured senior support in Kolkata, West Bengal by Sunshine Eldercare.`,
+    canonicalPath: `/services/${service.slug}`,
+  })
 }
 
 export default async function ServicePage({ params }: PageProps) {

@@ -1,10 +1,12 @@
 import { Metadata } from 'next'
 import { Eyebrow } from '@/components/yoga/ornaments'
+import { buildPublicPageMetadata } from '@/lib/seo'
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPublicPageMetadata({
   title: 'Privacy Policy | Sunshine Eldercare',
-  description: 'Privacy Policy for Sunshine Eldercare services.',
-}
+  description: 'Privacy Policy governing member, family, and service data on https://www.sunshineeldercare.in.',
+  canonicalPath: '/legal/privacy-policy',
+})
 
 export default function PrivacyPolicyPage() {
   return (
@@ -25,7 +27,7 @@ export default function PrivacyPolicyPage() {
             <section className="mb-10">
               <h2 className="text-2xl font-bold mb-4">1. Introduction</h2>
               <p>
-                At Sunshine Eldercare, we respect your privacy and are committed to protecting the personal data of our members. This Privacy Policy explains what information we collect, why we collect it, how it is used, and how it is secured when you use our website (https://sunshineeldercare.in) and associated services.
+                At Sunshine Eldercare, we respect your privacy and are committed to protecting the personal data of our members. This Privacy Policy explains what information we collect, why we collect it, how it is used, and how it is secured when you use our website (https://www.sunshineeldercare.in) and associated services.
               </p>
             </section>
 
@@ -128,7 +130,7 @@ export default function PrivacyPolicyPage() {
                 <li><strong>Company:</strong> SUNSHINE ELDERCARE</li>
                 <li><strong>Phone:</strong> 8582907723</li>
                 <li><strong>Email:</strong> info.sunshineeldercare@gmail.com</li>
-                <li><strong>Website:</strong> https://sunshineeldercare.in</li>
+                <li><strong>Website:</strong> https://www.sunshineeldercare.in</li>
                 <li><strong>Address:</strong> 1/67 Naktala, N.S.C Bose Road, Kolkata 700047, West Bengal, India</li>
               </ul>
             </section>

@@ -8,10 +8,14 @@ import { Metadata } from "next"
 
 export const revalidate = 1800
 
-export const metadata: Metadata = {
-  title: "Our Services & Programs | Sunshine Eldercare",
-  description: "Explore our comprehensive care options, medical coordination, and structured eldercare programs.",
-}
+import { buildPublicPageMetadata } from "@/lib/seo"
+
+export const metadata: Metadata = buildPublicPageMetadata({
+  title: "Senior Care & Home Healthcare Services in Kolkata | Sunshine Eldercare",
+  description:
+    "Explore Sunshine Eldercare services in Kolkata: 24/7 emergency response, home healthcare coordination, wellness calls, veteran companionship, and bedside support.",
+  canonicalPath: "/services",
+})
 
 export default function ServicesPage() {
   return (

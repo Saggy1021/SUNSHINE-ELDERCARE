@@ -1,10 +1,12 @@
 import { Metadata } from 'next'
 import { Eyebrow } from '@/components/yoga/ornaments'
+import { buildPublicPageMetadata } from '@/lib/seo'
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPublicPageMetadata({
   title: 'Refund & Cancellation Policy | Sunshine Eldercare',
-  description: 'Refund & Cancellation Policy for Sunshine Eldercare services.',
-}
+  description: 'Refund & Cancellation Policy for Sunshine Eldercare membership and service plans.',
+  canonicalPath: '/legal/refund-cancellation',
+})
 
 export default function RefundCancellationPage() {
   return (

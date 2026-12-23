@@ -4,14 +4,19 @@ import { CmsService } from "@/lib/services/cms"
 
 export const revalidate = 300
 
+import { buildPublicPageMetadata } from "@/lib/seo";
+
 export async function generateMetadata(): Promise<Metadata> {
   const page = await CmsService.getPageBySlug('faqs').catch(() => null);
   const seo = page?.seoMetadata;
-  return {
+  return buildPublicPageMetadata({
     title: seo?.title || "Frequently Asked Questions | Sunshine Eldercare",
-    description: seo?.description || "Find answers to common questions about our eldercare services, plans, and emergency response.",
-    ...(seo?.noIndex ? { robots: { index: false, follow: false } } : {}),
-  }
+    description:
+      seo?.description ||
+      "Answers to common questions about Sunshine Eldercare membership plans, 24/7 emergency coordination, home visits, and NRI family onboarding in Kolkata.",
+    canonicalPath: "/faqs",
+    noIndex: Boolean(seo?.noIndex),
+  });
 }
 
 export default async function FAQsPage() {

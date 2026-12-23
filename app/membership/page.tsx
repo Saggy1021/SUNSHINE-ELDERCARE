@@ -5,6 +5,7 @@ import { ShieldCheck, Clock, Sparkles } from 'lucide-react'
 import { Metadata } from 'next'
 
 import { CmsService } from '@/lib/services/cms'
+import { buildPublicPageMetadata } from '@/lib/seo'
 
 // ISR with 5-minute edge cache + tag/path invalidation when plans, add-ons, or FAQs change
 export const revalidate = 300
@@ -12,11 +13,14 @@ export const revalidate = 300
 export async function generateMetadata(): Promise<Metadata> {
   const page = await CmsService.getPageBySlug('membership').catch(() => null);
   const seo = page?.seoMetadata;
-  return {
-    title: seo?.title || 'Membership Plans | Sunshine Eldercare',
-    description: seo?.description || 'View our membership plans tailored to provide essential, comprehensive, and holistic eldercare support.',
-    ...(seo?.noIndex ? { robots: { index: false, follow: false } } : {}),
-  }
+  return buildPublicPageMetadata({
+    title: seo?.title || 'Eldercare Membership Plans in Kolkata | Sunshine Eldercare',
+    description:
+      seo?.description ||
+      'Compare Shield Shine, Semi Shield Shine, and Life Line Care eldercare membership plans in Kolkata with flexible Single and Couple coverage.',
+    canonicalPath: '/membership',
+    noIndex: Boolean(seo?.noIndex),
+  });
 }
 
 export default async function MembershipPage() {
