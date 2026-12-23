@@ -1156,7 +1156,94 @@ async function runTests() {
   );
   assert.ok(recurringSrc.includes("addOnPurchaseId: null"));
 
-  console.log("✅ All 14 OHA Visit Scheduling & Reconciliation Tests PASSED!");
+  // =========================================================================
+  // SCENARIO G: Fortnightly Patterns, 90-Day Horizon & Preferred Schedule UI
+  // =========================================================================
+  assert.strictEqual(liteSummary.statusLabel, "Weekly · Wednesday · 10:30 AM");
+
+  // Create a 12-month OHA purchase (2027-01-01 .. 2027-12-31) with Fortnightly WEEK_1_3
+  const ohaAnnual = await createAddOnPurchaseOrderCore(
+    {
+      userId: "user-member-1",
+      addOnIdOrSlug: "oha",
+      durationMonths: 12,
+      serviceStartDate: "2027-01-01",
+      expiresAt: "2027-12-31",
+      source: "ADMIN_MANUAL",
+      actorUserId: "user-admin-1",
+    },
+    db
+  );
+  const annualPay = await db.payment.create({
+    data: {
+      userId: "user-member-1",
+      invoiceId: ohaAnnual.invoice.id,
+      amount: ohaAnnual.purchase.totalAmount,
+      status: "VERIFIED",
+      provider: "SYSTEM",
+      paymentMethod: "OFFLINE",
+      reference: "IMPS-ANNUAL-01",
+    },
+  });
+  await activateAddOnPurchasesForInvoiceInTx(db, {
+    invoiceId: ohaAnnual.invoice.id,
+    paymentId: annualPay.id,
+    actorUserId: "user-admin-1",
+    now: new Date("2027-01-01T00:00:00Z"),
+  });
+  const annualRaw = state.addOnPurchases.find((p: any) => p.id === ohaAnnual.purchase.id);
+  annualRaw.serviceStartDate = new Date("2027-01-01T00:00:00.000Z");
+  annualRaw.expiresAt = new Date("2027-12-31T00:00:00.000Z");
+
+  // Save Fortnightly Friday 10:30 AM WEEK_1_3 -> Jan 2027 has 5 Fridays (1, 8, 15, 22, 29):
+  // Only W1 (Jan 1) and W3 (Jan 15) in Jan, W1 (Feb 5) and W3 (Feb 19) in Feb, W1 (Mar 5) and W3 (Mar 19) in Mar, bounded at 90 days (2027-04-01)!
+  const saveFortnight = await saveOhaVisitScheduleCore(
+    {
+      purchaseId: ohaAnnual.purchase.id,
+      slots: [
+        {
+          frequency: "FORTNIGHTLY",
+          fortnightPattern: "WEEK_1_3",
+          weekday: "Friday",
+          visitTime: "10:30 AM",
+          durationMinutes: 90,
+          assignedEmpId: "emp-1",
+        },
+      ],
+    },
+    "user-admin-1",
+    db,
+    new Date("2027-01-01T00:00:00Z")
+  );
+  assert.strictEqual(saveFortnight.success, true, saveFortnight.error);
+  const fnVisits = state.careVisits.filter((v: any) => v.addOnPurchaseId === ohaAnnual.purchase.id);
+  const fnDateKeys = fnVisits.map((v: any) =>
+    new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(v.scheduledStart)
+  );
+  assert.deepStrictEqual(
+    fnDateKeys,
+    ["2027-01-01", "2027-01-15", "2027-02-05", "2027-02-19", "2027-03-05", "2027-03-19"],
+    "Fortnightly WEEK_1_3 must generate W1 & W3 only, skip 5th Friday (Jan 29), and stay bounded by 90-day horizon"
+  );
+
+  const annualHydrated = await db.addOnPurchase.findUnique({ where: { id: ohaAnnual.purchase.id } });
+  const fnSummary = summarizeOhaPurchaseSchedule(
+    annualHydrated.visitSchedules,
+    annualHydrated.careVisits
+  );
+  assert.strictEqual(fnSummary.statusLabel, "Fortnightly · Friday · 10:30 AM");
+
+  // Verify Preferred Care Visit Schedule UI pattern shared cleanly in both modals
+  const manageModalSrc = fs.readFileSync(
+    path.join(root, "components/admin/add-ons/ManageOhaVisitsModal.tsx"),
+    "utf8"
+  );
+  assert.ok(adminClientSrc.includes("RecurringCareScheduleSelector"));
+  assert.ok(manageModalSrc.includes("RecurringCareScheduleSelector"));
+  assert.ok(adminClientSrc.includes("FORTNIGHTLY_PATTERN_LABELS"));
+  assert.ok(manageModalSrc.includes("FORTNIGHTLY_PATTERN_LABELS"));
+
+  console.log("✅ All 16 OHA Visit Scheduling, Fortnightly & Reconciliation Tests PASSED!");
 }
 
 runTests().catch((err) => {

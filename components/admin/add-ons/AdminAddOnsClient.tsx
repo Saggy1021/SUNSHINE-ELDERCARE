@@ -12,6 +12,7 @@ import {
   Download,
   Edit3,
   FileText,
+  Info,
   Layers,
   PackagePlus,
   Plus,
@@ -42,6 +43,8 @@ import {
   ManageOhaVisitsModal,
   type ManageOhaSlotRow,
 } from "@/components/admin/add-ons/ManageOhaVisitsModal";
+import RecurringCareScheduleSelector from "@/components/admin/members/RecurringCareScheduleSelector";
+import { FORTNIGHTLY_PATTERN_LABELS } from "@/lib/services/preferred-schedule";
 
 function getTodayIstKey(): string {
   return new Intl.DateTimeFormat("en-CA", {
@@ -183,6 +186,8 @@ export interface SerializedAdminAddOnsData {
     }>;
     visitSchedules: Array<{
       id: string;
+      frequency?: "WEEKLY" | "FORTNIGHTLY";
+      fortnightPattern?: "WEEK_1_3" | "WEEK_2_4" | null;
       weekday: string;
       visitTime: string;
       durationMinutes: number;
@@ -337,9 +342,16 @@ export function AdminAddOnsClient({
   const [manualAdminRemarks, setManualAdminRemarks] = useState("");
   const [manualMarkPaid, setManualMarkPaid] = useState(false);
   const [manualPayRef, setManualPayRef] = useState("");
-  const [manualScheduleEnabled, setManualScheduleEnabled] = useState(false);
   const [manualScheduleSlots, setManualScheduleSlots] = useState<ManageOhaSlotRow[]>([
-    { weekday: "Monday", visitTime: "08:00", durationMinutes: 60, assignedEmpId: "", notes: "" },
+    {
+      frequency: "WEEKLY",
+      fortnightPattern: "WEEK_1_3",
+      weekday: "",
+      visitTime: "09:00",
+      durationMinutes: 60,
+      assignedEmpId: "",
+      notes: "",
+    },
   ]);
 
   // Manage OHA Visits modal + Offline Payment Verification modal
@@ -712,6 +724,17 @@ export function AdminAddOnsClient({
       setFeedback({ type: "error", text: manualDateError });
       return;
     }
+    const configuredInitialSlots = manualScheduleSlots
+      .filter((s) => Boolean(s.weekday.trim()))
+      .map((s) => ({
+        frequency: s.frequency,
+        fortnightPattern: s.frequency === "FORTNIGHTLY" ? s.fortnightPattern : null,
+        weekday: s.weekday,
+        visitTime: s.visitTime,
+        durationMinutes: Number(s.durationMinutes) || 60,
+        assignedEmpId: s.assignedEmpId || null,
+        notes: s.notes || null,
+      }));
     setBusy(true);
     setFeedback(null);
     try {
@@ -728,14 +751,8 @@ export function AdminAddOnsClient({
         markVerifiedOffline: manualMarkPaid,
         paymentReference: manualPayRef || null,
         initialScheduleSlots:
-          manualMarkPaid && manualScheduleEnabled
-            ? manualScheduleSlots.map((s) => ({
-                weekday: s.weekday,
-                visitTime: s.visitTime,
-                durationMinutes: Number(s.durationMinutes) || 60,
-                assignedEmpId: s.assignedEmpId || null,
-                notes: s.notes || null,
-              }))
+          manualMarkPaid && configuredInitialSlots.length > 0
+            ? configuredInitialSlots
             : null,
       });
       if (!res.success) {
@@ -749,14 +766,21 @@ export function AdminAddOnsClient({
         setManualAdminRemarks("");
         setManualMarkPaid(false);
         setManualPayRef("");
-        setManualScheduleEnabled(false);
         setManualScheduleSlots([
-          { weekday: "Monday", visitTime: "08:00", durationMinutes: 60, assignedEmpId: "", notes: "" },
+          {
+            frequency: "WEEKLY",
+            fortnightPattern: "WEEK_1_3",
+            weekday: "",
+            visitTime: "09:00",
+            durationMinutes: 60,
+            assignedEmpId: "",
+            notes: "",
+          },
         ]);
         setFeedback({
           type: "success",
           text:
-            manualMarkPaid && manualScheduleEnabled
+            manualMarkPaid && configuredInitialSlots.length > 0
               ? "Add-on purchase assigned, verified, and recurring OHA care visits scheduled."
               : "Add-on purchase created with service validity dates.",
         });
@@ -1216,6 +1240,14 @@ export function AdminAddOnsClient({
                                   ? "Awaiting Payment"
                                   : "Not Scheduled"}
                             </span>
+                            {p.visitSchedules
+                              .filter((vs) => vs.isActive && vs.frequency === "FORTNIGHTLY" && vs.fortnightPattern)
+                              .slice(0, 1)
+                              .map((vs) => (
+                                <div key={vs.id} className="text-[11px] text-amber-800 font-medium">
+                                  {FORTNIGHTLY_PATTERN_LABELS[vs.fortnightPattern || "WEEK_1_3"]}
+                                </div>
+                              ))}
                             {p.scheduleSummary.primaryCaregiverName && (
                               <div className="text-[11px] text-slate-600 truncate max-w-[180px]">
                                 Staff: {p.scheduleSummary.primaryCaregiverName}
@@ -1709,7 +1741,7 @@ export function AdminAddOnsClient({
       {/* MODAL: ASSIGN MANUAL ADD-ON */}
       {showManualModal && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex justify-between items-center border-b pb-3">
               <div>
                 <h3 className="font-bold text-lg text-[#091329]">Assign Add-On Service to Member</h3>
@@ -1942,22 +1974,19 @@ export function AdminAddOnsClient({
               </div>
               </div>
 
-              {/* Step 3: Payment Verification & Optional Recurring Care Visit Schedule */}
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+              {/* Step 3: Payment Verification & Preferred Care Visit Schedule */}
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-4">
                 <div className="text-xs font-bold uppercase tracking-wider text-[#091329]">
-                  Step 3 — Payment Verification & Care Visit Schedule
+                  Step 3 — Payment Verification & Preferred Care Visit Schedule
                 </div>
 
                 {permissions.canVerifyPayment ? (
-                  <div className="space-y-2">
+                  <div className="space-y-2 pb-3 border-b border-slate-200">
                     <label className="flex items-center gap-2 text-xs font-medium text-slate-800 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={manualMarkPaid}
-                        onChange={(e) => {
-                          setManualMarkPaid(e.target.checked);
-                          if (!e.target.checked) setManualScheduleEnabled(false);
-                        }}
+                        onChange={(e) => setManualMarkPaid(e.target.checked)}
                       />
                       Verify offline payment & activate immediately
                     </label>
@@ -1973,80 +2002,102 @@ export function AdminAddOnsClient({
                     )}
                   </div>
                 ) : (
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 pb-2 border-b border-slate-200">
                     Purchase will be saved as Pending Payment until verified by Finance/Admin.
                   </p>
                 )}
 
-                {manualMarkPaid ? (
-                  <div className="pt-2 border-t border-slate-200 space-y-2.5">
-                    <label className="flex items-center gap-2 text-xs font-semibold text-[#091329] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={manualScheduleEnabled}
-                        onChange={(e) => setManualScheduleEnabled(e.target.checked)}
-                      />
-                      Configure recurring Care Visit Schedule now (Optional)
-                    </label>
-                    {manualScheduleEnabled && (
-                      <div className="space-y-2.5">
-                        {manualScheduleSlots.map((slot, idx) => (
-                          <div key={idx} className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-2 text-xs">
-                            <div className="flex justify-between items-center">
-                              <span className="font-semibold text-slate-700">Visit Slot #{idx + 1}</span>
-                              {manualScheduleSlots.length > 1 && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setManualScheduleSlots((prev) => prev.filter((_, i) => i !== idx))
-                                  }
-                                  className="text-rose-600 hover:text-rose-800 inline-flex items-center gap-1 cursor-pointer"
-                                >
-                                  <Trash2 className="h-3 w-3" /> Remove
-                                </button>
-                              )}
-                            </div>
-                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                              <select
-                                value={slot.weekday}
-                                onChange={(e) =>
-                                  setManualScheduleSlots((prev) =>
-                                    prev.map((row, i) => (i === idx ? { ...row, weekday: e.target.value } : row))
-                                  )
-                                }
-                                className="px-2 py-1.5 rounded border border-slate-300 bg-white"
-                              >
-                                {["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].map((d) => (
-                                  <option key={d} value={d}>{d}</option>
-                                ))}
-                              </select>
-                              <input
-                                type="time"
-                                value={slot.visitTime}
-                                onChange={(e) =>
-                                  setManualScheduleSlots((prev) =>
-                                    prev.map((row, i) => (i === idx ? { ...row, visitTime: e.target.value } : row))
-                                  )
-                                }
-                                className="px-2 py-1.5 rounded border border-slate-300 bg-white"
-                              />
+                {/* Preferred Care Visit Schedule (EXACT pattern matching /admin/members/new) */}
+                <div className="space-y-3">
+                  <div className="border-b border-slate-200 pb-2 flex items-center justify-between gap-2">
+                    <h4 className="font-serif text-base text-slate-800 flex items-center gap-2">
+                      <Clock className="h-4 w-4 text-indigo-700" /> Preferred Care Visit Schedule
+                    </h4>
+                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-200/70 text-slate-600">
+                      Optional
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500">
+                    Set the add-on&apos;s recurring care visit frequency, day, and time (IST). When payment is verified and active dates are set, visits are automatically generated across the rolling 90-day horizon.
+                  </p>
+
+                  <div className="space-y-3">
+                    {manualScheduleSlots.map((slot, idx) => (
+                      <div key={idx} className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-3 text-xs">
+                        {manualScheduleSlots.length > 1 && (
+                          <div className="flex justify-between items-center border-b border-slate-100 pb-2">
+                            <span className="font-semibold text-slate-800">Schedule Slot #{idx + 1}</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setManualScheduleSlots((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              className="text-rose-600 hover:text-rose-800 inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Trash2 className="h-3 w-3" /> Remove
+                            </button>
+                          </div>
+                        )}
+
+                        <RecurringCareScheduleSelector
+                          frequency={slot.frequency}
+                          onFrequencyChange={(val) =>
+                            setManualScheduleSlots((prev) =>
+                              prev.map((row, i) => (i === idx ? { ...row, frequency: val } : row))
+                            )
+                          }
+                          fortnightlyPattern={slot.fortnightPattern}
+                          onPatternChange={(val) =>
+                            setManualScheduleSlots((prev) =>
+                              prev.map((row, i) =>
+                                i === idx ? { ...row, fortnightPattern: val } : row
+                              )
+                            )
+                          }
+                          preferredDay={slot.weekday}
+                          onDayChange={(val) =>
+                            setManualScheduleSlots((prev) =>
+                              prev.map((row, i) => (i === idx ? { ...row, weekday: val } : row))
+                            )
+                          }
+                          preferredTime={slot.visitTime}
+                          onTimeChange={(val) =>
+                            setManualScheduleSlots((prev) =>
+                              prev.map((row, i) => (i === idx ? { ...row, visitTime: val } : row))
+                            )
+                          }
+                        />
+
+                        {slot.weekday && (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-700 uppercase tracking-wider mb-1">
+                                Visit Duration
+                              </label>
                               <select
                                 value={slot.durationMinutes}
                                 onChange={(e) =>
                                   setManualScheduleSlots((prev) =>
                                     prev.map((row, i) =>
-                                      i === idx ? { ...row, durationMinutes: Number(e.target.value) } : row
+                                      i === idx
+                                        ? { ...row, durationMinutes: Number(e.target.value) }
+                                        : row
                                     )
                                   )
                                 }
-                                className="px-2 py-1.5 rounded border border-slate-300 bg-white"
+                                className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs"
                               >
-                                <option value={30}>30m</option>
-                                <option value={60}>1h</option>
-                                <option value={90}>1.5h</option>
-                                <option value={120}>2h</option>
-                                <option value={180}>3h</option>
+                                <option value={30}>30 mins (0.5 hr)</option>
+                                <option value={60}>60 mins (1 hr)</option>
+                                <option value={90}>90 mins (1.5 hrs)</option>
+                                <option value={120}>120 mins (2 hrs)</option>
+                                <option value={180}>180 mins (3 hrs)</option>
                               </select>
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-700 uppercase tracking-wider mb-1">
+                                Assigned Employee (Optional)
+                              </label>
                               <select
                                 value={slot.assignedEmpId}
                                 onChange={(e) =>
@@ -2056,38 +2107,58 @@ export function AdminAddOnsClient({
                                     )
                                   )
                                 }
-                                className="px-2 py-1.5 rounded border border-slate-300 bg-white"
+                                className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs"
                               >
-                                <option value="">Unassigned</option>
+                                <option value="">Unassigned (Assign later)</option>
                                 {data.employees.map((emp) => (
                                   <option key={emp.id} value={emp.id}>
-                                    {emp.firstName} {emp.lastName}
+                                    {emp.firstName} {emp.lastName} ({emp.employeeId})
                                   </option>
                                 ))}
                               </select>
                             </div>
                           </div>
-                        ))}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setManualScheduleSlots((prev) => [
-                              ...prev,
-                              { weekday: "Thursday", visitTime: "10:00", durationMinutes: 60, assignedEmpId: "", notes: "" },
-                            ])
-                          }
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#091329] hover:underline cursor-pointer"
-                        >
-                          <Plus className="h-3.5 w-3.5" /> Add Another Weekly Slot
-                        </button>
+                        )}
                       </div>
-                    )}
+                    ))}
                   </div>
-                ) : (
-                  <p className="text-[11px] text-slate-500">
-                    Care visits can be configured via <strong>Manage Visits</strong> immediately after payment verification.
-                  </p>
-                )}
+
+                  {manualScheduleSlots.some((s) => Boolean(s.weekday)) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setManualScheduleSlots((prev) => [
+                          ...prev,
+                          {
+                            frequency: "WEEKLY",
+                            fortnightPattern: "WEEK_1_3",
+                            weekday: "Thursday",
+                            visitTime: "10:00",
+                            durationMinutes: 60,
+                            assignedEmpId: "",
+                            notes: "",
+                          },
+                        ])
+                      }
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#091329] hover:underline cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add Another Weekly / Fortnightly Slot
+                    </button>
+                  )}
+
+                  {!manualMarkPaid && manualScheduleSlots.some((s) => Boolean(s.weekday)) && (
+                    <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-900">
+                      Payment is not yet verified: you can defer scheduling now or configure the schedule immediately after verifying payment via <strong>Manage Visits</strong>.
+                    </div>
+                  )}
+
+                  <div className="p-3 bg-indigo-50/80 border border-indigo-200/80 rounded-lg flex items-start gap-2 text-xs text-indigo-950 leading-relaxed">
+                    <Info className="h-4 w-4 text-indigo-600 shrink-0 mt-0.5" />
+                    <span>
+                      Automated Scheduling: When payment is verified and a Preferred Visit Day is selected, recurring visits populate automatically across the rolling 90-day horizon inside Visit Schedule.
+                    </span>
+                  </div>
+                </div>
               </div>
 
               <div className="flex justify-end gap-2 pt-3 border-t">

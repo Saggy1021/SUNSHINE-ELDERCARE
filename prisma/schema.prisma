@@ -2275,17 +2275,19 @@ model AddOnHourUsageLog {
 }
 
 model AddOnVisitSchedule {
-  id              String   @id @default(cuid())
-  addOnPurchaseId String
-  weekday         String   // Monday .. Sunday
-  visitTime       String   // Canonical 12-hour IST string, e.g. "08:00 AM"
-  durationMinutes Int      @default(60)
-  assignedEmpId   String?
-  notes           String?  @db.Text
-  isActive        Boolean  @default(true)
-  createdById     String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id               String   @id @default(cuid())
+  addOnPurchaseId  String
+  frequency        String   @default("WEEKLY") // WEEKLY | FORTNIGHTLY
+  fortnightPattern String?  // WEEK_1_3 | WEEK_2_4
+  weekday          String   // Monday .. Sunday
+  visitTime        String   // Canonical 12-hour IST string, e.g. "08:00 AM"
+  durationMinutes  Int      @default(60)
+  assignedEmpId    String?
+  notes            String?  @db.Text
+  isActive         Boolean  @default(true)
+  createdById      String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
   addOnPurchase AddOnPurchase @relation(fields: [addOnPurchaseId], references: [id], onDelete: Cascade)
   assignedEmp   Employee?     @relation("AddOnScheduleEmployee", fields: [assignedEmpId], references: [id], onDelete: SetNull)

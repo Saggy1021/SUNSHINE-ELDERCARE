@@ -163,6 +163,15 @@ export default async function AdminAddOnsPage() {
         })),
         visitSchedules: (p.visitSchedules || []).map((vs: any) => ({
           id: vs.id,
+          frequency: (vs.frequency === "FORTNIGHTLY" ? "FORTNIGHTLY" : "WEEKLY") as
+            | "WEEKLY"
+            | "FORTNIGHTLY",
+          fortnightPattern:
+            vs.fortnightPattern === "WEEK_2_4"
+              ? "WEEK_2_4"
+              : vs.fortnightPattern === "WEEK_1_3"
+                ? "WEEK_1_3"
+                : null,
           weekday: vs.weekday,
           visitTime: vs.visitTime,
           durationMinutes: Number(vs.durationMinutes || 60),

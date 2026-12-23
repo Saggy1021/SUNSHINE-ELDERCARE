@@ -1154,6 +1154,11 @@ export function VisitScheduleCalendar({
                                 <Clock className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                                 <span>
                                   {formatTimeIST(visit.scheduledStart)} – {formatTimeIST(visit.scheduledEnd)}
+                                  {visit.isOhaVisit && (
+                                    <span className="ml-1 text-[10px] font-semibold text-[#7A5D28]">
+                                      ({Math.round(((new Date(visit.scheduledEnd).getTime() - new Date(visit.scheduledStart).getTime()) / 3_600_000) * 100) / 100}h)
+                                    </span>
+                                  )}
                                 </span>
                               </div>
 
@@ -1315,6 +1320,11 @@ export function VisitScheduleCalendar({
                           <span className="flex items-center gap-1 font-medium text-slate-700">
                             <Clock className="h-3.5 w-3.5 text-slate-400" />
                             {formatTimeIST(visit.scheduledStart)} – {formatTimeIST(visit.scheduledEnd)}
+                            {visit.isOhaVisit && (
+                              <span className="text-[11px] font-semibold text-[#7A5D28]">
+                                ({Math.round(((new Date(visit.scheduledEnd).getTime() - new Date(visit.scheduledStart).getTime()) / 3_600_000) * 100) / 100}h)
+                              </span>
+                            )}
                           </span>
                           <span>·</span>
                           <span className="flex items-center gap-1">

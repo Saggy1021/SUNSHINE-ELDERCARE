@@ -6,6 +6,7 @@ import {
   to24HourTime,
   PREFERRED_VISIT_DAYS,
 } from "@/lib/services/preferred-schedule";
+import { RecurringSchedulerService } from "@/lib/services/recurring-scheduler";
 import {
   formatDateKey,
   parseISTDateTimeToUTC,
@@ -22,6 +23,8 @@ import { deductAddOnHoursOnVisitCompletionInTx } from "./purchases";
 
 export interface OhaScheduleSlotInput {
   id?: string | null;
+  frequency?: "WEEKLY" | "FORTNIGHTLY" | string | null;
+  fortnightPattern?: "WEEK_1_3" | "WEEK_2_4" | string | null;
   weekday: string;
   visitTime: string; // e.g. "08:00 AM" or "08:00"
   durationMinutes: number;
@@ -34,6 +37,7 @@ export interface SaveOhaVisitScheduleInput {
   slots: OhaScheduleSlotInput[];
   effectiveStartDate?: string | Date | null;
   effectiveEndDate?: string | Date | null;
+  horizonDays?: number;
   confirmFutureVisitUpdates?: boolean;
   includePastOccurrences?: boolean;
 }
@@ -112,16 +116,21 @@ export function summarizeOhaPurchaseSchedule(
 
   let statusLabel = "Not Scheduled";
   if (activeSlots.length === 1) {
-    statusLabel = `${activeSlots[0].weekday} · ${activeSlots[0].visitTime}`;
+    const slot = activeSlots[0];
+    const freqLabel =
+      String(slot.frequency || "WEEKLY").toUpperCase() === "FORTNIGHTLY"
+        ? "Fortnightly"
+        : "Weekly";
+    statusLabel = `${freqLabel} · ${slot.weekday} · ${slot.visitTime}`;
   } else if (activeSlots.length > 1) {
     statusLabel = "Multiple Visits Scheduled";
   } else if (upcomingVisits.length === 1) {
     const d = new Date(upcomingVisits[0].scheduledStart);
     const ist = new Date(d.getTime() + 5.5 * 3_600_000);
-    const wd = PREFERRED_VISIT_DAYS[ist.getUTCDay()] || "Scheduled";
+    const wd = PREFERRED_VISIT_DAYS[(ist.getUTCDay() + 6) % 7] || "Scheduled";
     const hh = String(ist.getUTCHours()).padStart(2, "0");
     const mm = String(ist.getUTCMinutes()).padStart(2, "0");
-    statusLabel = `${wd} · ${normalize12HourTime(`${hh}:${mm}`) || `${hh}:${mm}`}`;
+    statusLabel = `Adhoc · ${wd} · ${normalize12HourTime(`${hh}:${mm}`) || `${hh}:${mm}`}`;
   } else if (upcomingVisits.length > 1) {
     statusLabel = "Multiple Visits Scheduled";
   } else if (completedVisits.length > 0) {
@@ -138,10 +147,13 @@ export function summarizeOhaPurchaseSchedule(
 }
 
 /**
- * Generates timezone-safe IST visit occurrences across [startKey, endKey] inclusive for a weekly slot.
+ * Generates timezone-safe IST visit occurrences across [startKey, endKey] inclusive
+ * for a Weekly or Fortnightly slot (using canonical RecurringSchedulerService week-of-month rules).
  */
 export function generateWeeklyOhaOccurrences(params: {
   slotIndex: number;
+  frequency?: string | null;
+  fortnightPattern?: string | null;
   weekday: string;
   visitTime: string;
   durationMinutes: number;
@@ -159,7 +171,16 @@ export function generateWeeklyOhaOccurrences(params: {
 }> {
   const wdNormalized = normalizeWeekday(params.weekday);
   if (!wdNormalized) return [];
-  const targetDow = WEEKDAY_MAP[wdNormalized.toLowerCase()];
+  const freqNormalized =
+    String(params.frequency || "WEEKLY").toUpperCase() === "FORTNIGHTLY"
+      ? "FORTNIGHTLY"
+      : "WEEKLY";
+  const patternNormalized =
+    freqNormalized === "FORTNIGHTLY"
+      ? String(params.fortnightPattern || "WEEK_1_3").toUpperCase() === "WEEK_2_4"
+        ? "WEEK_2_4"
+        : "WEEK_1_3"
+      : null;
   const parsedTime = timeTo24(params.visitTime);
   if (!parsedTime) return [];
 
@@ -178,9 +199,15 @@ export function generateWeeklyOhaOccurrences(params: {
   let guard = 0;
   while (cursor <= params.endDateKey && guard < 400) {
     guard++;
-    const utcMidnight = parseCalendarDateToUTC(cursor);
-    if (!utcMidnight) break;
-    if (utcMidnight.getUTCDay() === targetDow) {
+    const middayUtc = parseISTDateTimeToUTC(cursor, "12:00");
+    if (
+      RecurringSchedulerService.matchesRecurrencePattern({
+        targetDate: middayUtc,
+        preferredVisitDay: wdNormalized,
+        preferredVisitFrequency: freqNormalized,
+        preferredVisitFortnightlyPattern: patternNormalized,
+      })
+    ) {
       const startTimeStr = `${String(parsedTime.hour24).padStart(2, "0")}:${String(parsedTime.minute).padStart(2, "0")}`;
       const startUtc = parseISTDateTimeToUTC(cursor, startTimeStr);
       const endUtc = new Date(startUtc.getTime() + durationMins * 60_000);
@@ -227,6 +254,8 @@ export async function saveOhaVisitScheduleCore(
   // Validate and normalize every slot
   const normalizedSlots: Array<{
     id?: string | null;
+    frequency: "WEEKLY" | "FORTNIGHTLY";
+    fortnightPattern: "WEEK_1_3" | "WEEK_2_4" | null;
     weekday: (typeof PREFERRED_VISIT_DAYS)[number];
     visitTime: string;
     startMinuteOfDay: number;
@@ -237,6 +266,16 @@ export async function saveOhaVisitScheduleCore(
   }> = [];
 
   for (const rawSlot of input.slots) {
+    const freq: "WEEKLY" | "FORTNIGHTLY" =
+      String(rawSlot.frequency || "WEEKLY").toUpperCase() === "FORTNIGHTLY"
+        ? "FORTNIGHTLY"
+        : "WEEKLY";
+    const pattern: "WEEK_1_3" | "WEEK_2_4" | null =
+      freq === "FORTNIGHTLY"
+        ? String(rawSlot.fortnightPattern || "WEEK_1_3").toUpperCase() === "WEEK_2_4"
+          ? "WEEK_2_4"
+          : "WEEK_1_3"
+        : null;
     const wd = normalizeWeekday(rawSlot.weekday);
     if (!wd) {
       return { success: false, error: `Invalid weekday: ${rawSlot.weekday}` };
@@ -256,21 +295,25 @@ export async function saveOhaVisitScheduleCore(
     const endMin = startMin + durationMinutes;
 
     // Duplicate/overlap guard within the same purchase schedule
-    const dup = normalizedSlots.find(
-      (s) =>
-        s.weekday === wd &&
-        startMin < s.endMinuteOfDay &&
-        endMin > s.startMinuteOfDay
-    );
+    const dup = normalizedSlots.find((s) => {
+      if (s.weekday !== wd) return false;
+      const patternOverlaps =
+        s.frequency === "WEEKLY" ||
+        freq === "WEEKLY" ||
+        s.fortnightPattern === pattern;
+      return patternOverlaps && startMin < s.endMinuteOfDay && endMin > s.startMinuteOfDay;
+    });
     if (dup) {
       return {
         success: false,
-        error: `Duplicate or overlapping weekly slot on ${wd} around ${t.canonical12}.`,
+        error: `Duplicate or overlapping schedule slot on ${wd} around ${t.canonical12}.`,
       };
     }
 
     normalizedSlots.push({
       id: rawSlot.id || null,
+      frequency: freq,
+      fortnightPattern: pattern,
       weekday: wd,
       visitTime: t.canonical12,
       startMinuteOfDay: startMin,
@@ -340,11 +383,18 @@ export async function saveOhaVisitScheduleCore(
     };
   }
 
-  // Only generate/modify visits forward from max(start, today) unless explicitly testing past range
+  // Only generate/modify visits forward from max(start, today) bounded by min(serviceEndDate, start + 90-day rolling horizon)
   const generationStartKey =
     input.includePastOccurrences || purchaseStartKey > todayKey
       ? purchaseStartKey
       : todayKey;
+  const horizonDays = Math.max(1, Math.min(365, input.horizonDays ?? 90));
+  const horizonLimitKey = addDaysToDateKey(
+    generationStartKey > todayKey ? generationStartKey : todayKey,
+    horizonDays
+  );
+  const generationEndKey =
+    purchaseEndKey < horizonLimitKey ? purchaseEndKey : horizonLimitKey;
 
   // Validate active assigned employees & fetch OOS windows
   const empIds = Array.from(
@@ -407,6 +457,8 @@ export async function saveOhaVisitScheduleCore(
   // Check confirmation guard when updating/clearing an existing schedule that affects future scheduled visits
   const prevSlots = (purchase.visitSchedules || []).map((s: any) => ({
     id: s.id,
+    frequency: String(s.frequency || "WEEKLY").toUpperCase(),
+    fortnightPattern: s.fortnightPattern || null,
     weekday: s.weekday,
     visitTime: s.visitTime,
     durationMinutes: s.durationMinutes,
@@ -420,6 +472,8 @@ export async function saveOhaVisitScheduleCore(
       const ns = normalizedSlots[idx];
       return (
         !ns ||
+        ps.frequency !== ns.frequency ||
+        (ps.fortnightPattern || null) !== (ns.fortnightPattern || null) ||
         ps.weekday !== ns.weekday ||
         ps.visitTime !== ns.visitTime ||
         ps.durationMinutes !== ns.durationMinutes ||
@@ -452,16 +506,18 @@ export async function saveOhaVisitScheduleCore(
     assignedEmpId: string | null;
   }> = [];
 
-  if (generationStartKey <= purchaseEndKey) {
+  if (generationStartKey <= generationEndKey) {
     normalizedSlots.forEach((slot, idx) => {
       const items = generateWeeklyOhaOccurrences({
         slotIndex: idx,
+        frequency: slot.frequency,
+        fortnightPattern: slot.fortnightPattern,
         weekday: slot.weekday,
         visitTime: slot.visitTime,
         durationMinutes: slot.durationMinutes,
         assignedEmpId: slot.assignedEmpId,
         startDateKey: generationStartKey,
-        endDateKey: purchaseEndKey,
+        endDateKey: generationEndKey,
       }).filter((occ) => !findSuspendingOutOfStationRequest(occ.dateKey, oosWindows || []));
       prospectiveOccurrences.push(...items);
     });
@@ -594,6 +650,8 @@ export async function saveOhaVisitScheduleCore(
         const createdSlot = await tx.addOnVisitSchedule.create({
           data: {
             addOnPurchaseId: purchase.id,
+            frequency: s.frequency,
+            fortnightPattern: s.fortnightPattern,
             weekday: s.weekday,
             visitTime: s.visitTime,
             durationMinutes: s.durationMinutes,
@@ -735,6 +793,8 @@ export async function saveOhaVisitScheduleCore(
             addOnName: purchase.addOnNameSnapshot,
             previousSchedule: prevSlots,
             newSchedule: normalizedSlots.map((s) => ({
+              frequency: s.frequency,
+              fortnightPattern: s.fortnightPattern,
               weekday: s.weekday,
               visitTime: s.visitTime,
               durationMinutes: s.durationMinutes,

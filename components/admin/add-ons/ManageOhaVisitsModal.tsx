@@ -9,6 +9,7 @@ import {
   Clock,
   Edit2,
   ExternalLink,
+  Info,
   Plus,
   RefreshCw,
   Trash2,
@@ -21,21 +22,17 @@ import {
 } from "@/app/actions/add-ons";
 import { formatCalendarDate } from "@/lib/utils/calendar-date";
 import type { OhaMonthlyHoursMonitor } from "@/lib/services/add-ons/monthly-hours";
-import { to24HourTime } from "@/lib/services/preferred-schedule";
-
-const WEEKDAYS = [
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-  "Sunday",
-] as const;
+import {
+  FORTNIGHTLY_PATTERN_LABELS,
+  to24HourTime,
+} from "@/lib/services/preferred-schedule";
+import RecurringCareScheduleSelector from "@/components/admin/members/RecurringCareScheduleSelector";
 
 export interface ManageOhaSlotRow {
   id?: string | null;
-  weekday: string;
+  frequency: "WEEKLY" | "FORTNIGHTLY";
+  fortnightPattern: "WEEK_1_3" | "WEEK_2_4";
+  weekday: string; // "" for No preference / Not specified, or Monday..Sunday
   visitTime: string; // "HH:MM" 24-hr input value for crisp browser time-picker UX
   durationMinutes: number;
   assignedEmpId: string;
@@ -76,6 +73,8 @@ export interface ManageOhaPurchaseSummary {
   adminRemarks: string | null;
   visitSchedules: Array<{
     id: string;
+    frequency?: "WEEKLY" | "FORTNIGHTLY";
+    fortnightPattern?: "WEEK_1_3" | "WEEK_2_4" | null;
     weekday: string;
     visitTime: string;
     durationMinutes: number;
@@ -112,7 +111,7 @@ function to24Input(raw: string): string {
     const [h, m] = raw.trim().split(":");
     return `${h.padStart(2, "0")}:${m}`;
   }
-  return "08:00";
+  return "09:00";
 }
 
 function formatDateKeyIST(iso: string): string {
@@ -132,14 +131,14 @@ function formatDateKeyIST(iso: string): string {
 
 function formatTimeInputIST(iso: string): string {
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "08:00";
+  if (Number.isNaN(d.getTime())) return "09:00";
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Kolkata",
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
   }).formatToParts(d);
-  const hh = parts.find((p) => p.type === "hour")?.value || "08";
+  const hh = parts.find((p) => p.type === "hour")?.value || "09";
   const mm = parts.find((p) => p.type === "minute")?.value || "00";
   return `${hh === "24" ? "00" : hh}:${mm}`;
 }
@@ -178,6 +177,8 @@ export function ManageOhaVisitsModal({
     purchase.visitSchedules.length > 0
       ? purchase.visitSchedules.map((s) => ({
           id: s.id,
+          frequency: s.frequency === "FORTNIGHTLY" ? "FORTNIGHTLY" : "WEEKLY",
+          fortnightPattern: s.fortnightPattern === "WEEK_2_4" ? "WEEK_2_4" : "WEEK_1_3",
           weekday: s.weekday,
           visitTime: to24Input(s.visitTime),
           durationMinutes: s.durationMinutes || 60,
@@ -186,8 +187,10 @@ export function ManageOhaVisitsModal({
         }))
       : [
           {
-            weekday: "Monday",
-            visitTime: "08:00",
+            frequency: "WEEKLY",
+            fortnightPattern: "WEEK_1_3",
+            weekday: "",
+            visitTime: "09:00",
             durationMinutes: 60,
             assignedEmpId: "",
             notes: "",
@@ -205,7 +208,7 @@ export function ManageOhaVisitsModal({
   // Occurrence single-edit state
   const [editingVisitId, setEditingVisitId] = useState<string | null>(null);
   const [occDate, setOccDate] = useState("");
-  const [occTime, setOccTime] = useState("08:00");
+  const [occTime, setOccTime] = useState("09:00");
   const [occDuration, setOccDuration] = useState(60);
   const [occEmpId, setOccEmpId] = useState("");
   const [occStatus, setOccStatus] = useState("SCHEDULED");
@@ -215,7 +218,9 @@ export function ManageOhaVisitsModal({
 
   const [activeSubTab, setActiveSubTab] = useState<"schedule" | "occurrences" | "logs">("schedule");
 
-  const startKey = formatDateKeyIST(purchase.serviceStartDate || purchase.activatedAt || new Date().toISOString());
+  const startKey = formatDateKeyIST(
+    purchase.serviceStartDate || purchase.activatedAt || new Date().toISOString()
+  );
   const endKey = purchase.expiresAt ? formatDateKeyIST(purchase.expiresAt) : "";
 
   const upcomingVisits = useMemo(
@@ -227,12 +232,30 @@ export function ManageOhaVisitsModal({
   );
 
   const handleSaveRecurring = async (confirmFutureVisitUpdates: boolean) => {
+    const activeConfiguredSlots = slots.filter((s) => Boolean(s.weekday.trim()));
+
+    if (activeConfiguredSlots.length === 0 && purchase.visitSchedules.length === 0) {
+      setErrorMsg(
+        "Please select a Preferred Visit Day (Monday–Sunday) to generate recurring visits, or close if scheduling is deferred."
+      );
+      return;
+    }
+
+    for (const s of activeConfiguredSlots) {
+      if (!s.visitTime) {
+        setErrorMsg("Preferred Visit Time (IST) is required when a Preferred Visit Day is selected.");
+        return;
+      }
+    }
+
     setSaving(true);
     setErrorMsg(null);
     const res = await adminSaveOhaVisitScheduleAction({
       purchaseId: purchase.id,
-      slots: slots.map((s) => ({
+      slots: activeConfiguredSlots.map((s) => ({
         id: s.id || undefined,
+        frequency: s.frequency,
+        fortnightPattern: s.frequency === "FORTNIGHTLY" ? s.fortnightPattern : null,
         weekday: s.weekday,
         visitTime: s.visitTime,
         durationMinutes: Number(s.durationMinutes) || 60,
@@ -253,13 +276,15 @@ export function ManageOhaVisitsModal({
         });
         return;
       }
-      setErrorMsg(res.error || "Failed to save OHA recurring visit schedule.");
+      setErrorMsg(res.error || "Failed to save OHA Preferred Care Visit Schedule.");
       return;
     }
 
     setConfirmationNeeded(null);
     onSaved(
-      `Saved ${slots.length} weekly schedule slot(s) for ${purchase.purchaseNumber} (${(res as any).createdCount || 0} created, ${(res as any).updatedCount || 0} updated).`
+      activeConfiguredSlots.length === 0
+        ? `Cleared future uncompleted recurring schedule for ${purchase.purchaseNumber} while preserving completed records.`
+        : `Saved Preferred Care Visit Schedule for ${purchase.purchaseNumber} (${(res as any).createdCount || 0} created, ${(res as any).updatedCount || 0} updated).`
     );
   };
 
@@ -312,7 +337,7 @@ export function ManageOhaVisitsModal({
           <div>
             <h3 className="font-bold text-base flex items-center gap-2">
               <CalendarClock className="h-5 w-5 text-[#B08A4A]" />
-              Manage OHA Care Visits — {purchase.addOnNameSnapshot}
+              Manage Visits — {purchase.addOnNameSnapshot}
             </h3>
             <p className="text-xs text-slate-300 mt-0.5">
               {purchase.memberName}
@@ -328,7 +353,7 @@ export function ManageOhaVisitsModal({
               href="/admin/schedule"
               className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-[#F5D07B] transition-colors"
             >
-              <ExternalLink className="h-3.5 w-3.5" /> Open Calendar
+              <ExternalLink className="h-3.5 w-3.5" /> Visit Schedule Calendar
             </Link>
             <button
               onClick={onClose}
@@ -426,7 +451,8 @@ export function ManageOhaVisitsModal({
                   : "bg-slate-100 text-slate-700 hover:bg-slate-200"
               }`}
             >
-              Recurring Weekly Schedule ({slots.length} {slots.length === 1 ? "slot" : "slots"})
+              Preferred Care Visit Schedule ({slots.filter((s) => Boolean(s.weekday)).length}{" "}
+              {slots.filter((s) => Boolean(s.weekday)).length === 1 ? "slot" : "slots"})
             </button>
             <button
               type="button"
@@ -452,15 +478,20 @@ export function ManageOhaVisitsModal({
             </button>
           </div>
 
-          {/* SUBTAB 1: RECURRING WEEKLY SCHEDULE */}
+          {/* SUBTAB 1: PREFERRED CARE VISIT SCHEDULE (MATCHING /admin/members/new) */}
           {activeSubTab === "schedule" && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-slate-600">
-                  Configure weekly recurring visit day(s), time, duration, and assigned caregiver.
-                  Visits are generated inside the active purchase period and automatically skip
-                  approved Out-of-Station dates.
-                </p>
+                <div>
+                  <h4 className="font-serif text-base text-slate-900 font-semibold flex items-center gap-2">
+                    <Clock className="h-4 w-4 text-indigo-700" />
+                    Preferred Care Visit Schedule
+                  </h4>
+                  <p className="text-slate-500 mt-0.5">
+                    Set the add-on&apos;s recurring care visit frequency, day, and time (IST).
+                    Occurrences automatically populate across the rolling 90-day horizon within the active service dates.
+                  </p>
+                </div>
                 {canScheduleVisit && (
                   <button
                     type="button"
@@ -468,6 +499,8 @@ export function ManageOhaVisitsModal({
                       setSlots((prev) => [
                         ...prev,
                         {
+                          frequency: "WEEKLY",
+                          fortnightPattern: "WEEK_1_3",
                           weekday: "Thursday",
                           visitTime: "10:00",
                           durationMinutes: 60,
@@ -476,30 +509,63 @@ export function ManageOhaVisitsModal({
                         },
                       ])
                     }
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#B08A4A] text-[#091329] bg-amber-50 hover:bg-amber-100 font-semibold cursor-pointer"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#B08A4A] text-[#091329] bg-amber-50 hover:bg-amber-100 font-semibold cursor-pointer shrink-0"
                   >
-                    <Plus className="h-3.5 w-3.5" /> Add Weekly Slot
+                    <Plus className="h-3.5 w-3.5" /> Add Another Slot
                   </button>
                 )}
               </div>
 
               {slots.length === 0 ? (
-                <div className="p-6 text-center border border-dashed border-slate-300 rounded-xl text-slate-500">
-                  No weekly slots configured. Saving an empty schedule clears future uncompleted
-                  recurring visits while preserving completed records.
+                <div className="p-6 text-center border border-dashed border-slate-300 rounded-xl text-slate-500 space-y-2">
+                  <p>
+                    No schedule slots configured. Saving clears future uncompleted recurring
+                    visits while preserving completed records.
+                  </p>
+                  {canScheduleVisit && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSlots([
+                          {
+                            frequency: "WEEKLY",
+                            fortnightPattern: "WEEK_1_3",
+                            weekday: "",
+                            visitTime: "09:00",
+                            durationMinutes: 60,
+                            assignedEmpId: "",
+                            notes: "",
+                          },
+                        ])
+                      }
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#091329] text-white font-semibold cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Configure Preferred Schedule
+                    </button>
+                  )}
                 </div>
               ) : (
-                <div className="space-y-3">
+                <div className="space-y-4">
                   {slots.map((slot, idx) => (
                     <div
                       key={idx}
-                      className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-3 shadow-2xs"
+                      className="p-5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-4"
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-[#091329]">
-                          Weekly Slot #{idx + 1}
+                      <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                        <span className="font-semibold text-slate-800 flex items-center gap-2">
+                          <span>
+                            {slots.length > 1 ? `Visit Schedule Slot #${idx + 1}` : "Recurring Visit Configuration"}
+                          </span>
+                          {slot.weekday && (
+                            <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-semibold">
+                              {slot.frequency === "FORTNIGHTLY"
+                                ? `Fortnightly (${FORTNIGHTLY_PATTERN_LABELS[slot.fortnightPattern]})`
+                                : "Weekly"}{" "}
+                              · {slot.weekday}
+                            </span>
+                          )}
                         </span>
-                        {canScheduleVisit && (
+                        {canScheduleVisit && (slots.length > 1 || purchase.visitSchedules.length > 0) && (
                           <button
                             type="button"
                             onClick={() =>
@@ -512,53 +578,40 @@ export function ManageOhaVisitsModal({
                         )}
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                        <div>
-                          <label className="block font-semibold text-slate-700 mb-1">
-                            Weekday *
-                          </label>
-                          <select
-                            value={slot.weekday}
-                            disabled={!canScheduleVisit}
-                            onChange={(e) =>
-                              setSlots((prev) =>
-                                prev.map((row, i) =>
-                                  i === idx ? { ...row, weekday: e.target.value } : row
-                                )
-                              )
-                            }
-                            className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
-                          >
-                            {WEEKDAYS.map((day) => (
-                              <option key={day} value={day}>
-                                {day}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
+                      <RecurringCareScheduleSelector
+                        frequency={slot.frequency}
+                        onFrequencyChange={(val) =>
+                          setSlots((prev) =>
+                            prev.map((row, i) => (i === idx ? { ...row, frequency: val } : row))
+                          )
+                        }
+                        fortnightlyPattern={slot.fortnightPattern}
+                        onPatternChange={(val) =>
+                          setSlots((prev) =>
+                            prev.map((row, i) =>
+                              i === idx ? { ...row, fortnightPattern: val } : row
+                            )
+                          )
+                        }
+                        preferredDay={slot.weekday}
+                        onDayChange={(val) =>
+                          setSlots((prev) =>
+                            prev.map((row, i) => (i === idx ? { ...row, weekday: val } : row))
+                          )
+                        }
+                        preferredTime={slot.visitTime}
+                        onTimeChange={(val) =>
+                          setSlots((prev) =>
+                            prev.map((row, i) => (i === idx ? { ...row, visitTime: val } : row))
+                          )
+                        }
+                        readOnly={!canScheduleVisit}
+                      />
 
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1 border-t border-slate-200/80">
                         <div>
-                          <label className="block font-semibold text-slate-700 mb-1">
-                            Start Time (IST) *
-                          </label>
-                          <input
-                            type="time"
-                            value={slot.visitTime}
-                            disabled={!canScheduleVisit}
-                            onChange={(e) =>
-                              setSlots((prev) =>
-                                prev.map((row, i) =>
-                                  i === idx ? { ...row, visitTime: e.target.value } : row
-                                )
-                              )
-                            }
-                            className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block font-semibold text-slate-700 mb-1">
-                            Duration *
+                          <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
+                            Visit Duration (Optional — Monthly Cap: {monitor?.monthlyEntitledHours || 10} hrs/mo)
                           </label>
                           <select
                             value={slot.durationMinutes}
@@ -572,7 +625,7 @@ export function ManageOhaVisitsModal({
                                 )
                               )
                             }
-                            className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
+                            className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl bg-white text-sm text-slate-900"
                           >
                             <option value={30}>30 mins (0.5 hr)</option>
                             <option value={60}>60 mins (1 hr)</option>
@@ -584,8 +637,8 @@ export function ManageOhaVisitsModal({
                         </div>
 
                         <div>
-                          <label className="block font-semibold text-slate-700 mb-1">
-                            Assigned Caregiver
+                          <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
+                            Assigned Employee / Caregiver (Optional)
                           </label>
                           <select
                             value={slot.assignedEmpId}
@@ -597,7 +650,7 @@ export function ManageOhaVisitsModal({
                                 )
                               )
                             }
-                            className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
+                            className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl bg-white text-sm text-slate-900"
                           >
                             <option value="">Unassigned (Assign later)</option>
                             {employees.map((emp) => (
@@ -610,8 +663,8 @@ export function ManageOhaVisitsModal({
                       </div>
 
                       <div>
-                        <label className="block font-semibold text-slate-700 mb-1">
-                          Slot Instructions / Notes (Optional)
+                        <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
+                          Care Instructions / Notes (Optional)
                         </label>
                         <input
                           type="text"
@@ -625,13 +678,20 @@ export function ManageOhaVisitsModal({
                             )
                           }
                           placeholder="e.g. Morning vitals, companion walk, physiotherapy support..."
-                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                          className="w-full px-3.5 py-2 border border-slate-300 rounded-xl bg-white text-sm text-slate-900"
                         />
                       </div>
                     </div>
                   ))}
                 </div>
               )}
+
+              <div className="p-3 bg-indigo-50/80 border border-indigo-200/80 rounded-lg flex items-start gap-2.5 text-xs text-indigo-950 leading-relaxed">
+                <Info className="h-4 w-4 text-indigo-600 shrink-0 mt-0.5" />
+                <span>
+                  Automated Scheduling: Occurrences are populated across the rolling 90-day horizon bounded by the active Service Start and End dates, skip approved Out-of-Station absences, and appear directly inside Visit Schedule Calendar alongside core service visits.
+                </span>
+              </div>
 
               {/* Confirmation Guard Banner */}
               {confirmationNeeded && (
@@ -676,7 +736,7 @@ export function ManageOhaVisitsModal({
                     ) : (
                       <CheckCircle2 className="h-3.5 w-3.5 text-[#F5D07B]" />
                     )}
-                    {saving ? "Saving Schedule..." : "Save Recurring Schedule"}
+                    {saving ? "Saving Schedule..." : "Save Care Visit Schedule"}
                   </button>
                 </div>
               )}
@@ -693,7 +753,7 @@ export function ManageOhaVisitsModal({
                 >
                   <div className="flex items-center justify-between">
                     <h4 className="font-bold text-[#091329]">
-                      Edit Visit Occurrence (Synced with Care Operations Calendar)
+                      Edit Visit Occurrence (Synced Two-Way with Visit Schedule Calendar)
                     </h4>
                     <button
                       type="button"
@@ -716,7 +776,7 @@ export function ManageOhaVisitsModal({
                       />
                     </div>
                     <div>
-                      <label className="block font-semibold text-slate-700 mb-1">Start Time</label>
+                      <label className="block font-semibold text-slate-700 mb-1">Start Time (IST)</label>
                       <input
                         type="time"
                         value={occTime}
@@ -756,7 +816,7 @@ export function ManageOhaVisitsModal({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block font-semibold text-slate-700 mb-1">Assigned Caregiver</label>
+                      <label className="block font-semibold text-slate-700 mb-1">Assigned Employee</label>
                       <select
                         value={occEmpId}
                         onChange={(e) => setOccEmpId(e.target.value)}
@@ -816,10 +876,10 @@ export function ManageOhaVisitsModal({
 
               {purchase.careVisits.length === 0 ? (
                 <div className="p-8 text-center border border-dashed border-slate-300 rounded-xl text-slate-500">
-                  No OHA visits generated yet. Add weekly slot(s) in the Recurring Weekly Schedule tab.
+                  No OHA visits generated yet. Choose a Preferred Visit Day & Time in the Preferred Care Visit Schedule tab.
                 </div>
               ) : (
-                <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <div className="border border-slate-200 rounded-xl overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead className="bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500 border-b border-slate-200">
                       <tr>
@@ -909,7 +969,7 @@ export function ManageOhaVisitsModal({
                   verified hours here.
                 </div>
               ) : (
-                <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <div className="border border-slate-200 rounded-xl overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead className="bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500 border-b border-slate-200">
                       <tr>
@@ -954,7 +1014,7 @@ export function ManageOhaVisitsModal({
         {/* Footer */}
         <div className="px-6 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between shrink-0 text-xs">
           <span className="text-slate-500">
-            Single Source of Truth: All edits reflect immediately on Care Operations Calendar.
+            Single Source of Truth: All edits sync bidirectionally with Visit Schedule Calendar.
           </span>
           <button
             type="button"
