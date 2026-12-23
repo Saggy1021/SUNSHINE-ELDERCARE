@@ -493,12 +493,15 @@ model EmergencyContact {
 }
 
 model Feedback {
-  id       String @id @default(cuid())
-  userId   String
-  category String
-  rating   Int
-  message  String @db.Text
-  status   String @default("SUBMITTED") // SUBMITTED, UNDER_REVIEW, RESPONDED, RESOLVED
+  id                   String    @id @default(cuid())
+  userId               String
+  category             String
+  rating               Int
+  message              String    @db.Text
+  status               String    @default("SUBMITTED") // SUBMITTED, UNDER_REVIEW, RESPONDED, RESOLVED
+  isPublishedOnWebsite Boolean   @default(false)
+  displayOrder         Int?
+  publishedAt          DateTime?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -506,6 +509,7 @@ model Feedback {
   updatedAt DateTime @updatedAt
 
   @@index([status, createdAt])
+  @@index([isPublishedOnWebsite, displayOrder, createdAt])
 }
 
 model Order {

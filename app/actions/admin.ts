@@ -2418,9 +2418,27 @@ export async function updateInquiryStatus(id: string, status: string) {
 export async function getFeedback() {
   await requireReadPermission("FEEDBACK_VIEW")
   return db.feedback.findMany({
-    include: { user: { select: { name: true, email: true } } },
-    orderBy: { createdAt: 'desc' },
-    take: 200,
+    include: {
+      user: {
+        select: {
+          name: true,
+          email: true,
+          memberProfile: {
+            select: {
+              salutation: true,
+              firstName: true,
+              lastName: true,
+            },
+          },
+        },
+      },
+    },
+    orderBy: [
+      { isPublishedOnWebsite: 'desc' },
+      { displayOrder: { sort: 'asc', nulls: 'last' } },
+      { createdAt: 'desc' },
+    ],
+    take: 500,
   })
 }
 
@@ -2429,6 +2447,50 @@ export async function updateFeedbackStatus(id: string, status: string) {
   await db.feedback.update({ where: { id }, data: { status } })
   await logAudit(adminId, "FEEDBACK_STATUS_CHANGED", "Feedback", id, { status })
   revalidatePath('/admin/feedback')
+}
+
+export async function toggleFeedbackWebsitePublish(
+  id: string,
+  isPublishedOnWebsite: boolean,
+  displayOrder?: number | null
+) {
+  const adminId = await requirePermission("FEEDBACK_MANAGE")
+  const {
+    toggleFeedbackWebsitePublishCore,
+    PUBLIC_FEATURED_REVIEWS_TAG,
+  } = await import("@/lib/services/reviews")
+  const updated = await toggleFeedbackWebsitePublishCore({
+    feedbackId: id,
+    isPublishedOnWebsite,
+    displayOrder,
+    actorUserId: adminId,
+  })
+  try { (revalidateTag as any)(PUBLIC_FEATURED_REVIEWS_TAG, "default") } catch {}
+  revalidatePath("/")
+  revalidatePath("/admin/feedback")
+  revalidatePath("/moments-of-care")
+  return updated
+}
+
+export async function updateFeedbackDisplayOrder(
+  id: string,
+  displayOrder: number | null
+) {
+  const adminId = await requirePermission("FEEDBACK_MANAGE")
+  const {
+    updateFeedbackDisplayOrderCore,
+    PUBLIC_FEATURED_REVIEWS_TAG,
+  } = await import("@/lib/services/reviews")
+  const updated = await updateFeedbackDisplayOrderCore({
+    feedbackId: id,
+    displayOrder,
+    actorUserId: adminId,
+  })
+  try { (revalidateTag as any)(PUBLIC_FEATURED_REVIEWS_TAG, "default") } catch {}
+  revalidatePath("/")
+  revalidatePath("/admin/feedback")
+  revalidatePath("/moments-of-care")
+  return updated
 }
 
 // --- Add-Ons ---
