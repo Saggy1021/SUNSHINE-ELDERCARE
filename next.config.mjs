@@ -10,7 +10,11 @@ const nextConfig = {
     ],
   },
   images: {
-    unoptimized: true,
+    formats: ['image/avif', 'image/webp'],
+    minimumCacheTTL: 2678400,
+    remotePatterns: [
+      { protocol: 'https', hostname: '**' },
+    ],
   },
   async headers() {
     const isDev = process.env.NODE_ENV === 'development';

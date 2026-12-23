@@ -51,22 +51,31 @@ function getOptimizedDatabaseUrl(): string | undefined {
   if (!url) return undefined;
 
   try {
-    // When connecting to Supabase PgBouncer / Supavisor pooler, ensure serverless transaction mode:
-    // 1. Port 6543 (Transaction mode) instead of Port 5432 (Session mode with max pool size 15)
+    // When connecting to Supabase PgBouncer / Supavisor pooler (or any Postgres URL with connection_limit=1),
+    // ensure serverless transaction mode and adequate per-instance pool capacity for Promise.all bursts:
+    // 1. Port 6543 (Transaction mode) instead of Port 5432 (Session mode with small pool size)
     // 2. pgbouncer=true to disable prepared statements incompatible with transaction mode
-    // 3. connection_limit=5 allows parallel queries (Promise.all / layout+page) without serial queueing while keeping pool usage bounded
-    if (url.includes('.pooler.supabase.com')) {
-      let optimized = url;
-      if (optimized.includes(':5432/')) {
-        optimized = optimized.replace(':5432/', ':6543/');
+    // 3. connection_limit >= 10 prevents P2024 10s timeouts caused by env vars set to connection_limit=1
+    // 4. pool_timeout=20 gives bounded headroom during cold bursts
+    const isSupabasePooler = url.includes('.pooler.supabase.com');
+    const hasSingleConnectionLimit = url.includes('connection_limit=1') && !/connection_limit=1\d/.test(url);
+
+    if (isSupabasePooler || hasSingleConnectionLimit) {
+      const parsed = new URL(url);
+      if (isSupabasePooler && (!parsed.port || parsed.port === '5432')) {
+        parsed.port = '6543';
       }
-      if (!optimized.includes('pgbouncer=true')) {
-        optimized += (optimized.includes('?') ? '&' : '?') + 'pgbouncer=true';
+      if (isSupabasePooler) {
+        parsed.searchParams.set('pgbouncer', 'true');
       }
-      if (!optimized.includes('connection_limit=')) {
-        optimized += '&connection_limit=5';
+      const currentLimit = Number(parsed.searchParams.get('connection_limit') || '0');
+      if (!Number.isFinite(currentLimit) || currentLimit < 10) {
+        parsed.searchParams.set('connection_limit', '10');
       }
-      return optimized;
+      if (!parsed.searchParams.has('pool_timeout')) {
+        parsed.searchParams.set('pool_timeout', '20');
+      }
+      return parsed.toString();
     }
   } catch (e) {
     console.warn('[db] Failed to optimize DATABASE_URL, using original:', e);

@@ -14,14 +14,14 @@ function readRepoFile(relPath: string): string {
 {
   const dbSrc = readRepoFile("lib/db.ts");
   assert.ok(
-    dbSrc.includes("pgbouncer=true") && dbSrc.includes("connection_limit=5"),
-    "Supabase Transaction Pooler URL must allow concurrent queries (connection_limit=5) instead of connection_limit=1"
+    dbSrc.includes("'pgbouncer', 'true'") && dbSrc.includes("'connection_limit', '10'"),
+    "Supabase Transaction Pooler URL must allow concurrent queries (connection_limit=10) and override connection_limit=1"
   );
   assert.ok(
     !dbSrc.includes("'&connection_limit=1'"),
     "Single-connection serial bottleneck (connection_limit=1) must not remain"
   );
-  console.log("PASS: 1. PgBouncer concurrency limit updated cleanly (connection_limit=5)");
+  console.log("PASS: 1. PgBouncer concurrency limit updated cleanly (connection_limit=10 override)");
 }
 
 // 2. Proxy & Login First-Attempt Reliability

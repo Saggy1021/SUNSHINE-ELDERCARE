@@ -81,6 +81,27 @@ class InMemoryRateLimitStore implements RateLimitStore {
   }
 }
 
+const REDIS_TIMEOUT_MS = 1200;
+
+function withRedisTimeout<T>(promise: Promise<T>, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return new Promise<T>((resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`Upstash Redis ${label} timed out after ${REDIS_TIMEOUT_MS}ms`));
+    }, REDIS_TIMEOUT_MS);
+    promise.then(
+      (val) => {
+        if (timer) clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        if (timer) clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
 class UpstashRedisRateLimitStore implements RateLimitStore {
   private redis: Redis;
 
@@ -102,7 +123,7 @@ class UpstashRedisRateLimitStore implements RateLimitStore {
     const pipeline = this.redis.pipeline();
     pipeline.incr(redisKey);
     pipeline.pttl(redisKey);
-    const results = await pipeline.exec();
+    const results = await withRedisTimeout(pipeline.exec(), 'pipeline.exec');
     
     const count = results[0] as number;
     const pttl = results[1] as number;
@@ -110,7 +131,7 @@ class UpstashRedisRateLimitStore implements RateLimitStore {
     let resetAt = Date.now();
     
     if (count === 1 || pttl === -1) {
-      await this.redis.pexpire(redisKey, windowMs);
+      await withRedisTimeout(this.redis.pexpire(redisKey, windowMs), 'pexpire');
       resetAt += windowMs;
     } else {
       resetAt += (pttl > 0 ? pttl : windowMs);
@@ -123,7 +144,7 @@ class UpstashRedisRateLimitStore implements RateLimitStore {
     const envPrefix = process.env.VERCEL_ENV || process.env.NODE_ENV || 'development';
     const prefix = `${envPrefix}:rate-limit:`;
     const redisKey = `${prefix}${key}`;
-    await this.redis.del(redisKey);
+    await withRedisTimeout(this.redis.del(redisKey), 'del');
   }
 }
 

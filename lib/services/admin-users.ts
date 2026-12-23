@@ -35,7 +35,7 @@ export class AdminUserService {
               (
                 SELECT json_agg(
                   json_build_object(
-                    'id', ur.id,
+                    'id', (ur."userId" || ':' || ur."roleId"),
                     'userId', ur."userId",
                     'roleId', ur."roleId",
                     'role', json_build_object(
