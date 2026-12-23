@@ -1147,8 +1147,8 @@ async function runTests() {
   assert.ok(adminClientSrc.includes('slug === "oha-lite" || slug === "oha"'));
   assert.ok(!adminClientSrc.includes("({a.billingModel})"));
   assert.ok(adminClientSrc.includes("Care Visit Schedule"));
-  assert.ok(adminClientSrc.includes("Manage Visits"));
-  assert.ok(adminClientSrc.includes("Verify Payment"));
+  assert.ok(adminClientSrc.includes("onManageVisits"));
+  assert.ok(adminClientSrc.includes("onVerifyPayment"));
 
   const recurringSrc = fs.readFileSync(
     path.join(root, "lib/services/recurring-scheduler.ts"),
@@ -1243,7 +1243,24 @@ async function runTests() {
   assert.ok(adminClientSrc.includes("FORTNIGHTLY_PATTERN_LABELS"));
   assert.ok(manageModalSrc.includes("FORTNIGHTLY_PATTERN_LABELS"));
 
-  console.log("✅ All 16 OHA Visit Scheduling, Fortnightly & Reconciliation Tests PASSED!");
+  // =========================================================================
+  // SCENARIO H: Slim /admin/members Table Parity, Portal Actions & Banner
+  // =========================================================================
+  const actionsSrc = fs.readFileSync(
+    path.join(root, "components/admin/add-ons/AddOnPurchaseRowActions.tsx"),
+    "utf8"
+  );
+  assert.ok(actionsSrc.includes("createPortal("), "Overflow menu must portal to document.body to avoid overflow clipping");
+  for (const label of ["Manage Visits", "Schedule Visit", "Verify Payment", "Edit", "Hours", "Download PDF", "View Logs", "Refund"]) {
+    assert.ok(actionsSrc.includes(label), `Row action menu must preserve action: ${label}`);
+  }
+  assert.ok(adminClientSrc.includes("AddOnPurchaseRowActions"));
+  assert.ok(adminClientSrc.includes("min-w-[1460px]"));
+  assert.ok(adminClientSrc.includes("Manage OHA Lite and OHA plans"));
+  assert.ok(!adminClientSrc.includes("OHA 10 Hours & Adhoc OHA catalogue"));
+  assert.ok(adminClientSrc.includes('data.taxConfig.gstReviewStatus === "PENDING_REVIEW"'));
+
+  console.log("✅ All 17 OHA Visit Scheduling, Table Parity & Reconciliation Tests PASSED!");
 }
 
 runTests().catch((err) => {

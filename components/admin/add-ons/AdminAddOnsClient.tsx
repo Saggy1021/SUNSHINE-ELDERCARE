@@ -1,15 +1,14 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   BarChart3,
-  CalendarClock,
-  CalendarPlus,
   CheckCircle2,
+  ChevronRight,
   Clock,
-  Download,
   Edit3,
   FileText,
   Info,
@@ -17,11 +16,9 @@ import {
   PackagePlus,
   Plus,
   RefreshCw,
-  RotateCcw,
   Search,
   Settings,
   ShieldCheck,
-  SlidersHorizontal,
   Trash2,
   UserPlus,
 } from "lucide-react";
@@ -43,6 +40,7 @@ import {
   ManageOhaVisitsModal,
   type ManageOhaSlotRow,
 } from "@/components/admin/add-ons/ManageOhaVisitsModal";
+import { AddOnPurchaseRowActions } from "@/components/admin/add-ons/AddOnPurchaseRowActions";
 import RecurringCareScheduleSelector from "@/components/admin/members/RecurringCareScheduleSelector";
 import { FORTNIGHTLY_PATTERN_LABELS } from "@/lib/services/preferred-schedule";
 
@@ -1019,9 +1017,9 @@ export function AdminAddOnsClient({
       {/* Header Row */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Add-On Services & OHA Management</h1>
+          <h1 className="text-2xl font-bold text-slate-900">Add-On Services &amp; OHA Management</h1>
           <p className="text-sm text-slate-500 mt-1">
-            Manage OHA Lite, OHA, OHA 10 Hours & Adhoc OHA catalogue, member purchases, hour balances, GST status, and reports.
+            Manage OHA Lite and OHA plans, member purchases, Care Visit schedules, monthly hour balances, GST status, and reports.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -1049,8 +1047,8 @@ export function AdminAddOnsClient({
         </div>
       </div>
 
-      {/* Legal Tax Compliance Banner */}
-      {(!data.taxConfig.gstRegistered || data.taxConfig.gstReviewStatus === "PENDING_REVIEW") && (
+      {/* Legal Tax Compliance Banner (displays while status is PENDING_REVIEW until an authorised admin marks verified or exempt) */}
+      {data.taxConfig.gstReviewStatus === "PENDING_REVIEW" && (
         <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-3">
             <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
@@ -1157,18 +1155,18 @@ export function AdminAddOnsClient({
         })}
       </div>
 
-      {/* TAB 1: PURCHASES & OPERATIONS */}
+      {/* TAB 1: PURCHASES & OPERATIONS (Wide, slim-row layout matching /admin/members) */}
       {activeTab === "purchases" && (
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-          <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="bg-card rounded-sm border-2 border-primary/20 shadow-[4px_4px_0_#162850] overflow-hidden">
+          <div className="p-4 border-b-2 border-primary/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-muted/40">
             <div className="relative flex-1 max-w-md">
               <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search by Member Name, Member ID, Purchase #, or Add-On..."
-                className="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/15"
+                placeholder="Search by Member Name, MID, Purchase #, or Service..."
+                className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/15"
               />
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -1177,10 +1175,10 @@ export function AdminAddOnsClient({
                   key={st}
                   type="button"
                   onClick={() => setStatusFilter(st)}
-                  className={`px-2.5 py-1.5 rounded-md text-xs font-medium border ${
+                  className={`px-2.5 py-1.5 rounded-md text-xs font-medium border cursor-pointer transition-colors ${
                     statusFilter === st
-                      ? "bg-slate-900 text-white border-slate-900"
-                      : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                      ? "bg-[#091329] text-white border-[#091329]"
+                      : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
                   }`}
                 >
                   {st.replace("_", " ")}
@@ -1189,264 +1187,234 @@ export function AdminAddOnsClient({
             </div>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-200 text-sm">
-              <thead className="bg-slate-50 text-xs font-semibold text-slate-600 uppercase">
+          <div className="overflow-x-auto max-h-[calc(100vh-260px)] overflow-y-auto">
+            <table className="min-w-[1460px] w-full text-left text-xs border-collapse">
+              <thead className="sticky top-0 bg-card/95 backdrop-blur-xs z-10 border-b-2 border-primary/15 text-primary text-[11px] font-bold uppercase tracking-wider shadow-2xs">
                 <tr>
-                  <th className="px-4 py-3 text-left">Purchase #</th>
-                  <th className="px-4 py-3 text-left">Member</th>
-                  <th className="px-4 py-3 text-left">Care Visit Schedule</th>
-                  <th className="px-4 py-3 text-left">Service / Plan</th>
-                  <th className="px-4 py-3 text-left">Validity / Hours</th>
-                  <th className="px-4 py-3 text-right">Amount Breakdown</th>
-                  <th className="px-4 py-3 text-left">Status</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
+                  <th className="px-3.5 py-3 whitespace-nowrap">Purchase #</th>
+                  <th className="px-3.5 py-3 whitespace-nowrap">Member</th>
+                  <th className="px-3.5 py-3 whitespace-nowrap">MID</th>
+                  <th className="px-3.5 py-3 whitespace-nowrap">Service / Plan</th>
+                  <th className="px-3.5 py-3 whitespace-nowrap">Care Visit Schedule</th>
+                  <th className="px-3.5 py-3 whitespace-nowrap">Validity</th>
+                  <th className="px-3.5 py-3 whitespace-nowrap">Hours</th>
+                  <th className="px-3.5 py-3 text-right whitespace-nowrap">Amount</th>
+                  <th className="px-3.5 py-3 whitespace-nowrap">Status</th>
+                  <th className="px-3.5 py-3 text-right whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 bg-white">
                 {filteredPurchases.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
+                    <td colSpan={10} className="px-6 py-12 text-center text-slate-500">
                       No matching add-on purchases found.
                     </td>
                   </tr>
                 ) : (
-                  filteredPurchases.map((p) => (
-                    <tr key={p.id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-3 align-top">
-                        <div className="font-mono text-xs font-semibold text-slate-900">{p.purchaseNumber}</div>
-                        <div className="text-[11px] text-slate-400 mt-0.5">{formatDate(p.purchasedAt)}</div>
-                        <div className="text-[10px] text-slate-400 uppercase">{p.source}</div>
-                      </td>
-                      <td className="px-4 py-3 align-top">
-                        <div className="font-semibold text-slate-900">{p.memberName}</div>
-                        <div className="text-xs font-mono text-slate-500">{p.memberId || "Pending ID"}</div>
-                      </td>
-                      <td className="px-4 py-3 align-top text-xs min-w-[165px]">
-                        {p.billingModel === "RECURRING_DURATION" ? (
-                          <div className="space-y-1">
-                            <span
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
-                                p.scheduleSummary.slotCount > 0
-                                  ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                                  : p.paymentStatus !== "PAID"
-                                    ? "bg-amber-50 text-amber-800 border-amber-200"
-                                    : "bg-slate-100 text-slate-600 border-slate-200"
-                              }`}
-                            >
-                              {p.scheduleSummary.slotCount > 0
-                                ? p.scheduleSummary.statusLabel
-                                : p.paymentStatus !== "PAID"
-                                  ? "Awaiting Payment"
-                                  : "Not Scheduled"}
-                            </span>
-                            {p.visitSchedules
-                              .filter((vs) => vs.isActive && vs.frequency === "FORTNIGHTLY" && vs.fortnightPattern)
-                              .slice(0, 1)
-                              .map((vs) => (
-                                <div key={vs.id} className="text-[11px] text-amber-800 font-medium">
-                                  {FORTNIGHTLY_PATTERN_LABELS[vs.fortnightPattern || "WEEK_1_3"]}
-                                </div>
-                              ))}
-                            {p.scheduleSummary.primaryCaregiverName && (
-                              <div className="text-[11px] text-slate-600 truncate max-w-[180px]">
-                                Staff: {p.scheduleSummary.primaryCaregiverName}
-                              </div>
-                            )}
-                            {p.scheduleSummary.upcomingCount > 0 && (
-                              <div className="text-[11px] text-slate-500">
-                                {p.scheduleSummary.upcomingCount} upcoming visit
-                                {p.scheduleSummary.upcomingCount === 1 ? "" : "s"}
-                              </div>
-                            )}
-                          </div>
-                        ) : (
-                          <div className="text-[11px] text-slate-500">
-                            {p.scheduleSummary.upcomingCount > 0
-                              ? `${p.scheduleSummary.upcomingCount} scheduled visit${
-                                  p.scheduleSummary.upcomingCount === 1 ? "" : "s"
-                                }`
-                              : "On-demand / Ad-hoc"}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 align-top">
-                        <div className="font-medium text-slate-900">{p.addOnNameSnapshot}</div>
-                        <div className="text-xs text-slate-500">
-                          {p.billingModel === "RECURRING_DURATION"
-                            ? `${p.durationMonths || 1} Month(s)`
-                            : p.billingModel === "HOUR_PACKAGE"
-                            ? "10 Hours Package"
-                            : `${p.quantity} Hr(s) Adhoc`}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 align-top text-xs min-w-[190px]">
-                        {p.billingModel === "RECURRING_DURATION" ? (
-                          <div className="space-y-0.5">
-                            {(p.serviceStartDate || p.activatedAt) && (
-                              <div className="text-slate-600">
-                                Start: {formatDate(p.serviceStartDate || p.activatedAt)}
-                              </div>
-                            )}
-                            <div className="font-medium text-slate-800">
-                              End: {formatDate(p.expiresAt)}
-                            </div>
-                            {p.monthlyMonitor && p.monthlyMonitor.isOhaSeries ? (
-                              <div className="mt-1 pt-1 border-t border-slate-100 space-y-0.5 text-[11px]">
-                                <div className="font-semibold text-[#091329]">
-                                  {p.monthlyMonitor.monthlyEntitledHours}h/mo · Left:{" "}
-                                  <span className="text-emerald-700">
-                                    {p.monthlyMonitor.remainingAvailableInPeriod}h
-                                  </span>
-                                </div>
-                                <div className="text-slate-500">
-                                  Done: {p.monthlyMonitor.completedHoursInPeriod}h · Planned:{" "}
-                                  {p.monthlyMonitor.upcomingScheduledHoursInPeriod}h
-                                </div>
-                                {p.monthlyMonitor.packageTotalHours > p.monthlyMonitor.monthlyEntitledHours && (
-                                  <div className="text-slate-400">
-                                    Total: {p.monthlyMonitor.packageRemainingHours}/
-                                    {p.monthlyMonitor.packageTotalHours}h left
-                                  </div>
-                                )}
-                              </div>
-                            ) : (
-                              p.totalHoursPurchased !== null && (
-                                <div className="text-[11px] text-emerald-700 font-semibold">
-                                  {p.hoursRemaining ?? 0} / {p.totalHoursPurchased} hrs left
-                                </div>
-                              )
-                            )}
-                          </div>
-                        ) : p.totalHoursPurchased !== null ? (
-                          <div className="space-y-0.5">
-                            <div className="font-semibold text-slate-900">
-                              {p.hoursRemaining ?? 0} / {p.totalHoursPurchased} hrs left
-                            </div>
-                            <div className="text-slate-400">Used: {p.hoursUsed} hrs</div>
-                            {(p.serviceStartDate || p.expiresAt) && (
-                              <div className="text-[11px] text-slate-500">
-                                {p.serviceStartDate ? `From ${formatDate(p.serviceStartDate)}` : ""}
-                                {p.expiresAt ? `${p.serviceStartDate ? " · " : ""}Until ${formatDate(p.expiresAt)}` : ""}
-                              </div>
-                            )}
-                          </div>
-                        ) : (
-                          <span>—</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 align-top text-right text-xs">
-                        <div className="font-bold text-slate-900">{formatINR(p.totalAmount)}</div>
-                        <div className="text-slate-500">
-                          Base {formatINR(p.baseAmount)}
-                          {p.taxAmount > 0 ? ` + Tax ${formatINR(p.taxAmount)}` : ""}
-                        </div>
-                        <div className="text-[10px] text-slate-400">{p.taxTreatmentSnapshot}</div>
-                      </td>
-                      <td className="px-4 py-3 align-top space-y-1">
-                        <span className={`inline-block px-2 py-0.5 text-[11px] font-semibold rounded-full border ${statusPill(p.status)}`}>
-                          {p.status}
-                        </span>
-                        <div>
-                          <span className={`inline-block px-2 py-0.5 text-[10px] font-medium rounded-full border ${statusPill(p.paymentStatus)}`}>
-                            {p.paymentStatus}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 align-top text-right">
-                        <div className="inline-flex flex-wrap justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setInspectPurchase(p)}
-                            className="px-2 py-1 text-xs rounded border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                  filteredPurchases.map((p) => {
+                    const startDisplay = p.serviceStartDate || p.activatedAt;
+                    const fortnightSlot = p.visitSchedules.find(
+                      (vs) => vs.isActive && vs.frequency === "FORTNIGHTLY" && vs.fortnightPattern
+                    );
+                    const scheduleDisplay =
+                      p.billingModel === "RECURRING_DURATION"
+                        ? p.scheduleSummary.slotCount > 0
+                          ? p.scheduleSummary.statusLabel
+                          : p.paymentStatus !== "PAID"
+                            ? "Awaiting Payment"
+                            : "Not Scheduled"
+                        : p.scheduleSummary.upcomingCount > 0
+                          ? `${p.scheduleSummary.upcomingCount} scheduled visit${
+                              p.scheduleSummary.upcomingCount === 1 ? "" : "s"
+                            }`
+                          : "On-demand / Ad-hoc";
+
+                    const scheduleTitleParts: string[] = [scheduleDisplay];
+                    if (fortnightSlot?.fortnightPattern) {
+                      scheduleTitleParts.push(
+                        FORTNIGHTLY_PATTERN_LABELS[fortnightSlot.fortnightPattern]
+                      );
+                    }
+                    if (p.scheduleSummary.primaryCaregiverName) {
+                      scheduleTitleParts.push(`Staff: ${p.scheduleSummary.primaryCaregiverName}`);
+                    }
+                    if (p.scheduleSummary.upcomingCount > 0) {
+                      scheduleTitleParts.push(`${p.scheduleSummary.upcomingCount} upcoming visit(s)`);
+                    }
+
+                    const hoursPrimary =
+                      p.monthlyMonitor && p.monthlyMonitor.isOhaSeries
+                        ? `${p.monthlyMonitor.monthlyEntitledHours}h/mo · ${p.monthlyMonitor.remainingAvailableInPeriod}h left`
+                        : p.totalHoursPurchased !== null
+                          ? `${p.hoursRemaining ?? 0} / ${p.totalHoursPurchased}h left`
+                          : "—";
+
+                    const hoursTooltip =
+                      p.monthlyMonitor && p.monthlyMonitor.isOhaSeries
+                        ? `Cycle (${p.monthlyMonitor.currentPeriod?.periodLabel || "Current"}): Done ${p.monthlyMonitor.completedHoursInPeriod}h, Planned ${p.monthlyMonitor.upcomingScheduledHoursInPeriod}h, Package ${p.monthlyMonitor.packageRemainingHours}/${p.monthlyMonitor.packageTotalHours}h left`
+                        : p.totalHoursPurchased !== null
+                          ? `Used: ${p.hoursUsed}h | Remaining: ${p.hoursRemaining ?? 0}h of ${p.totalHoursPurchased}h`
+                          : "";
+
+                    const amountBreakdownTitle = `Base ${formatINR(p.baseAmount)}${
+                      p.taxAmount > 0 ? ` + Tax ${formatINR(p.taxAmount)}` : ""
+                    } (${p.taxTreatmentSnapshot})`;
+
+                    return (
+                      <tr key={p.id} className="hover:bg-slate-50/70 transition-colors">
+                        {/* 1. Purchase # */}
+                        <td className="px-3.5 py-2.5 whitespace-nowrap">
+                          <span
+                            className="font-mono text-xs font-semibold text-slate-900"
+                            title={`${p.source} · Purchased ${formatDate(p.purchasedAt)}`}
                           >
-                            Logs
-                          </button>
-                          {permissions.canEditPurchase &&
-                            p.status !== "REFUNDED" &&
-                            p.paymentStatus !== "REFUNDED" && (
-                              <button
-                                type="button"
-                                onClick={() => openEditPurchaseModal(p)}
-                                className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded border border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100 font-medium cursor-pointer"
-                              >
-                                <Edit3 className="h-3 w-3" /> Edit
-                              </button>
-                            )}
-                          {p.invoice && (
-                            <a
-                              href={`/api/invoices/${p.invoice.id}/download`}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded border border-slate-200 hover:bg-slate-100 text-slate-700"
+                            {p.purchaseNumber}
+                          </span>
+                        </td>
+
+                        {/* 2. Member */}
+                        <td className="px-3.5 py-2.5 font-medium text-slate-900 whitespace-nowrap">
+                          <Link
+                            href={`/admin/members/${p.userId}`}
+                            className="inline-flex items-center gap-1 hover:text-[#B08A4A] transition-colors"
+                            title="View Member Details"
+                          >
+                            <span className="font-semibold">{p.memberName}</span>
+                            <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                          </Link>
+                        </td>
+
+                        {/* 3. MID */}
+                        <td className="px-3.5 py-2.5 whitespace-nowrap">
+                          {p.memberId ? (
+                            <Link
+                              href={`/admin/members/${p.userId}`}
+                              className="inline-flex items-center font-mono text-xs font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200/60 px-2 py-0.5 rounded hover:bg-indigo-100 hover:border-indigo-300 transition-colors"
                             >
-                              <Download className="h-3 w-3" /> PDF
-                            </a>
+                              {p.memberId}
+                            </Link>
+                          ) : (
+                            <span className="text-slate-400 font-mono text-xs">Pending</span>
                           )}
-                          {permissions.canVerifyPayment &&
-                            p.paymentStatus !== "PAID" &&
-                            p.status !== "REFUNDED" &&
-                            p.status !== "CANCELLED" && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setVerifyPayPurchase(p);
-                                  setVerifyPayRef("");
-                                  setVerifyPayNotes("");
-                                }}
-                                className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 font-semibold cursor-pointer"
-                              >
-                                <ShieldCheck className="h-3 w-3" /> Verify Payment
-                              </button>
-                            )}
-                          {permissions.canScheduleVisit &&
-                            p.status === "ACTIVE" &&
-                            p.paymentStatus === "PAID" &&
-                            (p.billingModel === "RECURRING_DURATION" ? (
-                              <button
-                                type="button"
-                                onClick={() => setManageVisitsPurchaseId(p.id)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded bg-[#091329] text-[#F5D07B] hover:bg-[#162850] font-semibold cursor-pointer"
-                              >
-                                <CalendarClock className="h-3 w-3" /> Manage Visits
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setSchedulePurchase(p)}
-                                className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded bg-blue-50 border border-blue-200 text-blue-700 hover:bg-blue-100 cursor-pointer"
-                              >
-                                <CalendarPlus className="h-3 w-3" /> Schedule
-                              </button>
-                            ))}
-                          {permissions.canManagePlan && p.totalHoursPurchased !== null && p.paymentStatus === "PAID" && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setAdjustPurchase(p);
-                                setAdjustDelta("1");
-                              }}
-                              className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                        </td>
+
+                        {/* 4. Service / Plan */}
+                        <td className="px-3.5 py-2.5 whitespace-nowrap text-slate-800">
+                          <span className="font-semibold text-slate-900">{p.addOnNameSnapshot}</span>
+                          <span className="text-slate-400 mx-1.5">·</span>
+                          <span className="text-slate-600">
+                            {p.billingModel === "RECURRING_DURATION"
+                              ? `${p.durationMonths || 1} Mo`
+                              : p.billingModel === "HOUR_PACKAGE"
+                                ? "10 Hrs"
+                                : `${p.quantity} Hr${p.quantity > 1 ? "s" : ""}`}
+                          </span>
+                        </td>
+
+                        {/* 5. Care Visit Schedule */}
+                        <td
+                          className="px-3.5 py-2.5 whitespace-nowrap"
+                          title={scheduleTitleParts.join(" · ")}
+                        >
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium border ${
+                              p.billingModel === "RECURRING_DURATION" && p.scheduleSummary.slotCount > 0
+                                ? "bg-emerald-50 text-emerald-800 border-emerald-200/80"
+                                : p.billingModel === "RECURRING_DURATION" && p.paymentStatus !== "PAID"
+                                  ? "bg-amber-50 text-amber-800 border-amber-200/80"
+                                  : "bg-slate-50 text-slate-600 border-slate-200"
+                            }`}
+                          >
+                            {scheduleDisplay}
+                          </span>
+                          {p.scheduleSummary.primaryCaregiverName && (
+                            <span className="ml-2 text-[11px] text-slate-500">
+                              · {p.scheduleSummary.primaryCaregiverName}
+                            </span>
+                          )}
+                        </td>
+
+                        {/* 6. Validity */}
+                        <td className="px-3.5 py-2.5 whitespace-nowrap text-slate-600 font-medium">
+                          {startDisplay || p.expiresAt ? (
+                            <>
+                              {startDisplay ? formatDate(startDisplay) : "—"}
+                              <span className="text-slate-400 mx-1">–</span>
+                              {p.expiresAt ? formatDate(p.expiresAt) : "Open"}
+                            </>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
+
+                        {/* 7. Hours */}
+                        <td
+                          className="px-3.5 py-2.5 whitespace-nowrap font-mono text-slate-700"
+                          title={hoursTooltip}
+                        >
+                          {hoursPrimary}
+                        </td>
+
+                        {/* 8. Amount */}
+                        <td
+                          className="px-3.5 py-2.5 whitespace-nowrap text-right"
+                          title={amountBreakdownTitle}
+                        >
+                          <span className="font-semibold text-slate-900">
+                            {formatINR(p.totalAmount)}
+                          </span>
+                          {p.taxAmount > 0 && (
+                            <span className="ml-1 text-[10px] text-slate-400">+GST</span>
+                          )}
+                        </td>
+
+                        {/* 9. Status (inline horizontal badges) */}
+                        <td className="px-3.5 py-2.5 whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            <span
+                              className={`inline-flex px-2 py-0.5 text-[10px] font-semibold rounded border ${statusPill(
+                                p.status
+                              )}`}
                             >
-                              <SlidersHorizontal className="h-3 w-3" /> Hours
-                            </button>
-                          )}
-                          {permissions.canVerifyPayment && p.paymentStatus === "PAID" && p.status !== "REFUNDED" && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setRefundPurchase(p);
-                                setRefundAmt(String(p.totalAmount));
-                              }}
-                              className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 cursor-pointer"
+                              {p.status}
+                            </span>
+                            <span
+                              className={`inline-flex px-2 py-0.5 text-[10px] font-medium rounded border ${statusPill(
+                                p.paymentStatus
+                              )}`}
                             >
-                              <RotateCcw className="h-3 w-3" /> Refund
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))
+                              {p.paymentStatus}
+                            </span>
+                          </div>
+                        </td>
+
+                        {/* 10. Actions */}
+                        <td className="px-3.5 py-2.5 whitespace-nowrap text-right">
+                          <AddOnPurchaseRowActions
+                            purchase={p}
+                            permissions={permissions}
+                            onManageVisits={() => setManageVisitsPurchaseId(p.id)}
+                            onScheduleSingleVisit={() => setSchedulePurchase(p)}
+                            onVerifyPayment={() => {
+                              setVerifyPayPurchase(p);
+                              setVerifyPayRef("");
+                              setVerifyPayNotes("");
+                            }}
+                            onEdit={() => openEditPurchaseModal(p)}
+                            onAdjustHours={() => {
+                              setAdjustPurchase(p);
+                              setAdjustDelta("1");
+                            }}
+                            onInspectLogs={() => setInspectPurchase(p)}
+                            onRefund={() => {
+                              setRefundPurchase(p);
+                              setRefundAmt(String(p.totalAmount));
+                            }}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
