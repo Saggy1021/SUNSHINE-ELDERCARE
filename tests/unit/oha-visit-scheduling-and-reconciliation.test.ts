@@ -1258,7 +1258,8 @@ async function runTests() {
   assert.ok(adminClientSrc.includes("min-w-[1460px]"));
   assert.ok(adminClientSrc.includes("Manage OHA Lite and OHA plans"));
   assert.ok(!adminClientSrc.includes("OHA 10 Hours & Adhoc OHA catalogue"));
-  assert.ok(adminClientSrc.includes('data.taxConfig.gstReviewStatus === "PENDING_REVIEW"'));
+  assert.ok(!adminClientSrc.includes("Tax Configuration Flagged for Authorised Review"));
+  assert.ok(adminClientSrc.includes("Tax & GST Config"));
 
   console.log("✅ All 17 OHA Visit Scheduling, Table Parity & Reconciliation Tests PASSED!");
 }

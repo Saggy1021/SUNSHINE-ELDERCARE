@@ -1047,30 +1047,6 @@ export function AdminAddOnsClient({
         </div>
       </div>
 
-      {/* Legal Tax Compliance Banner (displays while status is PENDING_REVIEW until an authorised admin marks verified or exempt) */}
-      {data.taxConfig.gstReviewStatus === "PENDING_REVIEW" && (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
-            <div className="text-xs text-amber-900 space-y-1">
-              <p className="font-bold text-sm">
-                Tax Configuration Flagged for Authorised Review ({data.taxConfig.gstReviewStatus.replaceAll("_", " ")})
-              </p>
-              <p>{data.taxConfig.legalNotice}</p>
-            </div>
-          </div>
-          {permissions.canManagePlan && (
-            <button
-              type="button"
-              onClick={() => setActiveTab("tax")}
-              className="shrink-0 rounded-lg border border-amber-400 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
-            >
-              Review Tax Settings
-            </button>
-          )}
-        </div>
-      )}
-
       {feedback && (
         <div
           className={`rounded-xl border px-4 py-3 text-sm flex items-center justify-between ${
