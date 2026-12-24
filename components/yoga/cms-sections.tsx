@@ -1,5 +1,4 @@
 import { Suspense } from "react"
-import { Testimonials } from "./testimonials"
 import { PhilosophyLibrary } from "./philosophy-library"
 import { VerifiedMemberStories } from "./verified-member-stories"
 import { CmsService } from "@/lib/services/cms"
@@ -27,22 +26,9 @@ export function VerifiedMemberStoriesSection() {
   )
 }
 
-export async function TestimonialsServer() {
-  const testimonials = await CmsService.getTestimonials().catch(() => [])
-  return <Testimonials testimonials={testimonials} />
-}
-
 export async function FaqsServer() {
   const faqs = await CmsService.getFaqs().catch(() => [])
   return <PhilosophyLibrary faqs={faqs} />
-}
-
-export function TestimonialsSection() {
-  return (
-    <Suspense fallback={<SectionLoader />}>
-      <TestimonialsServer />
-    </Suspense>
-  )
 }
 
 export function FaqsSection() {

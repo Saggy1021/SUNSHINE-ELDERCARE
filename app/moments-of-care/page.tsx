@@ -1,5 +1,5 @@
 import { DailyRitual } from "@/components/yoga/daily-ritual"
-import { Testimonials } from "@/components/yoga/testimonials"
+import { VerifiedMemberStoriesSection } from "@/components/yoga/cms-sections"
 import { Metadata } from "next"
 import { buildPublicPageMetadata } from "@/lib/seo"
 
@@ -16,7 +16,7 @@ export default function MomentsOfCarePage() {
   return (
     <main className="relative overflow-x-clip min-h-screen pt-24">
       <DailyRitual />
-      <Testimonials />
+      <VerifiedMemberStoriesSection />
     </main>
   )
 }

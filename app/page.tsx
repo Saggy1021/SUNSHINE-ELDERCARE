@@ -8,7 +8,7 @@ import { CaregiverNetwork } from "@/components/yoga/caregiver-network"
 import { EmergencyAssistance } from "@/components/yoga/emergency-assistance"
 import { CarePlansSection } from "@/components/yoga/care-plans-section"
 import { ContactCommunity } from "@/components/yoga/contact-community"
-import { TestimonialsSection, FaqsSection, VerifiedMemberStoriesSection } from "@/components/yoga/cms-sections"
+import { FaqsSection, VerifiedMemberStoriesSection } from "@/components/yoga/cms-sections"
 
 import type { Metadata } from "next"
 import { buildPublicPageMetadata } from "@/lib/seo"
@@ -54,9 +54,6 @@ export default function Page() {
 
       {/* 10. Verified Member Stories (Admin-curated feedback) */}
       <VerifiedMemberStoriesSection />
-      
-      {/* 11. Moments of Care / Testimonials */}
-      <TestimonialsSection />
       
       {/* 11. FAQs */}
       <FaqsSection />
