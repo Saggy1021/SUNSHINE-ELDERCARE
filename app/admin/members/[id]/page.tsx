@@ -13,6 +13,12 @@ import { MemberLifecycleActions } from "@/components/admin/member-lifecycle-acti
 import { MemberIdentityEditor } from "@/components/admin/member-identity-editor"
 import { isSerialExcludedMember } from "@/lib/constants/members"
 import { MemberIdentityService } from "@/lib/services/member-identity"
+import { carePricingService } from "@/lib/services/care-plans"
+import {
+  MemberPlanMigrator,
+  type MigrationCatalogPlan,
+} from "@/components/admin/member-plan-migrator"
+import { getMigrationReasonLabel } from "@/lib/constants/plan-migration"
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -23,7 +29,7 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
   const currentUserId = session?.user?.id;
   const isOwner = session?.user?.email === 'info.sunshineeldercare@gmail.com';
 
-  const [memberResult, oosHistory, escortHistory, addOnPurchases] = await Promise.all([
+  const [memberResult, oosHistory, escortHistory, addOnPurchases, rawCatalog] = await Promise.all([
     getMemberDetails(id),
     db.outOfStationRequest.findMany({
       where: { userId: id },
@@ -53,6 +59,7 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
         invoice: { select: { id: true, invoiceNumber: true, referenceNumber: true } },
       },
     }),
+    carePricingService.getCatalog().catch(() => []),
   ])
   
   if (!memberResult) notFound()
@@ -61,6 +68,47 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
   const currentSubscription = member.subscriptions[0]
   const profile = member.memberProfile
   const isExcluded = isSerialExcludedMember(member)
+  const migrationCatalog: MigrationCatalogPlan[] = (rawCatalog || [])
+    .filter((p: any) => p.active && p.slug !== "internal-razorpay-demo")
+    .map((p: any) => ({
+      id: p.id,
+      slug: p.slug,
+      name: p.name,
+      variants: (p.variants || []).map((v: any) => ({
+        variantType: String(v.variantType).toUpperCase() === "COUPLE" ? "COUPLE" : "SINGLE",
+        monthlyBasePrice: Number(v.monthlyBasePrice || 0),
+        monthlyGst: Number(v.monthlyGst || 0),
+        monthlyTotal: Number(v.monthlyTotal || 0),
+        durations: (v.durations || []).map((d: any) => ({
+          months: Number(d.months),
+          documentedTotal: Number(d.documentedTotal || 0),
+          hasDiscount: Boolean(d.hasDiscount),
+          discountNote: d.discountNote || null,
+        })),
+      })),
+    }))
+  const primaryMemberName = profile?.firstName
+    ? `${profile.salutation || "Mr"} ${profile.firstName} ${profile.lastName || ""}`.trim()
+    : member.name || member.email
+  const spouseDisplayName = [
+    profile?.spouseSalutation?.trim() || null,
+    profile?.spouseFirstName?.trim(),
+    profile?.spouseLastName?.trim(),
+  ]
+    .filter(Boolean)
+    .join(" ")
+  const hasSpouseRecord = Boolean(
+    profile?.spouseFirstName || profile?.spouseLastName || profile?.spouseMobileNumber
+  )
+  const resolveDirectPlanName = (s: any) =>
+    s?.customPlan?.name ||
+    s?.carePlan?.name ||
+    s?.plan?.name ||
+    s?.application?.planNameSnapshot ||
+    null;
+  const siblingNamedPlan =
+    member.subscriptions.map(resolveDirectPlanName).find(Boolean) || null;
+  const planMigrations = (member.auditLogs || []).filter((l: any) => l.action === "PLAN_MIGRATED")
   const hasMemberManage = isOwner || Boolean(
     currentUserId &&
       (await AuthorizationService.can(currentUserId, "MEMBER_MANAGE", session?.user?.email || undefined))
@@ -199,9 +247,21 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
           {/* Spouse / Second Member */}
           {(profile?.spouseFirstName || profile?.spouseLastName || profile?.spouseMobileNumber) && (
             <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
-              <h2 className="text-lg font-semibold text-slate-900 mb-4 border-b border-slate-100 pb-2 flex items-center gap-2">
-                <UserSquare2 className="h-5 w-5 text-amber-600" /> Spouse / Second Member
+              <h2 className="text-lg font-semibold text-slate-900 mb-4 border-b border-slate-100 pb-2 flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2">
+                  <UserSquare2 className="h-5 w-5 text-amber-600" /> Spouse / Second Member
+                </span>
+                {profile.spouseStatus === "INACTIVE" && (
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-200 text-slate-700">
+                    Inactive
+                  </span>
+                )}
               </h2>
+              {profile.spouseStatus === "INACTIVE" && profile.spouseInactiveReason && (
+                <p className="mb-3 text-xs text-amber-800 bg-amber-50 border border-amber-200/80 rounded px-2.5 py-1.5">
+                  Inactive coverage note: {profile.spouseInactiveReason}
+                </p>
+              )}
               <div className="space-y-3">
                 <div>
                   <p className="text-sm font-medium text-slate-500">Name</p>
@@ -412,8 +472,21 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
               <div className="space-y-4">
                 {member.subscriptions.map((sub: any, index: number) => {
                   const isCurrent = index === 0;
-                  const rawPlanName = sub.customPlan ? sub.customPlan.name : (sub.carePlan?.name || "Unknown Plan");
+                  const rawPlanName =
+                    sub.customPlan?.name ||
+                    sub.carePlan?.name ||
+                    sub.plan?.name ||
+                    sub.application?.planNameSnapshot ||
+                    siblingNamedPlan ||
+                    "Membership Record";
                   const fullMembershipName = formatFullMembershipName(rawPlanName, sub.variantType, sub.durationMonths);
+                  const canMigrateSub =
+                    isCurrent &&
+                    hasMemberManage &&
+                    !isExcluded &&
+                    migrationCatalog.length > 0 &&
+                    ["ACTIVE", "EXPIRING", "SCHEDULED", "APPROVED", "PENDING"].includes(sub.status);
+                  const migMeta: any = sub.migrationMetadata || null;
                   return (
                     <div key={sub.id} className={`p-4 rounded-lg border ${isCurrent ? 'border-amber-200 bg-amber-50' : 'border-slate-200 bg-white'} shadow-sm`}>
                       <div className="flex justify-between items-start mb-2">
@@ -433,6 +506,7 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
                           ${sub.status === 'ACTIVE' ? 'bg-emerald-500/10 text-emerald-600' : 
                             sub.status === 'PENDING' ? 'bg-amber-500/10 text-amber-600' :
                             sub.status === 'SCHEDULED' ? 'bg-blue-500/10 text-blue-600' :
+                            sub.status === 'MIGRATED' ? 'bg-violet-500/10 text-violet-700 border border-violet-200/70' :
                             sub.status === 'EXPIRED' ? 'bg-red-500/10 text-red-600' :
                             'bg-slate-500/10 text-slate-600'}`}
                         >
@@ -448,7 +522,37 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
                             currentEndDate={sub.endDate ? sub.endDate.toISOString() : null}
                             durationMonths={sub.durationMonths || 1}
                             status={sub.status}
+                            extraActions={
+                              canMigrateSub ? (
+                                <MemberPlanMigrator
+                                  memberUserId={member.id}
+                                  memberName={primaryMemberName}
+                                  hasSpouse={hasSpouseRecord}
+                                  spouseName={spouseDisplayName || null}
+                                  currentSubscription={{
+                                    id: sub.id,
+                                    planName: rawPlanName,
+                                    carePlanId: sub.carePlanId || null,
+                                    variantType: sub.variantType || null,
+                                    durationMonths: sub.durationMonths || null,
+                                    startDate: sub.startDate ? sub.startDate.toISOString() : null,
+                                    endDate: sub.endDate ? sub.endDate.toISOString() : null,
+                                    status: sub.status,
+                                  }}
+                                  catalog={migrationCatalog}
+                                />
+                              ) : undefined
+                            }
                           />
+                          {sub.migratedFromSubscriptionId && sub.migrationReasonDetails && (
+                            <p className="text-xs text-slate-600 bg-white/80 border border-amber-200/70 rounded px-2.5 py-1.5 mt-2">
+                              <span className="font-semibold text-[#091329]">
+                                {getMigrationReasonLabel(sub.migrationReasonCategory)}:
+                              </span>{" "}
+                              {sub.migrationReasonDetails}
+                              {migMeta?.previousPlanName ? ` (Migrated from ${migMeta.previousPlanName} · ${migMeta.previousTier || ""} ${migMeta.previousDurationMonths || ""}M)` : ""}
+                            </p>
+                          )}
                           {sub.originalEndDate &&
                             sub.endDate &&
                             parseCalendarDateKey(sub.originalEndDate) !== parseCalendarDateKey(sub.endDate) && (
@@ -459,16 +563,66 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
                             )}
                         </>
                       ) : (
-                        (sub.startDate || sub.endDate) && (
-                          <div className="text-xs text-slate-500 flex items-center gap-4 mt-3 pt-3 border-t border-slate-100">
-                            <div className="flex items-center gap-1"><CalendarDays className="h-3.5 w-3.5" /> Start: {sub.startDate?.toLocaleDateString('en-GB') || '?'}</div>
-                            <div className="flex items-center gap-1"><Clock className="h-3.5 w-3.5" /> End: {sub.endDate?.toLocaleDateString('en-GB') || '?'}</div>
-                          </div>
-                        )
+                        <>
+                          {(sub.startDate || sub.endDate) && (
+                            <div className="text-xs text-slate-500 flex items-center gap-4 mt-3 pt-3 border-t border-slate-100">
+                              <div className="flex items-center gap-1"><CalendarDays className="h-3.5 w-3.5" /> Start: {sub.startDate?.toLocaleDateString('en-GB') || '?'}</div>
+                              <div className="flex items-center gap-1"><Clock className="h-3.5 w-3.5" /> End: {sub.endDate?.toLocaleDateString('en-GB') || '?'}</div>
+                            </div>
+                          )}
+                          {sub.status === "MIGRATED" && sub.migrationReasonDetails && (
+                            <p className="text-xs text-violet-800 bg-violet-50/70 border border-violet-200/60 rounded px-2.5 py-1.5 mt-2">
+                              Migrated on {sub.migratedAt ? formatMembershipDate(sub.migratedAt) : "—"} —{" "}
+                              <span className="font-semibold">{getMigrationReasonLabel(sub.migrationReasonCategory)}:</span>{" "}
+                              {sub.migrationReasonDetails}
+                            </p>
+                          )}
+                        </>
                       )}
                     </div>
                   )
                 })}
+              </div>
+            )}
+
+            {planMigrations.length > 0 && (
+              <div className="mt-6 pt-5 border-t border-slate-200">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600 mb-3">
+                  Plan Migration History ({planMigrations.length})
+                </h3>
+                <div className="space-y-2.5">
+                  {planMigrations.map((log: any) => {
+                    const meta: any = log.metadata || {};
+                    return (
+                      <div key={log.id} className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 text-xs space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold text-[#091329]">
+                            {meta.previousPlan || "Previous Plan"} ({meta.previousTier || "—"} · {meta.previousDuration || "—"}M) &rarr;{" "}
+                            {meta.newPlan || "New Plan"} ({meta.newTier || "—"} · {meta.newDuration || "—"}M)
+                          </span>
+                          <span className="text-slate-500">
+                            {new Date(log.createdAt).toLocaleDateString("en-GB", {
+                              day: "2-digit",
+                              month: "short",
+                              year: "numeric",
+                              timeZone: "Asia/Kolkata",
+                            })}
+                          </span>
+                        </div>
+                        <p className="text-slate-700">
+                          <span className="font-semibold">{getMigrationReasonLabel(meta.reasonCategory)}:</span>{" "}
+                          {meta.reasonDetails || "—"}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+                          <span>By: {meta.performedByName || "Administrator"}</span>
+                          {meta.financialAdjustmentNote && (
+                            <span>Adjustment: {meta.financialAdjustmentNote}</span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             )}
           </div>

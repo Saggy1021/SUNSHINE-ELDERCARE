@@ -393,6 +393,13 @@ model Subscription {
   providerSubId       String?   @unique // Provider-independent external reference
   currentPeriodEnd DateTime?
 
+  // Plan Migration Audit & Lineage
+  migratedFromSubscriptionId String?
+  migratedAt                 DateTime?
+  migrationReasonCategory    String?
+  migrationReasonDetails     String?   @db.Text
+  migrationMetadata          Json?
+
   user        User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
   plan        Plan?                  @relation(fields: [planId], references: [id], onDelete: Restrict)
   carePlan    CarePlan?              @relation(fields: [carePlanId], references: [id], onDelete: Restrict)
@@ -675,6 +682,9 @@ model MemberProfile {
   spouseIdProofNumber     String?
   spouseIdProofDocumentId String?         @unique
   spouseIdProofDocument   MemberDocument? @relation("MemberSpouseIdProof", fields: [spouseIdProofDocumentId], references: [id], onDelete: SetNull)
+  spouseStatus            String?         @default("ACTIVE") // ACTIVE | INACTIVE
+  spouseInactiveReason    String?         @db.Text
+  spouseInactivatedAt     DateTime?
 
   // Enrollment Date
   dateOfEnrollment        DateTime?

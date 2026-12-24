@@ -1141,10 +1141,10 @@ export async function updateMembershipDatesCore(
     return { success: false, error: "Subscription record not found." };
   }
 
-  if (subscription.status === "EXPIRED" || subscription.status === "CANCELLED") {
+  if (subscription.status === "EXPIRED" || subscription.status === "CANCELLED" || subscription.status === "MIGRATED") {
     return {
       success: false,
-      error: "Cannot modify historical expired or cancelled membership periods.",
+      error: "Cannot modify historical expired, cancelled, or migrated membership periods.",
     };
   }
 
@@ -2098,7 +2098,13 @@ export async function getMemberDetails(userId: string) {
         }
       },
       subscriptions: {
-        include: { carePlan: true, addOns: { include: { addOn: true } }, customPlan: true },
+        include: {
+          plan: true,
+          carePlan: true,
+          application: { select: { planNameSnapshot: true, carePlanSlug: true } },
+          addOns: { include: { addOn: true } },
+          customPlan: true,
+        },
         orderBy: { createdAt: 'desc' }
       },
       renewalRequests: {

@@ -10,6 +10,7 @@ interface MembershipDateEditorProps {
   currentEndDate: string | null
   durationMonths: number
   status: string
+  extraActions?: React.ReactNode
 }
 
 function calculateClientEndDateIso(startDateStr: string, durationMonths: number): string {
@@ -50,6 +51,7 @@ export function MembershipDateEditor({
   currentEndDate,
   durationMonths,
   status,
+  extraActions,
 }: MembershipDateEditorProps) {
   const [isEditing, setIsEditing] = useState(false)
 
@@ -183,20 +185,23 @@ export function MembershipDateEditor({
               )}
             </div>
           </div>
-          {canEdit && (
-            <button
-              type="button"
-              onClick={() => {
-                setIsEditing(true)
-                setError(null)
-                setSuccess(null)
-              }}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200/60 px-2 py-1 rounded transition-colors self-start sm:self-auto cursor-pointer"
-              title="Edit Membership Dates"
-            >
-              <Edit2 className="h-3 w-3" /> Edit Dates
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            {canEdit && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsEditing(true)
+                  setError(null)
+                  setSuccess(null)
+                }}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200/60 px-2 py-1 rounded transition-colors cursor-pointer"
+                title="Edit Membership Dates"
+              >
+                <Edit2 className="h-3 w-3" /> Edit Dates
+              </button>
+            )}
+            {extraActions}
+          </div>
         </div>
       ) : (
         <div className="space-y-3 bg-white p-3.5 rounded-lg border border-indigo-200 shadow-2xs">
