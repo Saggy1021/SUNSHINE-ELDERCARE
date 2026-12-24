@@ -5,9 +5,11 @@ import `in`.sunshineeldercare.member.data.api.ApiErrorParser
 import `in`.sunshineeldercare.member.data.model.DashboardResponse
 import `in`.sunshineeldercare.member.data.model.DocumentsResponse
 import `in`.sunshineeldercare.member.data.model.MemberComplaintDto
+import `in`.sunshineeldercare.member.data.model.MemberReviewDto
 import `in`.sunshineeldercare.member.data.model.ProfileResponse
 import `in`.sunshineeldercare.member.data.model.ProfileUpdateRequest
 import `in`.sunshineeldercare.member.data.model.SubmitComplaintRequest
+import `in`.sunshineeldercare.member.data.model.SubmitReviewRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -128,4 +130,43 @@ class MemberRepository {
             Result.failure(Exception(msg))
         }
     }
+
+    suspend fun getReviews(): Result<List<MemberReviewDto>> = withContext(Dispatchers.IO) {
+        try {
+            val res = api.getFeedbackHistory()
+            if (res.isSuccessful && res.body()?.success == true) {
+                Result.success(res.body()?.reviews ?: emptyList())
+            } else {
+                val errorMsg = if (res.isSuccessful) {
+                    res.body()?.error ?: "Failed to load reviews"
+                } else {
+                    ApiErrorParser.parse(res, "Failed to load reviews")
+                }
+                Result.failure(Exception(errorMsg))
+            }
+        } catch (e: Exception) {
+            val msg = ApiErrorParser.mapThrowable(e, "Failed to load reviews.")
+            Result.failure(Exception(msg))
+        }
+    }
+
+    suspend fun submitReview(rating: Int, category: String, message: String): Result<MemberReviewDto> =
+        withContext(Dispatchers.IO) {
+            try {
+                val res = api.submitFeedback(SubmitReviewRequest(rating = rating, category = category, message = message))
+                if (res.isSuccessful && res.body()?.success == true && res.body()?.review != null) {
+                    Result.success(res.body()!!.review!!)
+                } else {
+                    val errorMsg = if (res.isSuccessful) {
+                        res.body()?.error ?: "Failed to submit review"
+                    } else {
+                        ApiErrorParser.parse(res, "Failed to submit review")
+                    }
+                    Result.failure(Exception(errorMsg))
+                }
+            } catch (e: Exception) {
+                val msg = ApiErrorParser.mapThrowable(e, "Failed to submit review.")
+                Result.failure(Exception(msg))
+            }
+        }
 }

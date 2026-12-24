@@ -170,7 +170,7 @@ fun MemberActivationScreen(
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = "Enter your canonical Sunshine Eldercare Member ID (e.g. SECD1001PRTY) provided on your membership receipt or welcome email.",
+                                text = "Enter your canonical Sunshine Eldercare Member ID (e.g. SECD1000TAAM) provided on your membership receipt or welcome email.",
                                 style = MaterialTheme.typography.bodyMedium.copy(
                                     color = TextSecondary,
                                     textAlign = TextAlign.Center
@@ -183,7 +183,7 @@ fun MemberActivationScreen(
                                 value = uiState.memberId,
                                 onValueChange = { viewModel.onMemberIdChange(it) },
                                 label = { Text("Canonical Member ID") },
-                                placeholder = { Text("e.g. SECD1001PRTY") },
+                                placeholder = { Text("e.g. SECD1000TAAM") },
                                 leadingIcon = {
                                     Icon(Icons.Default.Badge, contentDescription = null, tint = GoldPrimary)
                                 },

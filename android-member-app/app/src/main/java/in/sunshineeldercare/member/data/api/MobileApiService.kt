@@ -17,6 +17,9 @@ import `in`.sunshineeldercare.member.data.model.SosTriggerResponse
 import `in`.sunshineeldercare.member.data.model.SubmitComplaintRequest
 import `in`.sunshineeldercare.member.data.model.SubmitComplaintResponse
 import `in`.sunshineeldercare.member.data.model.MemberComplaintsResponse
+import `in`.sunshineeldercare.member.data.model.MemberReviewsResponse
+import `in`.sunshineeldercare.member.data.model.SubmitReviewRequest
+import `in`.sunshineeldercare.member.data.model.SubmitReviewResponse
 import `in`.sunshineeldercare.member.data.model.TelemetryRequest
 import `in`.sunshineeldercare.member.data.model.TelemetryResponse
 import `in`.sunshineeldercare.member.data.model.VerifyActivationRequest
@@ -77,4 +80,10 @@ interface MobileApiService {
 
     @POST("api/member/complaints")
     suspend fun submitComplaint(@Body request: SubmitComplaintRequest): Response<SubmitComplaintResponse>
+
+    @GET("api/member/feedback")
+    suspend fun getFeedbackHistory(): Response<MemberReviewsResponse>
+
+    @POST("api/member/feedback")
+    suspend fun submitFeedback(@Body request: SubmitReviewRequest): Response<SubmitReviewResponse>
 }

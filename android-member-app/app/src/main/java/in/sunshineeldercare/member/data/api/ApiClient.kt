@@ -30,8 +30,18 @@ object ApiClient {
     }
 
     private lateinit var okHttpClient: OkHttpClient
+    private lateinit var sosOkHttpClient: OkHttpClient
     private lateinit var retrofit: Retrofit
+    private lateinit var sosRetrofit: Retrofit
+
     lateinit var service: MobileApiService
+        private set
+
+    /**
+     * Dedicated fast-fail HTTP service for Emergency SOS dispatch.
+     * Strict 4-second connect/read/write/call timeout ensures SOS requests never hang indefinitely.
+     */
+    lateinit var sosService: MobileApiService
         private set
 
     fun init(context: Context, url: String = baseUrl) {
@@ -52,6 +62,18 @@ object ApiClient {
             .writeTimeout(30, TimeUnit.SECONDS)
             .build()
 
+        sosOkHttpClient = OkHttpClient.Builder()
+            .addInterceptor(AuthInterceptor())
+            .addInterceptor(ApiResponseInterceptor())
+            .addInterceptor(logging)
+            .retryOnConnectionFailure(false)
+            .connectionPool(okhttp3.ConnectionPool(3, 5, TimeUnit.MINUTES))
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(4, TimeUnit.SECONDS)
+            .writeTimeout(4, TimeUnit.SECONDS)
+            .callTimeout(4, TimeUnit.SECONDS)
+            .build()
+
         val contentType = "application/json".toMediaType()
 
         retrofit = Retrofit.Builder()
@@ -60,6 +82,17 @@ object ApiClient {
             .addConverterFactory(json.asConverterFactory(contentType))
             .build()
 
+        sosRetrofit = Retrofit.Builder()
+            .baseUrl(baseUrl)
+            .client(sosOkHttpClient)
+            .addConverterFactory(json.asConverterFactory(contentType))
+            .build()
+
         service = retrofit.create(MobileApiService::class.java)
+        sosService = sosRetrofit.create(MobileApiService::class.java)
+    }
+
+    fun getSosServiceOrFallback(): MobileApiService {
+        return if (::sosService.isInitialized) sosService else service
     }
 }

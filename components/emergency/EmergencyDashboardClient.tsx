@@ -65,6 +65,8 @@ interface EmergencyDashboardClientProps {
   isSupervisor: boolean;
 }
 
+export const EMERGENCYOS_POLL_INTERVAL_MS = 4000;
+
 export function EmergencyDashboardClient({
   initialIncidents,
   initialMetrics,
@@ -77,12 +79,22 @@ export function EmergencyDashboardClient({
   const [isPending, startTransition] = useTransition();
   const [acknowledgingId, setAcknowledgingId] = useState<string | null>(null);
 
-  // Poll for real-time updates every 5 seconds (without UI polling indicator badge)
+  // Continuous background polling (<= 5s): self-rescheduling recursive loop guaranteed in finally
   useEffect(() => {
     let isMounted = true;
-    const interval = setInterval(async () => {
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+    let activeController: AbortController | null = null;
+
+    const poll = async () => {
+      if (!isMounted) return;
+      activeController = new AbortController();
+      const requestTimeout = setTimeout(() => activeController?.abort(), 4500);
+
       try {
-        const res = await fetch("/api/emergency/incidents", { cache: "no-store" });
+        const res = await fetch("/api/emergency/incidents", {
+          cache: "no-store",
+          signal: activeController.signal,
+        });
         if (res.ok) {
           const data = await res.json();
           if (isMounted && data.activeIncidents) {
@@ -98,13 +110,21 @@ export function EmergencyDashboardClient({
           }
         }
       } catch {
-        // Retry next interval
+        // Transient failure or abort — polling always continues seamlessly
+      } finally {
+        clearTimeout(requestTimeout);
+        if (isMounted) {
+          timeoutId = setTimeout(poll, EMERGENCYOS_POLL_INTERVAL_MS);
+        }
       }
-    }, 5000);
+    };
+
+    timeoutId = setTimeout(poll, EMERGENCYOS_POLL_INTERVAL_MS);
 
     return () => {
       isMounted = false;
-      clearInterval(interval);
+      activeController?.abort();
+      if (timeoutId) clearTimeout(timeoutId);
     };
   }, []);
 
@@ -120,6 +140,19 @@ export function EmergencyDashboardClient({
   const unacknowledgedCodeYellows = unacknowledgedIncidents.filter(
     (i) => i.classification === "CODE_YELLOW"
   );
+
+  // Sync browser tab title with unacknowledged SOS alerts
+  useEffect(() => {
+    const count = unacknowledgedIncidents.length;
+    if (count > 0) {
+      document.title = `(${count}) SOS ALERT — EmergencyOS`;
+    } else {
+      document.title = "EmergencyOS - Operational Incident Command";
+    }
+    return () => {
+      document.title = "EmergencyOS - Operational Incident Command";
+    };
+  }, [unacknowledgedIncidents.length]);
 
   const handleAcknowledge = async (id: string) => {
     setAcknowledgingId(id);

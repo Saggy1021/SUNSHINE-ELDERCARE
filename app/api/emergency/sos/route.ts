@@ -5,8 +5,8 @@ import { EmergencyService, EmergencyTriggerSource } from "@/lib/services/emergen
 
 export async function POST(req: NextRequest) {
   try {
-    // 1. Check for authenticated member via Bearer token (Member App)
-    const memberAuth = await getAuthenticatedMember(req);
+    // 1. Check for authenticated member via Bearer token (Member App) - skip heavy subscription query on SOS critical path
+    const memberAuth = await getAuthenticatedMember(req, { includeSubscription: false });
     // 2. Check for web NextAuth session (EmergencyOS / Website)
     const session = await auth();
 

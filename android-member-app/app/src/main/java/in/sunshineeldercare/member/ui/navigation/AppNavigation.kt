@@ -34,6 +34,7 @@ import `in`.sunshineeldercare.member.ui.screens.onboarding.LocationOnboardingScr
 import `in`.sunshineeldercare.member.ui.screens.onboarding.isOnboardingCompleted
 import `in`.sunshineeldercare.member.ui.screens.profile.ProfileScreen
 import `in`.sunshineeldercare.member.ui.screens.renew.RenewScreen
+import `in`.sunshineeldercare.member.ui.screens.review.ReviewScreen
 import `in`.sunshineeldercare.member.ui.screens.splash.SplashScreen
 import kotlinx.coroutines.launch
 
@@ -192,6 +193,9 @@ fun AppNavigation(
                     }
                     composable(Screen.Documents.route) {
                         DocumentsScreen()
+                    }
+                    composable(Screen.Review.route) {
+                        ReviewScreen()
                     }
                     composable(Screen.Profile.route) {
                         ProfileScreen(

@@ -687,4 +687,62 @@ class P0SosAndUpdatesTest {
             if (targetFile.exists()) targetFile.delete()
         }
     }
+
+    // ==========================================
+    // v1.0.6 P0 SOS FAIL-SAFE, NAVIGATION & REVIEW
+    // ==========================================
+
+    @Test
+    fun testSosDispatchTimeoutAndFailSafeBounds() {
+        assertEquals(4000L, `in`.sunshineeldercare.member.data.repository.SosOutboxManager.SOS_HTTP_TIMEOUT_MS)
+        assertEquals(2, `in`.sunshineeldercare.member.data.repository.SosOutboxManager.SOS_MAX_FAST_RETRIES)
+        assertTrue(
+            "Fail-safe ceiling must stay under 9 seconds",
+            `in`.sunshineeldercare.member.data.repository.SosOutboxManager.SOS_TOTAL_FAILSAFE_MS <= 8500L
+        )
+    }
+
+    @Test
+    fun testBottomNavigationIncludesReviewBeforeProfile() {
+        val titles = `in`.sunshineeldercare.member.ui.components.BOTTOM_TABS.map { it.title }
+        assertEquals(listOf("Home", "Care", "Docs", "Review", "Profile"), titles)
+    }
+
+    @Test
+    fun testReviewSubmissionSerializationAndResponseParsing() {
+        val req = `in`.sunshineeldercare.member.data.model.SubmitReviewRequest(
+            rating = 5,
+            category = "SERVICE_QUALITY",
+            message = "Care team was prompt and compassionate."
+        )
+        val encoded = json.encodeToString(
+            `in`.sunshineeldercare.member.data.model.SubmitReviewRequest.serializer(),
+            req
+        )
+        assertTrue(encoded.contains("SERVICE_QUALITY"))
+        assertTrue(encoded.contains("5"))
+
+        val rawResponse = """
+            {
+                "success": true,
+                "message": "Submitted",
+                "review": {
+                    "id": "fb_123",
+                    "category": "SERVICE_QUALITY",
+                    "rating": 5,
+                    "message": "Care team was prompt and compassionate.",
+                    "status": "SUBMITTED",
+                    "isPublishedOnWebsite": false,
+                    "createdAt": "2026-12-25T04:15:00.000Z"
+                }
+            }
+        """.trimIndent()
+        val parsed = json.decodeFromString(
+            `in`.sunshineeldercare.member.data.model.SubmitReviewResponse.serializer(),
+            rawResponse
+        )
+        assertTrue(parsed.success)
+        assertEquals(5, parsed.review?.rating)
+        assertEquals("SUBMITTED", parsed.review?.status)
+    }
 }

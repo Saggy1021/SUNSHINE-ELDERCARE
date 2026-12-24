@@ -48,13 +48,17 @@ export async function createMemberSession(userId: string): Promise<string> {
  * Validates the Authorization Bearer token from the incoming request.
  * Server-side authoritative: only authenticates valid member profiles.
  */
-export async function getAuthenticatedMember(req: Request): Promise<{
+export async function getAuthenticatedMember(
+  req: Request,
+  options: { includeSubscription?: boolean } = {}
+): Promise<{
   authenticated: boolean;
   member?: AuthenticatedMember;
   sessionToken?: string;
   error?: string;
   statusCode?: number;
 }> {
+  const includeSubscription = options.includeSubscription !== false;
   const authHeader = req.headers.get("Authorization") || req.headers.get("authorization");
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
     return {
@@ -122,35 +126,39 @@ export async function getAuthenticatedMember(req: Request): Promise<{
 
   const profile = user.memberProfile;
 
-  // Resolve current active/latest subscription
-  const currentSub = await db.subscription.findFirst({
-    where: {
-      userId: user.id,
-      status: { in: ["ACTIVE", "EXPIRING", "SCHEDULED", "EXPIRED"] },
-    },
-    orderBy: { createdAt: "desc" },
-    include: {
-      carePlan: true,
-    },
-  });
-
+  // Resolve current active/latest subscription (skipped for latency-critical SOS path)
+  let currentSub: any = null;
   let hasEmergencyAssistant = true; // All members have 24/7 Emergency Assistant
-  if (currentSub?.carePlanId && currentSub?.variantType) {
-    const variant = await db.carePlanVariant.findUnique({
+
+  if (includeSubscription) {
+    currentSub = await db.subscription.findFirst({
       where: {
-        carePlanId_variantType: {
-          carePlanId: currentSub.carePlanId,
-          variantType: currentSub.variantType,
-        },
+        userId: user.id,
+        status: { in: ["ACTIVE", "EXPIRING", "SCHEDULED", "EXPIRED"] },
       },
+      orderBy: { createdAt: "desc" },
       include: {
-        services: true,
+        carePlan: true,
       },
     });
-    if (variant?.services) {
-      hasEmergencyAssistant = variant.services.some(
-        (s) => s.serviceName === "24/7 Emergency Assistant" || s.serviceName?.includes("Emergency")
-      );
+
+    if (currentSub?.carePlanId && currentSub?.variantType) {
+      const variant = await db.carePlanVariant.findUnique({
+        where: {
+          carePlanId_variantType: {
+            carePlanId: currentSub.carePlanId,
+            variantType: currentSub.variantType,
+          },
+        },
+        include: {
+          services: true,
+        },
+      });
+      if (variant?.services) {
+        hasEmergencyAssistant = variant.services.some(
+          (s) => s.serviceName === "24/7 Emergency Assistant" || s.serviceName?.includes("Emergency")
+        );
+      }
     }
   }
 

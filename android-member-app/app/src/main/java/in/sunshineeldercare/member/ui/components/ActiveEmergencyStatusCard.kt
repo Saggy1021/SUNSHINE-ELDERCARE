@@ -107,7 +107,7 @@ fun ActiveEmergencyStatusCard(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Primary Action: Call Helpline / Operator
+                // Primary Action: Call Helpline / Operator (flexible height prevents phone number clipping on large font scales)
                 Button(
                     onClick = {
                         try {
@@ -123,22 +123,38 @@ fun ActiveEmergencyStatusCard(
                         contentColor = Color.White
                     ),
                     shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(46.dp)
+                        .defaultMinSize(minHeight = 54.dp)
+                        .heightIn(min = 54.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.PhoneInTalk,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(20.dp)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Speak with Operator ($DISPLAY_HELPLINE)",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp
-                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "Speak with Operator",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            lineHeight = 18.sp,
+                            textAlign = TextAlign.Center,
+                            color = Color.White
+                        )
+                        Text(
+                            text = DISPLAY_HELPLINE,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 13.sp,
+                            lineHeight = 17.sp,
+                            fontFamily = FontFamily.Monospace,
+                            textAlign = TextAlign.Center,
+                            color = Color.White
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -151,15 +167,19 @@ fun ActiveEmergencyStatusCard(
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, BorderSubtle),
                     colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .heightIn(min = 48.dp)
                 ) {
                     Text(
                         text = "I Am Safe / End Emergency",
                         color = TextSecondary,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        textAlign = TextAlign.Center
                     )
                 }
             }

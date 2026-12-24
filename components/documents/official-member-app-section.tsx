@@ -27,11 +27,11 @@ interface OfficialMemberAppSectionProps {
 export function OfficialMemberAppSection({ app }: OfficialMemberAppSectionProps) {
   const [copiedSha, setCopiedSha] = useState(false);
 
-  const versionName = app?.versionName || "1.0.5";
-  const versionCode = app?.versionCode || 6;
-  const fileSizeMb = app?.fileSize ? (app.fileSize / (1024 * 1024)).toFixed(1) : "46.7";
+  const versionName = app?.versionName || "1.0.6";
+  const versionCode = app?.versionCode || 7;
+  const fileSizeMb = app?.fileSize ? (app.fileSize / (1024 * 1024)).toFixed(1) : "44.6";
   const sha256 =
-    app?.sha256 || "cf672287e6e396dcfa6070a6256176ba5d1161342187b1f4f406ef3b0368deaf";
+    app?.sha256 || "8c635c1bb16f7f346beb0831108a5c5bf67d5d4b8b5c25b7de39207dc99c8a65";
   const downloadUrl = app?.apkUrl || "/api/apps/member-app/download/Sunshine-Member-Release.apk";
   const apkFileName = app?.apkFileName || "Sunshine-Member-Release.apk";
 

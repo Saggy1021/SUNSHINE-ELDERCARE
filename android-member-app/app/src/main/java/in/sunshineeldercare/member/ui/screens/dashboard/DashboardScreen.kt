@@ -180,13 +180,13 @@ fun DashboardScreen(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // Active Emergency Status Card (Displayed only if an active confirmed incident exists on server)
-            ActiveEmergencyStatusCard()
-
-            // 2. Large Circular SOS Emergency Button (Always in standard idle state on app launch)
+            // 2. Large Circular SOS Emergency Button FIRST at top of Home Screen
             CircularSosButton()
 
             Spacer(modifier = Modifier.height(18.dp))
+
+            // 3. Active Emergency Status Card (Speak with Operator / helpline controls) below SOS Button
+            ActiveEmergencyStatusCard()
 
             // 3. Upcoming Events & Activities Calendar Card
             UpcomingEventsSection(events = state.data?.events ?: emptyList())

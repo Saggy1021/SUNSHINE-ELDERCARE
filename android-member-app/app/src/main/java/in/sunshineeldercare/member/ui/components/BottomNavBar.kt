@@ -6,6 +6,7 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MedicalServices
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -30,6 +31,7 @@ sealed class BottomTab(
     object Home : BottomTab("dashboard", "Home", Icons.Default.Home)
     object Care : BottomTab("care", "Care", Icons.Default.MedicalServices)
     object Docs : BottomTab("documents", "Docs", Icons.Default.Description)
+    object Review : BottomTab("review", "Review", Icons.Default.Star)
     object Profile : BottomTab("profile", "Profile", Icons.Default.Person)
 }
 
@@ -37,6 +39,7 @@ val BOTTOM_TABS = listOf(
     BottomTab.Home,
     BottomTab.Care,
     BottomTab.Docs,
+    BottomTab.Review,
     BottomTab.Profile
 )
 
@@ -67,7 +70,9 @@ fun BottomNavBar(
                 label = {
                     Text(
                         text = tab.title,
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        softWrap = false,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
                     )
                 },

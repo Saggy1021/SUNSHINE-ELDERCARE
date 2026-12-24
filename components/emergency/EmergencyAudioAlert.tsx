@@ -55,7 +55,13 @@ export function EmergencyAudioAlert({
       if (!AudioCtx) return null;
 
       if (!audioCtxRef.current) {
-        audioCtxRef.current = new AudioCtx();
+        const created = new AudioCtx();
+        created.onstatechange = () => {
+          if (created.state === "running") {
+            setAudioUnlocked(true);
+          }
+        };
+        audioCtxRef.current = created;
       }
 
       if (audioCtxRef.current.state === "suspended") {
@@ -333,6 +339,13 @@ export function EmergencyAudioAlert({
     startLoop,
     stopLoopAndAudio,
   ]);
+
+  // Trigger siren immediately if browser unlocks AudioContext while an incident is active
+  useEffect(() => {
+    if (audioUnlocked && unackIdsRef.current.size > 0 && !isLoopRunningRef.current && !mutedRef.current) {
+      startLoop();
+    }
+  }, [audioUnlocked, startLoop]);
 
   // Cleanup on component unmount
   useEffect(() => {

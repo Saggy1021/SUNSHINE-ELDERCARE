@@ -138,7 +138,7 @@ fun LoginScreen(
                         value = state.memberId,
                         onValueChange = { viewModel.onMemberIdChanged(it) },
                         label = { Text("Member ID", fontSize = 13.sp) },
-                        placeholder = { Text("e.g. SECD1001PRTY", fontSize = 13.sp) },
+                        placeholder = { Text("e.g. SECD1000TAAM", fontSize = 13.sp) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Badge,
@@ -225,9 +225,19 @@ fun LoginScreen(
                                         onClick = onNavigateToActivation,
                                         shape = RoundedCornerShape(8.dp),
                                         colors = goldButtonColors(),
-                                        modifier = Modifier.fillMaxWidth().height(36.dp)
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = 40.dp)
+                                            .heightIn(min = 40.dp)
                                     ) {
-                                        Text("Activate Account Now", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                        Text(
+                                            text = "Activate Account Now",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            textAlign = TextAlign.Center
+                                        )
                                     }
                                 }
                             }
@@ -264,19 +274,24 @@ fun LoginScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // First-Time Activation Button
+                    // First-Time Activation Button (Flexible minHeight + generous padding prevents vertical clipping across font scales)
                     OutlinedButton(
                         onClick = onNavigateToActivation,
                         shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
+                            .defaultMinSize(minHeight = 50.dp)
+                            .heightIn(min = 50.dp)
                     ) {
                         Text(
                             text = "First Time? Activate Your Account",
                             color = NavyDark,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                            textAlign = TextAlign.Center,
+                            maxLines = 3
                         )
                     }
                 }
@@ -320,7 +335,7 @@ fun LoginScreen(
             },
             text = {
                 Text(
-                    text = "Your Member ID is your canonical membership code (e.g. SECD1001PRTY). It is available on your membership receipt and official email.\n\nIf you haven't set a password yet, tap 'First Time? Activate Your Account' to verify with an OTP sent to your registered email and set your password.",
+                    text = "Your Member ID is your canonical membership code (e.g. SECD1000TAAM). It is available on your membership receipt and official email.\n\nIf you haven't set a password yet, tap 'First Time? Activate Your Account' to verify with an OTP sent to your registered email and set your password.",
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
                     color = TextSecondary

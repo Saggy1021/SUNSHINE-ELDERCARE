@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MedicalServices
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -186,6 +187,11 @@ fun MemberDrawerContent(
                 label = "Receipts & Documents",
                 icon = Icons.Default.Description,
                 onClick = { onNavigate("documents"); onClose() }
+            )
+            DrawerItem(
+                label = "Share Review",
+                icon = Icons.Default.Star,
+                onClick = { onNavigate("review"); onClose() }
             )
             DrawerItem(
                 label = "Member Profile",

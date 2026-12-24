@@ -1,14 +1,18 @@
 package `in`.sunshineeldercare.member.data.repository
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
 import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.work.*
 import `in`.sunshineeldercare.member.data.api.ApiClient
 import `in`.sunshineeldercare.member.data.model.EmergencyIncidentSummaryDto
 import `in`.sunshineeldercare.member.data.model.SosTriggerRequest
+import `in`.sunshineeldercare.member.data.model.TelemetryRequest
 import `in`.sunshineeldercare.member.data.security.SecureSessionManager
 import `in`.sunshineeldercare.member.service.EmergencyLocationService
 import `in`.sunshineeldercare.member.service.SosDeliveryWorker
@@ -52,11 +56,22 @@ data class SosOutboxItem(
     val failureReason: String? = null
 )
 
+data class SosUiAlert(
+    val requestId: String,
+    val title: String,
+    val message: String,
+    val errorDetail: String? = null
+)
+
 object SosOutboxManager {
 
     private const val TAG = "SosOutboxManager"
     private const val OUTBOX_FILENAME = "active_sos.json"
     private const val OUTBOX_DIR = "sos_outbox"
+
+    const val SOS_HTTP_TIMEOUT_MS = 4000L
+    const val SOS_MAX_FAST_RETRIES = 2
+    const val SOS_TOTAL_FAILSAFE_MS = 8500L
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -74,6 +89,10 @@ object SosOutboxManager {
     private val _serverActiveIncident = MutableStateFlow<EmergencyIncidentSummaryDto?>(null)
     val serverActiveIncident: StateFlow<EmergencyIncidentSummaryDto?> = _serverActiveIncident.asStateFlow()
 
+    // Fail-safe alert displayed if SOS dispatch fails within ~8s so user can immediately tap to call 033-40585515
+    private val _sosFailureAlert = MutableStateFlow<SosUiAlert?>(null)
+    val sosFailureAlert: StateFlow<SosUiAlert?> = _sosFailureAlert.asStateFlow()
+
     private var appContext: Context? = null
 
     fun init(context: Context) {
@@ -81,7 +100,12 @@ object SosOutboxManager {
         // Strictly ensure UI starts in normal idle state on app launch.
         _currentSos.value = null
         _serverActiveIncident.value = null
+        _sosFailureAlert.value = null
         purgeStaleOutboxOnStartup()
+    }
+
+    fun clearSosFailureAlert() {
+        _sosFailureAlert.value = null
     }
 
     /**
@@ -143,152 +167,186 @@ object SosOutboxManager {
     }
 
     /**
-     * Immediately registers a durable SOS outbox request and initiates delivery.
-     * If an emergency is already active or retrying, triggers immediate retry preserving requestId.
+     * Zero-latency SOS dispatch:
+     * 1. Never waits or blocks on GPS acquisition before dispatching HTTP POST.
+     * 2. Uses cached coordinates instantly if present (or null) and updates telemetry asynchronously after confirmation.
+     * 3. Strictly capped at 4s per HTTP attempt with max 2 fast retries (~8.5s fail-safe ceiling) and guaranteed try/finally cleanup.
      */
     fun triggerSosImmediate(
         context: Context,
         onImmediateResult: ((Boolean, String?) -> Unit)? = null
     ) {
         val ctx = appContext ?: context.applicationContext
+        _sosFailureAlert.value = null
 
         val existing = _currentSos.value
-        if (existing != null && (existing.status == SosDeliveryStatus.SENDING ||
-                    existing.status == SosDeliveryStatus.PENDING_RETRY ||
-                    existing.status == SosDeliveryStatus.QUEUED)) {
-            Log.i(TAG, "SOS already pending/sending (${existing.requestId}). Triggering immediate retry.")
-            retryNow(ctx, onImmediateResult)
-            return
+        if (existing != null && existing.status == SosDeliveryStatus.SENDING) {
+            val ageMs = System.currentTimeMillis() - existing.timestamp
+            if (ageMs < SOS_TOTAL_FAILSAFE_MS && activeRetryJob?.isActive == true) {
+                Log.i(TAG, "SOS dispatch already in-flight (${existing.requestId}, age=${ageMs}ms); avoiding duplicate concurrent trigger.")
+                onImmediateResult?.invoke(false, null)
+                return
+            }
+            // Stale stuck SENDING state — cancel cleanly and proceed immediately
+            activeRetryJob?.cancel()
+            activeRetryJob = null
         }
 
+        // Synchronous, non-blocking read of already-cached OS coordinates (0ms delay)
+        val cachedLoc = getInstantCachedLocation(ctx)
+        val memberId = SecureSessionManager.getMemberId()
+        val callerName = SecureSessionManager.getMemberName()
+        val callerPhone = SecureSessionManager.getMemberPhone()
+            ?: SecureSessionManager.getCachedProfile()?.phone?.ifBlank { null }
+
+        val item = SosOutboxItem(
+            requestId = UUID.randomUUID().toString(),
+            timestamp = System.currentTimeMillis(),
+            memberId = memberId,
+            callerName = callerName,
+            callerPhone = callerPhone,
+            latitude = cachedLoc?.latitude,
+            longitude = cachedLoc?.longitude,
+            accuracy = cachedLoc?.accuracy,
+            status = SosDeliveryStatus.SENDING,
+            retryCount = 0
+        )
+
+        _currentSos.value = item
         managerScope.launch {
-            // 1. Non-blocking best-effort location acquisition (max 2.5s)
-            val loc = acquireLocationQuick(ctx)
-
-            val memberId = SecureSessionManager.getMemberId()
-            val callerName = SecureSessionManager.getMemberName()
-            val callerPhone = SecureSessionManager.getMemberPhone()
-                ?: SecureSessionManager.getCachedProfile()?.phone?.ifBlank { null }
-
-            val item = SosOutboxItem(
-                requestId = UUID.randomUUID().toString(),
-                timestamp = System.currentTimeMillis(),
-                memberId = memberId,
-                callerName = callerName,
-                callerPhone = callerPhone,
-                latitude = loc?.latitude,
-                longitude = loc?.longitude,
-                accuracy = loc?.accuracy,
-                status = SosDeliveryStatus.SENDING,
-                retryCount = 0
-            )
-
-            // 2. Persist immediately to disk BEFORE initiating network call
             persistOutboxItem(item)
-            _currentSos.value = item
-
-            // 3. Schedule WorkManager persistent retry worker (survives app kill / reboot)
-            scheduleWorkManagerDelivery(ctx, item.requestId)
-
-            // 4. Launch resilient in-process retry loop
-            startForegroundRetryLoop(ctx, item, onImmediateResult)
         }
+
+        startFastSosDispatch(ctx, item, onImmediateResult)
     }
 
     /**
-     * Forces an immediate retry attempt for the active pending emergency.
+     * Retries immediately using the same idempotent flow.
      */
     fun retryNow(
         context: Context,
         onImmediateResult: ((Boolean, String?) -> Unit)? = null
     ) {
-        val ctx = appContext ?: context.applicationContext
-        val item = _currentSos.value ?: loadPersistedOutbox() ?: return
-
-        if (item.status == SosDeliveryStatus.DELIVERED) {
-            onImmediateResult?.invoke(true, null)
-            return
-        }
-
-        managerScope.launch {
-            val sendingItem = item.copy(
-                status = SosDeliveryStatus.SENDING,
-                lastAttempt = System.currentTimeMillis()
-            )
-            persistOutboxItem(sendingItem)
-            _currentSos.value = sendingItem
-
-            // Re-schedule WorkManager in case it was cancelled
-            scheduleWorkManagerDelivery(ctx, item.requestId)
-
-            // Start in-process retry loop
-            startForegroundRetryLoop(ctx, sendingItem, onImmediateResult)
-        }
+        triggerSosImmediate(context, onImmediateResult)
     }
 
     /**
-     * Resilient in-process foreground retry loop with bounded exponential backoff.
+     * Bounded, deterministic SOS dispatch loop:
+     * - 1 initial attempt + max 2 fast retries (3 total attempts)
+     * - 4-second HTTP timeout per attempt
+     * - 8.5-second total fail-safe wall-clock ceiling
+     * - Guaranteed try/finally exit from SENDING state into either confirmed ActiveIncident or Fail-Safe Alert + 1-tap dial
      */
-    private fun startForegroundRetryLoop(
+    private fun startFastSosDispatch(
         context: Context,
         initialItem: SosOutboxItem,
         onImmediateResult: ((Boolean, String?) -> Unit)? = null
     ) {
         activeRetryJob?.cancel()
         activeRetryJob = managerScope.launch {
+            var delivered = false
+            var lastErrorMsg: String? = null
+            val startedAtMs = System.currentTimeMillis()
             var current = initialItem
-            var firstAttemptCompleted = false
 
-            for (attempt in 0..12) {
-                if (_currentSos.value?.status == SosDeliveryStatus.DELIVERED) {
-                    Log.i(TAG, "Emergency already acknowledged/delivered; exiting retry loop.")
-                    break
-                }
-
-                if (attempt > 0) {
-                    val backoffSeconds = calculateBackoffSeconds(attempt)
-                    Log.d(TAG, "Scheduling in-process SOS retry #$attempt in ${backoffSeconds}s")
-                    delay(backoffSeconds * 1000L)
-                }
-
-                if (_currentSos.value?.status == SosDeliveryStatus.DELIVERED) break
-
-                val (success, errorMsg) = executeDeliveryNetworkCall(context, current, timeoutMs = 15000L)
-
-                if (success) {
-                    Log.i(TAG, "In-process SOS delivery succeeded on attempt $attempt")
-                    if (!firstAttemptCompleted) {
-                        firstAttemptCompleted = true
-                        withContext(Dispatchers.Main) {
-                            onImmediateResult?.invoke(true, null)
-                        }
+            try {
+                for (attempt in 0..SOS_MAX_FAST_RETRIES) {
+                    if (_currentSos.value == null && _serverActiveIncident.value != null) {
+                        delivered = true
+                        break
                     }
-                    break
-                } else {
-                    Log.w(TAG, "In-process SOS delivery attempt $attempt failed: $errorMsg")
-                    current = current.copy(
-                        status = SosDeliveryStatus.PENDING_RETRY,
-                        retryCount = attempt + 1,
-                        lastAttempt = System.currentTimeMillis(),
-                        failureReason = errorMsg
+
+                    val elapsedMs = System.currentTimeMillis() - startedAtMs
+                    if (attempt > 0 && elapsedMs >= SOS_TOTAL_FAILSAFE_MS) {
+                        Log.w(TAG, "Fail-safe ceiling (${SOS_TOTAL_FAILSAFE_MS}ms) reached; exiting fast retry loop.")
+                        break
+                    }
+
+                    if (attempt > 0) {
+                        delay(250L)
+                    }
+
+                    val remainingBudgetMs = (SOS_TOTAL_FAILSAFE_MS - (System.currentTimeMillis() - startedAtMs))
+                        .coerceIn(1000L, SOS_HTTP_TIMEOUT_MS)
+
+                    val (success, errorMsg) = executeDeliveryNetworkCall(
+                        context = context,
+                        item = current,
+                        timeoutMs = min(SOS_HTTP_TIMEOUT_MS, remainingBudgetMs)
                     )
-                    persistOutboxItem(current)
-                    _currentSos.value = current
 
-                    if (!firstAttemptCompleted) {
-                        firstAttemptCompleted = true
-                        withContext(Dispatchers.Main) {
-                            onImmediateResult?.invoke(false, errorMsg)
-                        }
+                    if (success) {
+                        delivered = true
+                        lastErrorMsg = null
+                        Log.i(TAG, "SOS delivery succeeded cleanly on fast attempt #$attempt")
+                        break
+                    } else {
+                        lastErrorMsg = errorMsg
+                        current = current.copy(
+                            retryCount = attempt + 1,
+                            lastAttempt = System.currentTimeMillis(),
+                            failureReason = errorMsg
+                        )
+                        Log.w(TAG, "SOS attempt #$attempt failed: $errorMsg")
                     }
+                }
+            } catch (e: CancellationException) {
+                Log.i(TAG, "SOS dispatch job cancelled cleanly.")
+            } catch (e: Throwable) {
+                lastErrorMsg = e.message ?: "Unable to connect to Sunshine Emergency Command Center."
+                Log.e(TAG, "Unexpected error during SOS dispatch", e)
+            } finally {
+                // Guaranteed resolution: NEVER stay stuck in SENDING state
+                if (!delivered && _currentSos.value?.requestId == initialItem.requestId) {
+                    val reason = lastErrorMsg ?: "No internet connection or command center unreachable."
+                    val failedItem = current.copy(
+                        status = SosDeliveryStatus.FAILED,
+                        failureReason = reason
+                    )
+                    persistOutboxItem(failedItem)
+                    _currentSos.value = null
+                    _sosFailureAlert.value = SosUiAlert(
+                        requestId = initialItem.requestId,
+                        title = "Emergency Connection Interrupted",
+                        message = "We couldn't confirm your online SOS within 8 seconds. Please tap below to call our 24/7 Emergency Helpline immediately or retry.",
+                        errorDetail = reason
+                    )
+                    // Clear persisted failed entry asynchronously on next cycle so cold start stays clean
+                    try { getOutboxFile()?.delete() } catch (_: Exception) {}
+                } else if (delivered && _currentSos.value?.requestId == initialItem.requestId) {
+                    _currentSos.value = null
+                }
+
+                withContext(NonCancellable + Dispatchers.Main) {
+                    onImmediateResult?.invoke(delivered, lastErrorMsg)
                 }
             }
         }
     }
 
     /**
+     * Watchdog fail-safe callable from Compose UI if SENDING ever persists beyond expected bounds.
+     */
+    fun abortStalledSendingIfNeeded() {
+        val current = _currentSos.value ?: return
+        if (current.status == SosDeliveryStatus.SENDING || current.status == SosDeliveryStatus.QUEUED) {
+            Log.w(TAG, "UI watchdog aborted stalled SENDING SOS (${current.requestId}). Presenting 1-tap dial fallback.")
+            activeRetryJob?.cancel()
+            activeRetryJob = null
+            _currentSos.value = null
+            _sosFailureAlert.value = SosUiAlert(
+                requestId = current.requestId,
+                title = "Direct Emergency Call Recommended",
+                message = "Automatic network dispatch timed out. Tap below to call 033-40585515 immediately.",
+                errorDetail = current.failureReason ?: "Request timed out"
+            )
+            try { getOutboxFile()?.delete() } catch (_: Exception) {}
+        }
+    }
+
+    /**
      * Reconciles active emergency state when server dashboard or API returns an ongoing incident.
-     * Restores confirmed incident strictly as background status without hijacking the Circular SOS button.
+     * Clears any in-flight local SENDING state if the server has already confirmed the emergency.
      */
     fun reconcileWithServerIncident(incident: EmergencyIncidentSummaryDto) {
         val activeStatuses = listOf("TRIGGERED", "ACKNOWLEDGED", "DISPATCHED", "RESPONDER_ON_SCENE")
@@ -297,10 +355,16 @@ object SosOutboxManager {
             return
         }
 
-        Log.i(TAG, "Reconciling server incident #${incident.incidentNumber} (${incident.status}) as background status.")
+        Log.i(TAG, "Reconciling server incident #${incident.incidentNumber} (${incident.status}).")
         _serverActiveIncident.value = incident
-        // Strictly do NOT set _currentSos.value (which would replace the normal SOS button)
-        // Strictly do NOT start EmergencyLocationService or open dialogs on app launch
+
+        // If the SOS button was currently spinning while waiting on a dropped/slow response, resolve it immediately
+        if (_currentSos.value != null) {
+            activeRetryJob?.cancel()
+            activeRetryJob = null
+            _currentSos.value = null
+        }
+        _sosFailureAlert.value = null
     }
 
     /**
@@ -314,15 +378,15 @@ object SosOutboxManager {
 
     /**
      * Executes the actual network transmission to the backend SOS endpoint.
-     * Reused by both foreground execution and WorkManager background worker.
+     * Separated cleanly so Foreground Location Service errors NEVER masquerade as network failures.
      */
     suspend fun executeDeliveryNetworkCall(
         context: Context,
         item: SosOutboxItem,
-        timeoutMs: Long = 15000L
+        timeoutMs: Long = SOS_HTTP_TIMEOUT_MS
     ): Pair<Boolean, String?> = withContext(Dispatchers.IO) {
         try {
-            withTimeout(timeoutMs) {
+            val response = withTimeout(timeoutMs) {
                 val memberId = item.memberId ?: SecureSessionManager.getMemberId()
                 val callerName = item.callerName ?: SecureSessionManager.getMemberName()
                 val callerPhone = item.callerPhone ?: SecureSessionManager.getMemberPhone()
@@ -339,55 +403,97 @@ object SosOutboxManager {
                     callerPhone = callerPhone
                 )
 
-                Log.d(TAG, "Executing SOS network call: key=${item.requestId}, member=$memberId")
-                val response = ApiClient.service.triggerSos(request)
+                Log.d(TAG, "Executing fast SOS call (${timeoutMs}ms timeout): key=${item.requestId}, member=$memberId")
+                ApiClient.getSosServiceOrFallback().triggerSos(request)
+            }
 
-                if (response.isSuccessful && response.body()?.success == true) {
-                    val body = response.body()!!
-                    val incidentId = body.incidentId
-                    val incidentNumber = body.incidentNumber ?: "Active Incident"
+            val body = response.body()
+            val isConfirmedSuccess = response.isSuccessful && body != null && (
+                body.success ||
+                    !body.incidentId.isNullOrBlank() ||
+                    !body.incidentNumber.isNullOrBlank()
+                )
 
-                    val deliveredItem = item.copy(
-                        status = SosDeliveryStatus.DELIVERED,
-                        incidentId = incidentId,
-                        incidentNumber = incidentNumber,
-                        lastAttempt = System.currentTimeMillis(),
-                        failureReason = null
-                    )
-                    persistOutboxItem(deliveredItem)
-                    _currentSos.value = null // reset circular button to normal idle state
-                    _serverActiveIncident.value = EmergencyIncidentSummaryDto(
-                        id = incidentId ?: item.requestId,
-                        incidentNumber = incidentNumber,
-                        status = "ACKNOWLEDGED",
-                        classification = "CODE_RED",
-                        triggeredAt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).format(java.util.Date(deliveredItem.timestamp))
-                    )
+            if (isConfirmedSuccess && body != null) {
+                val incidentId = body.incidentId
+                val incidentNumber = body.incidentNumber ?: "Active Incident"
 
-                    LiveRefreshManager.isSosActive = true
+                val deliveredItem = item.copy(
+                    status = SosDeliveryStatus.DELIVERED,
+                    incidentId = incidentId,
+                    incidentNumber = incidentNumber,
+                    lastAttempt = System.currentTimeMillis(),
+                    failureReason = null
+                )
 
-                    // Start emergency GPS foreground streaming if incidentId is available
-                    if (!incidentId.isNullOrBlank()) {
-                        EmergencyLocationService.start(context, incidentId, incidentNumber)
+                // Immediately transition UI out of SENDING BEFORE side-effects
+                _currentSos.value = null
+                _sosFailureAlert.value = null
+                _serverActiveIncident.value = EmergencyIncidentSummaryDto(
+                    id = incidentId ?: item.requestId,
+                    incidentNumber = incidentNumber,
+                    status = body.status ?: "TRIGGERED",
+                    classification = body.classification ?: "CODE_RED",
+                    triggeredAt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).format(java.util.Date(deliveredItem.timestamp))
+                )
+                LiveRefreshManager.isSosActive = true
+
+                persistOutboxItem(deliveredItem)
+                cancelWorkManagerDelivery(context, item.requestId)
+
+                // Non-fatal location telemetry & foreground service startup (NEVER reverts confirmed SOS)
+                if (!incidentId.isNullOrBlank()) {
+                    startLocationServiceSafely(context, incidentId, incidentNumber)
+                    if (item.latitude == null) {
+                        dispatchDeferredTelemetryIfAvailable(context, incidentId)
                     }
-
-                    // Cancel scheduled background worker since delivery is complete
-                    cancelWorkManagerDelivery(context, item.requestId)
-
-                    Log.i(TAG, "SOS successfully delivered and acknowledged: $incidentNumber")
-                    Pair(true, null)
-                } else {
-                    val err = response.body()?.error ?: "Server returned error: ${response.code()}"
-                    Log.w(TAG, "SOS delivery server rejected: $err")
-                    Pair(false, err)
                 }
+
+                Log.i(TAG, "SOS successfully delivered and acknowledged: $incidentNumber")
+                Pair(true, null)
+            } else {
+                val err = body?.error ?: "Server returned HTTP ${response.code()}"
+                Log.w(TAG, "SOS delivery server rejected: $err")
+                Pair(false, err)
             }
         } catch (e: TimeoutCancellationException) {
             Log.w(TAG, "SOS network call timed out after ${timeoutMs}ms")
-            Pair(false, "Connecting to emergency command center took longer than expected. Automatic retry active.")
+            Pair(false, "Connection timed out after ${timeoutMs / 1000}s.")
         } catch (e: Exception) {
             Log.e(TAG, "Network exception during SOS delivery", e)
-            Pair(false, e.message ?: "Failed to connect to Sunshine emergency center")
+            Pair(false, e.message ?: "No internet connection or network error.")
+        }
+    }
+
+    private fun startLocationServiceSafely(context: Context, incidentId: String, incidentNumber: String) {
+        try {
+            val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            if (hasFine || hasCoarse) {
+                EmergencyLocationService.start(context, incidentId, incidentNumber)
+            } else {
+                Log.w(TAG, "Skipping EmergencyLocationService: location permission not granted.")
+            }
+        } catch (t: Throwable) {
+            // Android 12+/14+ FGS security/background restrictions must never disrupt confirmed SOS UI state
+            Log.w(TAG, "Non-fatal EmergencyLocationService start skipped: ${t.message}")
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun dispatchDeferredTelemetryIfAvailable(context: Context, incidentId: String) {
+        managerScope.launch {
+            try {
+                val loc = getInstantCachedLocation(context) ?: return@launch
+                ApiClient.getSosServiceOrFallback().sendTelemetry(
+                    TelemetryRequest(
+                        incidentId = incidentId,
+                        latitude = loc.latitude,
+                        longitude = loc.longitude,
+                        accuracy = loc.accuracy
+                    )
+                )
+            } catch (_: Throwable) {}
         }
     }
 
@@ -431,32 +537,31 @@ object SosOutboxManager {
     }
 
     /**
-     * Acquires location quickly with a strict 2.5-second timeout, falling back gracefully.
+     * Reads cached last-known OS location immediately with ZERO waiting or GPS lock blocking.
      */
     @SuppressLint("MissingPermission")
-    private suspend fun acquireLocationQuick(context: Context): Location? {
-        return withContext(Dispatchers.IO) {
-            try {
-                withTimeoutOrNull(2500) {
-                    val locManager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
-                        ?: return@withTimeoutOrNull null
+    private fun getInstantCachedLocation(context: Context): Location? {
+        return try {
+            val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            if (!hasFine && !hasCoarse) return null
 
-                    val hasGps = locManager.isProviderEnabled(LocationManager.GPS_PROVIDER)
-                    val hasNet = locManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+            val locManager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+            val lastGps = if (hasFine && locManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                locManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+            } else null
+            val lastNet = if (locManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                locManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+            } else null
 
-                    val lastGps = if (hasGps) locManager.getLastKnownLocation(LocationManager.GPS_PROVIDER) else null
-                    val lastNet = if (hasNet) locManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER) else null
-
-                    when {
-                        lastGps != null && (System.currentTimeMillis() - lastGps.time) < 60_000 -> lastGps
-                        lastNet != null -> lastNet
-                        else -> lastGps
-                    }
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Quick location check skipped: ${e.message}")
-                null
+            when {
+                lastGps != null && (System.currentTimeMillis() - lastGps.time) < 120_000 -> lastGps
+                lastNet != null -> lastNet
+                else -> lastGps
             }
+        } catch (e: Exception) {
+            Log.w(TAG, "Instant cached location unavailable: ${e.message}")
+            null
         }
     }
 
@@ -475,14 +580,12 @@ object SosOutboxManager {
                 if (content.isNotBlank()) {
                     val item = json.decodeFromString<SosOutboxItem>(content)
                     val ageHours = (System.currentTimeMillis() - item.timestamp) / (1000 * 60 * 60)
-                    // If the item is older than 2 hours or in FAILED status, purge it to prevent stale state
                     if (ageHours >= 2 || item.status == SosDeliveryStatus.FAILED) {
                         Log.i(TAG, "Persisted outbox item is stale (${ageHours}h old or failed). Purging.")
                         file.delete()
                         return null
                     }
                     val effectiveItem = if (item.status == SosDeliveryStatus.SENDING) {
-                        // Reset transient SENDING state to PENDING_RETRY if app process was killed while sending
                         item.copy(status = SosDeliveryStatus.PENDING_RETRY)
                     } else {
                         item
@@ -523,11 +626,14 @@ object SosOutboxManager {
 
         if (ctx != null) {
             if (item != null) cancelWorkManagerDelivery(ctx, item.requestId)
-            EmergencyLocationService.stop(ctx)
+            try {
+                EmergencyLocationService.stop(ctx)
+            } catch (_: Throwable) {}
         }
         LiveRefreshManager.isSosActive = false
         _currentSos.value = null
         _serverActiveIncident.value = null
+        _sosFailureAlert.value = null
         try {
             getOutboxFile()?.delete()
         } catch (_: Exception) {}
