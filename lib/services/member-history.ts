@@ -170,7 +170,7 @@ export async function searchMemberHistoryDirectoryCore(
     includeInactive?: boolean;
     limit?: number;
   },
-  database: any = defaultDb
+  database: typeof defaultDb = defaultDb
 ): Promise<MemberHistorySearchHit[]> {
   const query = (params.q || "").trim();
   const includeInactive = Boolean(params.includeInactive);
@@ -185,7 +185,6 @@ export async function searchMemberHistoryDirectoryCore(
   if (!includeInactive) {
     andClauses.push({
       status: { notIn: ["ARCHIVED", "INACTIVE", "SUSPENDED", "DELETED"] },
-      deletedAt: null,
     });
   }
 
@@ -215,7 +214,6 @@ export async function searchMemberHistoryDirectoryCore(
       name: true,
       email: true,
       status: true,
-      deletedAt: true,
       memberProfile: {
         select: {
           memberId: true,
@@ -253,11 +251,12 @@ export async function searchMemberHistoryDirectoryCore(
     const activeCount = activeSubs + activeAddons;
     const totalCount = subs.length + addons.length;
 
-    const isUserArchivedOrDeleted =
-      Boolean(u.deletedAt) ||
-      ["ARCHIVED", "INACTIVE", "SUSPENDED", "DELETED"].includes(
-        String(u.status || "").toUpperCase()
-      );
+    const isUserArchivedOrDeleted = [
+      "ARCHIVED",
+      "INACTIVE",
+      "SUSPENDED",
+      "DELETED",
+    ].includes(String(u.status || "").toUpperCase());
     const hasOnlyInactiveServices = totalCount > 0 && activeCount === 0;
     const isInactive = isUserArchivedOrDeleted || hasOnlyInactiveServices;
 
@@ -271,7 +270,7 @@ export async function searchMemberHistoryDirectoryCore(
       memberId: u.memberProfile?.memberId || null,
       serialNumber: u.memberProfile?.serialNumber ?? null,
       memberName: formatDisplayMemberName(u),
-      email: u.email,
+      email: u.email || "",
       userStatus: u.status,
       isInactive,
       doe: doe ? new Date(doe).toISOString() : null,
@@ -294,7 +293,7 @@ export async function getMemberHistoryLedgerCore(
     memberIdOrMid: string;
     sortOrder?: "asc" | "desc";
   },
-  database: any = defaultDb
+  database: typeof defaultDb = defaultDb
 ): Promise<MemberHistoryLedgerResponse | null> {
   const lookup = (params.memberIdOrMid || "").trim();
   if (!lookup) return null;
@@ -308,7 +307,6 @@ export async function getMemberHistoryLedgerCore(
       name: true,
       email: true,
       status: true,
-      deletedAt: true,
       createdAt: true,
       memberProfile: {
         select: {
@@ -338,7 +336,6 @@ export async function getMemberHistoryLedgerCore(
             name: true,
             email: true,
             status: true,
-            deletedAt: true,
             createdAt: true,
             memberProfile: {
               select: {
@@ -372,7 +369,7 @@ export async function getMemberHistoryLedgerCore(
       include: {
         carePlan: { select: { id: true, slug: true, name: true } },
         plan: { select: { id: true, slug: true, name: true } },
-        customPlan: { select: { id: true, name: true, totalPrice: true } },
+        customPlan: { select: { id: true, name: true, amount: true } },
         application: {
           select: {
             id: true,
@@ -611,7 +608,7 @@ export async function getMemberHistoryLedgerCore(
     // Custom plan agreement fallback if active/paid
     if (sub.customPlan && ["ACTIVE", "EXPIRED", "MIGRATED"].includes(sub.status)) {
       resolvedFinancialBySubId.set(sub.id, {
-        amountPaid: Number(sub.customPlan.totalPrice || 0),
+        amountPaid: Number(sub.customPlan.amount || 0),
         paymentStatus: "PAID",
         invoiceRef: null,
         invoiceId: null,
@@ -810,11 +807,9 @@ export async function getMemberHistoryLedgerCore(
     null;
 
   const isUserInactive =
-    Boolean(targetUser.deletedAt) ||
     ["ARCHIVED", "INACTIVE", "SUSPENDED", "DELETED"].includes(
       String(targetUser.status || "").toUpperCase()
-    ) ||
-    (totalServicesCount > 0 && activeServicesCount === 0);
+    ) || (totalServicesCount > 0 && activeServicesCount === 0);
 
   return {
     member: {
@@ -822,7 +817,7 @@ export async function getMemberHistoryLedgerCore(
       memberId,
       serialNumber: profile?.serialNumber ?? null,
       memberName,
-      email: targetUser.email,
+      email: targetUser.email || "",
       mobileNumber: profile?.mobileNumber || null,
       userStatus: targetUser.status,
       isInactive: isUserInactive,

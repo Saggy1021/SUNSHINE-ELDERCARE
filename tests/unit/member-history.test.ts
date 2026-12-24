@@ -23,7 +23,6 @@ async function runTests() {
         name: "Mrs. Ranjana Sinha",
         email: "ranjana@example.com",
         status: "ACTIVE",
-        deletedAt: null,
         memberProfile: {
           memberId: "SECS1051RAHA",
           serialNumber: 51,
@@ -40,7 +39,6 @@ async function runTests() {
         name: "Mr. Former Member",
         email: "former@example.com",
         status: "ARCHIVED",
-        deletedAt: null,
         memberProfile: {
           memberId: "SECS1009FOME",
           serialNumber: 9,
@@ -66,14 +64,14 @@ async function runTests() {
 
     const activeOnly = await searchMemberHistoryDirectoryCore(
       { q: "", includeInactive: false, limit: 20 },
-      mockSearchDb
+      mockSearchDb as any
     );
     assert.equal(activeOnly.length, 1);
     assert.equal(activeOnly[0].memberId, "SECS1051RAHA");
 
     const withInactive = await searchMemberHistoryDirectoryCore(
       { q: "", includeInactive: true, limit: 20 },
-      mockSearchDb
+      mockSearchDb as any
     );
     assert.equal(withInactive.length, 2);
     assert.equal(withInactive.some((u) => u.memberId === "SECS1009FOME" && u.isInactive), true);
@@ -88,7 +86,6 @@ async function runTests() {
       name: "Mrs. RANJANA SINHA",
       email: "ranjana@example.com",
       status: "ACTIVE",
-      deletedAt: null,
       createdAt: new Date("2026-12-01T00:00:00Z"),
       memberProfile: {
         memberId: "SECS1051RAHA",
@@ -249,7 +246,7 @@ async function runTests() {
 
     const ledger = await getMemberHistoryLedgerCore(
       { memberIdOrMid: "SECS1051RAHA", sortOrder: "asc" },
-      mockDb
+      mockDb as any
     );
 
     assert.ok(ledger, "Must resolve member ledger by MID");
