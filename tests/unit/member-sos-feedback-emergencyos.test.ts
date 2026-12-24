@@ -23,6 +23,7 @@ function runTests() {
       "android-member-app/app/src/main/java/in/sunshineeldercare/member/ui/components/CircularSosButton.kt"
     );
     const sosRoute = readRepoFile("app/api/emergency/sos/route.ts");
+    const emergencyService = readRepoFile("lib/services/emergency/index.ts");
 
     assert.match(sosMgr, /SOS_HTTP_TIMEOUT_MS\s*=\s*4000L/);
     assert.match(sosMgr, /SOS_MAX_FAST_RETRIES\s*=\s*2/);
@@ -35,7 +36,14 @@ function runTests() {
     assert.match(sosButton, /abortStalledSendingIfNeeded/);
     assert.match(sosButton, /Call Helpline/);
     assert.match(sosRoute, /includeSubscription:\s*false/);
-    console.log("PASS: 1. SOS 4s timeout, zero GPS blocking, try/finally resolution & fast API route verified");
+    const afterP2002Catch = emergencyService.slice(emergencyService.indexOf("P2002"));
+    assert.equal(
+      afterP2002Catch.includes("tx.emergencyIncident.findUnique"),
+      false,
+      "Must never query aborted tx client on P2002 retry"
+    );
+    assert.match(emergencyService, /catch\s*\(err:\s*any\)\s*\{[\s\S]*?db\.emergencyIncident\.findUnique/);
+    console.log("PASS: 1. SOS 4s timeout, zero GPS blocking, try/finally resolution & fast idempotent API verified");
   }
 
   // 2. Member ID privacy fix, non-clipped buttons & Dashboard SOS/Operator order

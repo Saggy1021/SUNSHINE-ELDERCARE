@@ -163,20 +163,20 @@ export class EmergencyService {
       }
     }
 
-    return db.$transaction(async (tx) => {
-      // Re-verify idempotency within transaction to guard against concurrent collisions
-      if (params.idempotencyKey) {
-        const existingInTx = await tx.emergencyIncident.findUnique({
-          where: { idempotencyKey: params.idempotencyKey },
-        });
-        if (existingInTx) return existingInTx;
-      }
+    try {
+      return await db.$transaction(async (tx) => {
+        // Re-verify idempotency within transaction to guard against concurrent collisions
+        if (params.idempotencyKey) {
+          const existingInTx = await tx.emergencyIncident.findUnique({
+            where: { idempotencyKey: params.idempotencyKey },
+          });
+          if (existingInTx) return existingInTx;
+        }
 
-      const incidentNumber = await this.generateIncidentNumber(tx);
-      const classification = params.initialClassification || "CODE_RED";
-      const triggerSource = params.triggerSource || "MEMBER_APP_SOS";
+        const incidentNumber = await this.generateIncidentNumber(tx);
+        const classification = params.initialClassification || "CODE_RED";
+        const triggerSource = params.triggerSource || "MEMBER_APP_SOS";
 
-      try {
         const incident = await tx.emergencyIncident.create({
           data: {
             incidentNumber,
@@ -209,17 +209,17 @@ export class EmergencyService {
         });
 
         return incident;
-      } catch (err: any) {
-        // If concurrent insert caused P2002 on unique idempotencyKey, return existing record
-        if (params.idempotencyKey && (err.code === "P2002" || err.message?.includes("idempotencyKey"))) {
-          const existing = await tx.emergencyIncident.findUnique({
-            where: { idempotencyKey: params.idempotencyKey },
-          });
-          if (existing) return existing;
-        }
-        throw err;
+      });
+    } catch (err: any) {
+      // Handle P2002 idempotencyKey collision OUTSIDE $transaction (avoid Postgres 25P02 aborted-tx errors)
+      if (params.idempotencyKey && (err?.code === "P2002" || err?.message?.includes("idempotencyKey"))) {
+        const existing = await db.emergencyIncident.findUnique({
+          where: { idempotencyKey: params.idempotencyKey },
+        });
+        if (existing) return existing;
       }
-    });
+      throw err;
+    }
   }
 
   /**
