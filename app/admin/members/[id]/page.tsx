@@ -14,11 +14,11 @@ import { MemberIdentityEditor } from "@/components/admin/member-identity-editor"
 import { isSerialExcludedMember } from "@/lib/constants/members"
 import { MemberIdentityService } from "@/lib/services/member-identity"
 import { carePricingService } from "@/lib/services/care-plans"
+import { selectAuthoritativeSubscription } from "@/lib/services/renewal-management"
 import {
   MemberPlanMigrator,
-  type MigrationCatalogPlan,
 } from "@/components/admin/member-plan-migrator"
-import { getMigrationReasonLabel } from "@/lib/constants/plan-migration"
+import { buildMigrationCatalog, getMigrationReasonLabel } from "@/lib/constants/plan-migration"
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -65,28 +65,10 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
   if (!memberResult) notFound()
   const member: any = memberResult;
 
-  const currentSubscription = member.subscriptions[0]
+  const authoritativeSub = selectAuthoritativeSubscription(member.subscriptions || []) || member.subscriptions[0]
   const profile = member.memberProfile
   const isExcluded = isSerialExcludedMember(member)
-  const migrationCatalog: MigrationCatalogPlan[] = (rawCatalog || [])
-    .filter((p: any) => p.active && p.slug !== "internal-razorpay-demo")
-    .map((p: any) => ({
-      id: p.id,
-      slug: p.slug,
-      name: p.name,
-      variants: (p.variants || []).map((v: any) => ({
-        variantType: String(v.variantType).toUpperCase() === "COUPLE" ? "COUPLE" : "SINGLE",
-        monthlyBasePrice: Number(v.monthlyBasePrice || 0),
-        monthlyGst: Number(v.monthlyGst || 0),
-        monthlyTotal: Number(v.monthlyTotal || 0),
-        durations: (v.durations || []).map((d: any) => ({
-          months: Number(d.months),
-          documentedTotal: Number(d.documentedTotal || 0),
-          hasDiscount: Boolean(d.hasDiscount),
-          discountNote: d.discountNote || null,
-        })),
-      })),
-    }))
+  const migrationCatalog = buildMigrationCatalog(rawCatalog)
   const primaryMemberName = profile?.firstName
     ? `${profile.salutation || "Mr"} ${profile.firstName} ${profile.lastName || ""}`.trim()
     : member.name || member.email
@@ -471,7 +453,7 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
             ) : (
               <div className="space-y-4">
                 {member.subscriptions.map((sub: any, index: number) => {
-                  const isCurrent = index === 0;
+                  const isCurrent = authoritativeSub ? sub.id === authoritativeSub.id : index === 0;
                   const rawPlanName =
                     sub.customPlan?.name ||
                     sub.carePlan?.name ||
@@ -480,12 +462,13 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
                     siblingNamedPlan ||
                     "Membership Record";
                   const fullMembershipName = formatFullMembershipName(rawPlanName, sub.variantType, sub.durationMonths);
+                  const isEditableStatus = ["ACTIVE", "EXPIRING", "SCHEDULED", "APPROVED", "PENDING"].includes(sub.status);
                   const canMigrateSub =
                     isCurrent &&
                     hasMemberManage &&
                     !isExcluded &&
                     migrationCatalog.length > 0 &&
-                    ["ACTIVE", "EXPIRING", "SCHEDULED", "APPROVED", "PENDING"].includes(sub.status);
+                    isEditableStatus;
                   const migMeta: any = sub.migrationMetadata || null;
                   return (
                     <div key={sub.id} className={`p-4 rounded-lg border ${isCurrent ? 'border-amber-200 bg-amber-50' : 'border-slate-200 bg-white'} shadow-sm`}>
@@ -514,7 +497,7 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
                         </span>
                       </div>
                       
-                      {isCurrent ? (
+                      {isCurrent || isEditableStatus ? (
                         <>
                           <MembershipDateEditor
                             subscriptionId={sub.id}

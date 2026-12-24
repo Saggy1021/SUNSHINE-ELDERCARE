@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
   ArrowRightLeft,
@@ -11,29 +12,18 @@ import {
   X,
   Info,
 } from "lucide-react";
-import { MIGRATION_REASON_CATEGORIES } from "@/lib/constants/plan-migration";
+import {
+  MIGRATION_REASON_CATEGORIES,
+  type MigrationCatalogDuration,
+  type MigrationCatalogVariant,
+  type MigrationCatalogPlan,
+} from "@/lib/constants/plan-migration";
 
-export interface MigrationCatalogDuration {
-  months: number;
-  documentedTotal: number;
-  hasDiscount?: boolean;
-  discountNote?: string | null;
-}
-
-export interface MigrationCatalogVariant {
-  variantType: "SINGLE" | "COUPLE";
-  monthlyBasePrice: number;
-  monthlyGst: number;
-  monthlyTotal: number;
-  durations: MigrationCatalogDuration[];
-}
-
-export interface MigrationCatalogPlan {
-  id: string;
-  slug: string;
-  name: string;
-  variants: MigrationCatalogVariant[];
-}
+export type {
+  MigrationCatalogDuration,
+  MigrationCatalogVariant,
+  MigrationCatalogPlan,
+};
 
 export interface CurrentSubscriptionForMigration {
   id: string;
@@ -53,6 +43,13 @@ interface MemberPlanMigratorProps {
   spouseName?: string | null;
   currentSubscription: CurrentSubscriptionForMigration;
   catalog: MigrationCatalogPlan[];
+  onMigrated?: (result: {
+    targetPlanId: string;
+    newDurationMonths: number;
+    effectiveDate: string;
+    newEndDate: string;
+    newTier: "SINGLE" | "COUPLE";
+  }) => void;
 }
 
 function getTodayIsoIST(): string {
@@ -96,6 +93,7 @@ export function MemberPlanMigrator({
   spouseName,
   currentSubscription,
   catalog,
+  onMigrated,
 }: MemberPlanMigratorProps) {
   const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
@@ -250,6 +248,15 @@ export function MemberPlanMigrator({
       }
 
       setIsOpen(false);
+      if (onMigrated) {
+        onMigrated({
+          targetPlanId,
+          newDurationMonths: data.newDurationMonths ?? targetDurationMonths,
+          effectiveDate: data.effectiveDate ?? effectiveDate,
+          newEndDate: data.newEndDate ?? finalEnd,
+          newTier: data.newTier ?? targetTier,
+        });
+      }
       router.refresh();
     } catch (err: any) {
       setError(err?.message || "Network error while migrating plan.");
@@ -271,7 +278,9 @@ export function MemberPlanMigrator({
         <ArrowRightLeft className="h-3 w-3" /> Migrate Plan
       </button>
 
-      {isOpen && (
+      {isOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-[1px] p-4 overflow-y-auto"
           role="dialog"
@@ -602,7 +611,8 @@ export function MemberPlanMigrator({
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );

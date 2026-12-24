@@ -5,6 +5,7 @@ import {
   migrateMemberPlanCore,
   migratePlanSchema,
 } from "@/lib/services/plan-migration";
+import { buildMigrationCatalog } from "@/lib/constants/plan-migration";
 
 function readRepoFile(relPath: string): string {
   return fs.readFileSync(path.join(process.cwd(), relPath), "utf-8");
@@ -336,6 +337,66 @@ async function runTests() {
       "Client migrator component must import only pure client constants, never Prisma/DB"
     );
     console.log("PASS: 4. API RBAC & client-bundle isolation verified");
+  }
+
+  // 5. buildMigrationCatalog Bug Fix (getCatalog omits `active` field)
+  {
+    const liveLikeGetCatalogOutput = [
+      { id: "p1", slug: "shield-shine", name: "Shield Shine", sortOrder: 1, variants: [{ variantType: "SINGLE", monthlyBasePrice: 4800, monthlyGst: 864, monthlyTotal: 5664, durations: [{ months: 12, documentedTotal: 61171 }] }] },
+      { id: "p2", slug: "semi-shield-shine", name: "Semi Shield Shine", sortOrder: 2, variants: [] },
+      { id: "p3", slug: "life-line-care", name: "Life Line Care", sortOrder: 3, variants: [] },
+      { id: "p4", slug: "internal-razorpay-demo", name: "Internal Razorpay Demo Service", sortOrder: 99, variants: [] },
+      { id: "p5", slug: "retired-plan", name: "Retired", active: false, variants: [] },
+    ];
+    const normalized = buildMigrationCatalog(liveLikeGetCatalogOutput);
+    assert.equal(normalized.length, 3, "Must keep active plans even when `active` boolean property is omitted by getCatalog()");
+    assert.deepEqual(
+      normalized.map((p) => p.slug),
+      ["shield-shine", "semi-shield-shine", "life-line-care"]
+    );
+    console.log("PASS: 5. buildMigrationCatalog regression fix verified (getCatalog shape without .active renders Migrate Plan)");
+  }
+
+  // 6. Embed in /admin/members/[id]/edit + Portal Form Safety + Public/Member Isolation
+  {
+    const memberDetailSrc = readRepoFile("app/admin/members/[id]/page.tsx");
+    const editPageSrc = readRepoFile("app/admin/members/[id]/edit/page.tsx");
+    const editFormSrc = readRepoFile("app/admin/members/[id]/edit/member-edit-form.tsx");
+    const migratorSrc = readRepoFile("components/admin/member-plan-migrator.tsx");
+
+    assert.ok(
+      memberDetailSrc.includes("buildMigrationCatalog") &&
+        memberDetailSrc.includes("<MemberPlanMigrator"),
+      "Member details page must use buildMigrationCatalog and render MemberPlanMigrator"
+    );
+    assert.ok(
+      editPageSrc.includes("MEMBER_MANAGE") &&
+        editPageSrc.includes("canMigratePlan") &&
+        editFormSrc.includes("<MemberPlanMigrator") &&
+        editFormSrc.includes("buildMigrationCatalog"),
+      "Member edit page and form must enforce MEMBER_MANAGE and render MemberPlanMigrator in Membership Details & Dates"
+    );
+    assert.ok(
+      migratorSrc.includes("createPortal(") && migratorSrc.includes('type="button"'),
+      "MemberPlanMigrator must render modal via React createPortal (no nested <form>) with type='button' trigger"
+    );
+
+    for (const nonAdminFile of [
+      "app/page.tsx",
+      "app/membership/page.tsx",
+      "app/membership/[slug]/page.tsx",
+      "app/dashboard/page.tsx",
+      "app/dashboard/membership/page.tsx",
+    ]) {
+      const content = readRepoFile(nonAdminFile);
+      assert.ok(
+        !content.includes("MemberPlanMigrator") &&
+          !content.includes("migrate-plan") &&
+          !content.includes("migrateMemberPlanCore"),
+        `${nonAdminFile} must never expose plan migration controls`
+      );
+    }
+    console.log("PASS: 6. Edit-page embedding, portal safety, and public/member isolation verified");
   }
 
   console.log("\nALL PLAN MIGRATION WORKFLOW TESTS PASSED!");

@@ -9,6 +9,8 @@ import { PREFERRED_VISIT_DAYS, to24HourTime, normalize12HourTime } from '@/lib/s
 import RecurringCareScheduleSelector from '@/components/admin/members/RecurringCareScheduleSelector'
 import { formatFullMembershipName } from '@/lib/utils/format-membership'
 import { toCalendarDateInputValue } from '@/lib/utils/calendar-date'
+import { MemberPlanMigrator } from '@/components/admin/member-plan-migrator'
+import { buildMigrationCatalog } from '@/lib/constants/plan-migration'
 
 function formatDateForInput(date: Date | string | null | undefined): string {
   return toCalendarDateInputValue(date);
@@ -38,10 +40,12 @@ export function MemberEditForm({
   member,
   catalog,
   authoritativeSubscription,
+  canMigratePlan = false,
 }: {
   member: any;
   catalog?: any[];
   authoritativeSubscription?: any;
+  canMigratePlan?: boolean;
 }) {
   const router = useRouter()
   const profile = member.memberProfile
@@ -72,6 +76,29 @@ export function MemberEditForm({
   const [endDate, setEndDate] = useState(initialEndDate)
   const [durationMonths, setDurationMonths] = useState<number>(initialDuration)
   const [isManualEndDate, setIsManualEndDate] = useState(initialIsManual)
+  const [carePlanId, setCarePlanId] = useState<string>(currentSub?.carePlanId || '')
+
+  const migrationCatalog = buildMigrationCatalog(catalog)
+  const spouseDisplayName = [
+    profile?.spouseSalutation?.trim() || null,
+    profile?.spouseFirstName?.trim(),
+    profile?.spouseLastName?.trim(),
+  ]
+    .filter(Boolean)
+    .join(' ')
+  const primaryMemberName = profile?.firstName
+    ? `${profile.salutation || 'Mr'} ${profile.firstName} ${profile.lastName || ''}`.trim()
+    : member.name || member.email
+  const currentPlanLabel =
+    currentSub?.customPlan?.name ||
+    currentSub?.carePlan?.name ||
+    currentSub?.plan?.name ||
+    'Membership Record'
+  const isMigrationEligible =
+    canMigratePlan &&
+    Boolean(currentSub?.id) &&
+    migrationCatalog.length > 0 &&
+    ['ACTIVE', 'EXPIRING', 'SCHEDULED', 'APPROVED', 'PENDING'].includes(currentSub?.status || '')
 
   // Preferred visit schedule
   const [preferredDay, setPreferredDay] = useState(profile?.preferredVisitDay || "")
@@ -502,9 +529,38 @@ export function MemberEditForm({
 
       {/* SECTION 3: MEMBERSHIP DETAILS & DATES */}
       <div className="space-y-4">
-        <div className="border-b border-slate-200 pb-2 flex items-center gap-2">
-          <CalendarDays className="h-5 w-5 text-indigo-700" />
-          <h3 className="font-semibold text-lg text-slate-900">Membership Details & Dates</h3>
+        <div className="border-b border-slate-200 pb-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <CalendarDays className="h-5 w-5 text-indigo-700" />
+            <h3 className="font-semibold text-lg text-slate-900">Membership Details &amp; Dates</h3>
+          </div>
+          {isMigrationEligible && (
+            <MemberPlanMigrator
+              memberUserId={member.id}
+              memberName={primaryMemberName}
+              hasSpouse={initialHasSpouse}
+              spouseName={spouseDisplayName || null}
+              currentSubscription={{
+                id: currentSub.id,
+                planName: currentPlanLabel,
+                carePlanId: currentSub.carePlanId || null,
+                variantType: currentSub.variantType || null,
+                durationMonths: currentSub.durationMonths || null,
+                startDate: currentSub.startDate ? new Date(currentSub.startDate).toISOString() : null,
+                endDate: currentSub.endDate ? new Date(currentSub.endDate).toISOString() : null,
+                status: currentSub.status,
+              }}
+              catalog={migrationCatalog}
+              onMigrated={(res) => {
+                setCarePlanId(res.targetPlanId);
+                setDurationMonths(res.newDurationMonths);
+                setStartDate(toCalendarDateInputValue(res.effectiveDate));
+                setEndDate(toCalendarDateInputValue(res.newEndDate));
+                setIsManualEndDate(false);
+                setSuccess("Membership plan migrated successfully and saved.");
+              }}
+            />
+          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -598,7 +654,8 @@ export function MemberEditForm({
             </label>
             <select
               name="carePlanId"
-              defaultValue={currentSub?.carePlanId || ''}
+              value={carePlanId}
+              onChange={(e) => setCarePlanId(e.target.value)}
               className="w-full md:w-1/2 px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 focus:bg-white focus:border-[#091329] focus:ring-1 focus:ring-[#091329] outline-none"
             >
               <option value="">Keep current plan ({formatFullMembershipName(currentSub?.carePlan?.name || currentSub?.customPlan?.name, currentSub?.variantType, currentSub?.durationMonths) || 'Default'})</option>

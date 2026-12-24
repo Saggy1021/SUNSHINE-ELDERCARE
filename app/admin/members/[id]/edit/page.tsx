@@ -7,7 +7,12 @@ import { selectAuthoritativeSubscription } from "@/lib/services/renewal-manageme
 import { isSerialExcludedMember } from "@/lib/constants/members"
 import { MemberIdentityService } from "@/lib/services/member-identity"
 import { MemberIdentityEditor } from "@/components/admin/member-identity-editor"
+import { auth } from "@/auth"
+import { AuthorizationService } from "@/lib/services/authorization"
 import { MemberEditForm } from "./member-edit-form"
+
+export const dynamic = "force-dynamic"
+export const maxDuration = 60
 
 export default async function AdminMemberEditPage({
   params,
@@ -15,11 +20,23 @@ export default async function AdminMemberEditPage({
   params: Promise<{ id: string }>
 }) {
   const { id } = await params;
-  const member = await getMemberDetails(id);
+  const [member, session] = await Promise.all([getMemberDetails(id), auth()]);
 
   if (!member) {
     notFound();
   }
+
+  const isOwner = session?.user?.email === "info.sunshineeldercare@gmail.com";
+  const canManageMember =
+    isOwner ||
+    Boolean(
+      session?.user?.id &&
+        (await AuthorizationService.can(
+          session.user.id,
+          "MEMBER_MANAGE",
+          session.user.email || undefined
+        ))
+    );
 
   const catalog = await carePricingService.getCatalog();
   const authoritativeSubscription = selectAuthoritativeSubscription(member.subscriptions || []);
@@ -78,6 +95,7 @@ export default async function AdminMemberEditPage({
           member={member}
           catalog={catalog}
           authoritativeSubscription={authoritativeSubscription}
+          canMigratePlan={canManageMember && !isExcluded}
         />
       </div>
     </div>
