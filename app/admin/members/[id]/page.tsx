@@ -1,7 +1,7 @@
 import { getMemberDetails } from "@/app/actions/admin"
 import { notFound } from "next/navigation"
 import Link from "next/link"
-import { ArrowLeft, UserSquare2, Shield, ShieldAlert, CheckCircle2, Clock, CalendarDays, Receipt, FileText, ClipboardList, Activity, Edit, Calendar, Info, Plane, Car } from "lucide-react"
+import { ArrowLeft, UserSquare2, Shield, ShieldAlert, CheckCircle2, Clock, CalendarDays, Receipt, FileText, ClipboardList, Activity, Edit, Calendar, Info, Plane, Car, History } from "lucide-react"
 import { db } from "@/lib/db"
 import { parseCalendarDateKey } from "@/lib/services/out-of-station/date-utils"
 import { MembershipDateEditor } from "@/components/admin/membership-date-editor"
@@ -127,6 +127,13 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-3 self-start sm:self-auto">
+          <Link
+            href={`/admin/member-history?mid=${encodeURIComponent(profile?.memberId || member.id)}`}
+            className="inline-flex items-center gap-2 px-4 py-2 bg-white text-[#091329] text-sm font-semibold rounded-lg border border-slate-300 hover:bg-slate-50 shadow-2xs transition-colors"
+            title="View Complete Service & Billing History"
+          >
+            <History className="h-4 w-4 text-[#B08A4A]" /> View Full History
+          </Link>
           <Link
             href={`/admin/members/${member.id}/edit`}
             className="inline-flex items-center gap-2 px-4 py-2 bg-[#091329] text-white text-sm font-semibold rounded-lg hover:bg-[#162850] shadow-sm transition-colors"
