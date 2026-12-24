@@ -18,6 +18,9 @@ import `in`.sunshineeldercare.member.data.model.SubmitComplaintRequest
 import `in`.sunshineeldercare.member.data.model.SubmitComplaintResponse
 import `in`.sunshineeldercare.member.data.model.MemberComplaintsResponse
 import `in`.sunshineeldercare.member.data.model.MemberReviewsResponse
+import `in`.sunshineeldercare.member.data.model.OutOfStationStateResponse
+import `in`.sunshineeldercare.member.data.model.SubmitOutOfStationRequest
+import `in`.sunshineeldercare.member.data.model.SubmitOutOfStationResponse
 import `in`.sunshineeldercare.member.data.model.SubmitReviewRequest
 import `in`.sunshineeldercare.member.data.model.SubmitReviewResponse
 import `in`.sunshineeldercare.member.data.model.TelemetryRequest
@@ -86,4 +89,10 @@ interface MobileApiService {
 
     @POST("api/member/feedback")
     suspend fun submitFeedback(@Body request: SubmitReviewRequest): Response<SubmitReviewResponse>
+
+    @GET("api/member/out-of-station")
+    suspend fun getOutOfStationState(): Response<OutOfStationStateResponse>
+
+    @POST("api/member/out-of-station")
+    suspend fun submitOutOfStation(@Body request: SubmitOutOfStationRequest): Response<SubmitOutOfStationResponse>
 }

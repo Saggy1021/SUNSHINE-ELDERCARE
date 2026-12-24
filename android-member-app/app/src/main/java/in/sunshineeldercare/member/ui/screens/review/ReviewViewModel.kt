@@ -10,22 +10,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-data class ReviewCategoryOption(
-    val code: String,
-    val label: String
-)
-
-val REVIEW_CATEGORIES = listOf(
-    ReviewCategoryOption("SERVICE_QUALITY", "Service Quality"),
-    ReviewCategoryOption("CAREGIVER", "Caregiver"),
-    ReviewCategoryOption("GENERAL", "General"),
-    ReviewCategoryOption("CARE_PLAN", "Care Plan"),
-    ReviewCategoryOption("EMERGENCY_RESPONSE", "Emergency Response")
-)
+const val DEFAULT_REVIEW_CATEGORY = "GENERAL"
 
 data class ReviewUiState(
     val rating: Int = 5,
-    val selectedCategory: String = "SERVICE_QUALITY",
     val message: String = "",
     val isLoadingHistory: Boolean = true,
     val isSubmitting: Boolean = false,
@@ -48,10 +36,6 @@ class ReviewViewModel(
     fun onRatingSelected(rating: Int) {
         val clamped = rating.coerceIn(1, 5)
         _uiState.update { it.copy(rating = clamped, errorMessage = null, submitSuccessMessage = null) }
-    }
-
-    fun onCategorySelected(category: String) {
-        _uiState.update { it.copy(selectedCategory = category, errorMessage = null, submitSuccessMessage = null) }
     }
 
     fun onMessageChanged(text: String) {
@@ -108,7 +92,7 @@ class ReviewViewModel(
 
             val result = repository.submitReview(
                 rating = state.rating,
-                category = state.selectedCategory,
+                category = DEFAULT_REVIEW_CATEGORY,
                 message = trimmedMessage
             )
 

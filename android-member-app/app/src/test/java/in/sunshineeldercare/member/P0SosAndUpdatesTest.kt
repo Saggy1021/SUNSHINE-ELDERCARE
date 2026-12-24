@@ -745,4 +745,43 @@ class P0SosAndUpdatesTest {
         assertEquals(5, parsed.review?.rating)
         assertEquals("SUBMITTED", parsed.review?.status)
     }
+
+    @Test
+    fun testOutOfStationRequestSerializationAndOptionalNote() {
+        val reqWithoutNote = `in`.sunshineeldercare.member.data.model.SubmitOutOfStationRequest(
+            departureDate = "2027-01-10",
+            returnDate = "2027-01-20",
+            note = null
+        )
+        val encoded = json.encodeToString(
+            `in`.sunshineeldercare.member.data.model.SubmitOutOfStationRequest.serializer(),
+            reqWithoutNote
+        )
+        assertTrue(encoded.contains("2027-01-10"))
+        assertTrue(encoded.contains("2027-01-20"))
+
+        val rawResponse = """
+            {
+                "success": true,
+                "request": {
+                    "id": "oos_123",
+                    "requestNumber": "OOS-1010",
+                    "requestedDepartureDate": "2027-01-10T00:00:00.000Z",
+                    "requestedReturnDate": "2027-01-20T00:00:00.000Z",
+                    "requestedPauseDays": 11,
+                    "memberRemarks": null,
+                    "status": "PENDING_APPROVAL",
+                    "createdAt": "2026-12-25T05:05:00.000Z"
+                }
+            }
+        """.trimIndent()
+        val parsed = json.decodeFromString(
+            `in`.sunshineeldercare.member.data.model.SubmitOutOfStationResponse.serializer(),
+            rawResponse
+        )
+        assertTrue(parsed.success)
+        assertEquals("OOS-1010", parsed.request?.requestNumber)
+        assertEquals("PENDING_APPROVAL", parsed.request?.status)
+        assertNull(parsed.request?.memberRemarks)
+    }
 }

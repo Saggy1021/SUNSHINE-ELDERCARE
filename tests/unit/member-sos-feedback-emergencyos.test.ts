@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { submitOutOfStationRequestCore } from "@/lib/services/out-of-station";
 
 function readRepoFile(relPath: string): string {
   return fs.readFileSync(path.join(process.cwd(), relPath), "utf-8");
 }
 
-function runTests() {
+async function runTests() {
   console.log("================================================================");
   console.log("Sunshine Eldercare — Member App SOS, UI, Review & EmergencyOS Tests");
   console.log("================================================================\n");
@@ -92,10 +93,82 @@ function runTests() {
     assert.match(feedbackApi, /db\.feedback\.create/);
     assert.match(feedbackApi, /db\.feedback\.findMany/);
     assert.match(feedbackApi, /revalidatePath\("\/admin\/feedback"\)/);
-    console.log("PASS: 3. Review bottom tab order and /admin/feedback API sync verified");
+
+    const reviewScreen = readRepoFile(
+      "android-member-app/app/src/main/java/in/sunshineeldercare/member/ui/screens/review/ReviewScreen.kt"
+    );
+    const reviewVm = readRepoFile(
+      "android-member-app/app/src/main/java/in/sunshineeldercare/member/ui/screens/review/ReviewViewModel.kt"
+    );
+    assert.equal(reviewScreen.includes("Review Category"), false);
+    assert.equal(reviewScreen.includes("REVIEW_CATEGORIES"), false);
+    assert.match(reviewVm, /DEFAULT_REVIEW_CATEGORY\s*=\s*"GENERAL"/);
+    console.log("PASS: 3. Streamlined Review screen & /admin/feedback sync verified");
   }
 
-  // 4. EmergencyOS <= 5s auto-polling & immediate buzzer reliability
+  // 4. Out of Station optional note, return >= departure validation & Member App Care link
+  {
+    const oosApi = readRepoFile("app/api/member/out-of-station/route.ts");
+    const careScreen = readRepoFile(
+      "android-member-app/app/src/main/java/in/sunshineeldercare/member/ui/screens/care/CareScreen.kt"
+    );
+    const oosScreen = readRepoFile(
+      "android-member-app/app/src/main/java/in/sunshineeldercare/member/ui/screens/outofstation/OutOfStationScreen.kt"
+    );
+
+    assert.match(oosApi, /getAuthenticatedMember/);
+    assert.match(oosApi, /revalidatePath\("\/admin\/out-of-station"\)/);
+    assert.match(careScreen, /Apply for Out of Station/);
+    assert.match(oosScreen, /Additional Note \(Optional\)/);
+    assert.equal(oosScreen.includes("Reason *"), false);
+
+    // Mock DB verification for optional blank/omitted note + returnDate < departureDate rejection
+    const createdRecords: any[] = [];
+    const mockDb = {
+      $transaction: async (cb: any) =>
+        cb({
+          user: {
+            findUnique: async () => ({
+              id: "user_1",
+              status: "ACTIVE",
+              name: "Test Member",
+              memberProfile: { id: "mp_1", memberId: "SECD1000TAAM" },
+              subscriptions: [{ id: "sub_1", status: "ACTIVE", startDate: new Date("2026-01-01"), endDate: new Date("2027-01-01") }],
+            }),
+          },
+          outOfStationRequest: {
+            findMany: async () => [],
+            create: async ({ data }: any) => {
+              const row = { id: "oos_mock_1", ...data };
+              createdRecords.push(row);
+              return row;
+            },
+          },
+          outOfStationHistory: { create: async () => ({}) },
+          auditLog: { create: async () => ({}) },
+        }),
+    };
+
+    const invalidDateRes = await submitOutOfStationRequestCore(
+      { userId: "user_1", departureDate: "2027-02-15", returnDate: "2027-02-10", memberRemarks: null },
+      "user_1",
+      { dbClient: mockDb, skipNotifications: true }
+    );
+    assert.equal(invalidDateRes.success, false, "Return date earlier than departure must be rejected");
+
+    const omittedNoteRes = await submitOutOfStationRequestCore(
+      { userId: "user_1", departureDate: "2027-02-10", returnDate: "2027-02-14", pickupOrDestination: null, memberRemarks: "   " },
+      "user_1",
+      { dbClient: mockDb, skipNotifications: true }
+    );
+    assert.equal(omittedNoteRes.success, true, `Expected blank/omitted note to succeed, got ${omittedNoteRes.error}`);
+    assert.equal(createdRecords[0].memberRemarks, null);
+    assert.equal(createdRecords[0].pickupOrDestination, null);
+    assert.equal(createdRecords[0].status, "PENDING_APPROVAL");
+    console.log("PASS: 4. Out of Station API optional note, date guard & Admin approval sync verified");
+  }
+
+  // 5. EmergencyOS <= 5s auto-polling & immediate buzzer reliability
   {
     const emergencyClient = readRepoFile("components/emergency/EmergencyDashboardClient.tsx");
     const emergencyAudio = readRepoFile("components/emergency/EmergencyAudioAlert.tsx");
@@ -107,10 +180,13 @@ function runTests() {
     assert.match(emergencyClient, /finally\s*\{[\s\S]*setTimeout\(poll,\s*EMERGENCYOS_POLL_INTERVAL_MS\)/);
     assert.match(emergencyAudio, /playAmbulanceCycle/);
     assert.match(emergencyAudio, /onstatechange/);
-    console.log(`PASS: 4. EmergencyOS polling (${intervalMs}ms <= 5000ms) & audio buzzer triggers verified`);
+    console.log(`PASS: 5. EmergencyOS polling (${intervalMs}ms <= 5000ms) & audio buzzer triggers verified`);
   }
 
-  console.log("\nALL MEMBER SOS, REVIEW & EMERGENCYOS TESTS PASSED!");
+  console.log("\nALL MEMBER SOS, REVIEW, OUT-OF-STATION & EMERGENCYOS TESTS PASSED!");
 }
 
-runTests();
+runTests().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

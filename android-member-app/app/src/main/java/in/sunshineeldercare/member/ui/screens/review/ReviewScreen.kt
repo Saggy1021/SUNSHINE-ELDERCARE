@@ -5,8 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -183,49 +181,6 @@ fun ReviewScreen(
                     )
 
                     Spacer(modifier = Modifier.height(18.dp))
-
-                    Text(
-                        text = "Review Category",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = NavyDark
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        items(REVIEW_CATEGORIES) { cat ->
-                            val selected = state.selectedCategory == cat.code
-                            FilterChip(
-                                selected = selected,
-                                onClick = { viewModel.onCategorySelected(cat.code) },
-                                label = {
-                                    Text(
-                                        text = cat.label,
-                                        fontSize = 12.sp,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                    )
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = NavyDark,
-                                    selectedLabelColor = Color.White,
-                                    containerColor = Color(0xFFF8FAFC),
-                                    labelColor = NavyDark
-                                ),
-                                border = FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
-                                    selected = selected,
-                                    borderColor = BorderSubtle,
-                                    selectedBorderColor = NavyDark
-                                )
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
 
                     Text(
                         text = "Your Review",

@@ -6,9 +6,11 @@ import `in`.sunshineeldercare.member.data.model.DashboardResponse
 import `in`.sunshineeldercare.member.data.model.DocumentsResponse
 import `in`.sunshineeldercare.member.data.model.MemberComplaintDto
 import `in`.sunshineeldercare.member.data.model.MemberReviewDto
+import `in`.sunshineeldercare.member.data.model.OutOfStationRequestDto
 import `in`.sunshineeldercare.member.data.model.ProfileResponse
 import `in`.sunshineeldercare.member.data.model.ProfileUpdateRequest
 import `in`.sunshineeldercare.member.data.model.SubmitComplaintRequest
+import `in`.sunshineeldercare.member.data.model.SubmitOutOfStationRequest
 import `in`.sunshineeldercare.member.data.model.SubmitReviewRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -169,4 +171,53 @@ class MemberRepository {
                 Result.failure(Exception(msg))
             }
         }
+
+    suspend fun getOutOfStationRequests(): Result<List<OutOfStationRequestDto>> =
+        withContext(Dispatchers.IO) {
+            try {
+                val res = api.getOutOfStationState()
+                if (res.isSuccessful && res.body()?.success == true) {
+                    Result.success(res.body()?.requests ?: emptyList())
+                } else {
+                    val errorMsg = if (res.isSuccessful) {
+                        res.body()?.error ?: "Failed to load Out of Station requests"
+                    } else {
+                        ApiErrorParser.parse(res, "Failed to load Out of Station requests")
+                    }
+                    Result.failure(Exception(errorMsg))
+                }
+            } catch (e: Exception) {
+                val msg = ApiErrorParser.mapThrowable(e, "Failed to load Out of Station requests.")
+                Result.failure(Exception(msg))
+            }
+        }
+
+    suspend fun submitOutOfStationRequest(
+        departureDate: String,
+        returnDate: String,
+        note: String?
+    ): Result<OutOfStationRequestDto> = withContext(Dispatchers.IO) {
+        try {
+            val res = api.submitOutOfStation(
+                SubmitOutOfStationRequest(
+                    departureDate = departureDate,
+                    returnDate = returnDate,
+                    note = note
+                )
+            )
+            if (res.isSuccessful && res.body()?.success == true && res.body()?.request != null) {
+                Result.success(res.body()!!.request!!)
+            } else {
+                val errorMsg = if (res.isSuccessful) {
+                    res.body()?.error ?: "Failed to submit Out of Station request"
+                } else {
+                    ApiErrorParser.parse(res, "Failed to submit Out of Station request")
+                }
+                Result.failure(Exception(errorMsg))
+            }
+        } catch (e: Exception) {
+            val msg = ApiErrorParser.mapThrowable(e, "Failed to submit Out of Station request.")
+            Result.failure(Exception(msg))
+        }
+    }
 }

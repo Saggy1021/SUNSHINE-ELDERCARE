@@ -225,7 +225,7 @@ export interface SubmitOutOfStationInput {
   userId: string;
   departureDate: string;
   returnDate: string;
-  pickupOrDestination: string;
+  pickupOrDestination?: string | null;
   travelReason?: string | null;
   emergencyContactWhileAway?: string | null;
   memberRemarks?: string | null;
@@ -245,10 +245,6 @@ export async function submitOutOfStationRequestCore(
   const parsedDates = calculateInclusivePauseDays(input.departureDate, input.returnDate);
   if (!parsedDates.valid) {
     return { success: false, error: parsedDates.error };
-  }
-
-  if (!input.pickupOrDestination?.trim()) {
-    return { success: false, error: "Pickup or destination location information is required." };
   }
 
   const depUtc = parseCalendarDateToUTC(parsedDates.departureKey)!;
@@ -328,7 +324,7 @@ export async function submitOutOfStationRequestCore(
           requestedDepartureDate: depUtc,
           requestedReturnDate: retUtc,
           requestedPauseDays: parsedDates.days,
-          pickupOrDestination: input.pickupOrDestination.trim(),
+          pickupOrDestination: input.pickupOrDestination?.trim() || null,
           travelReason: input.travelReason?.trim() || null,
           emergencyContactWhileAway: input.emergencyContactWhileAway?.trim() || null,
           memberRemarks: input.memberRemarks?.trim() || null,

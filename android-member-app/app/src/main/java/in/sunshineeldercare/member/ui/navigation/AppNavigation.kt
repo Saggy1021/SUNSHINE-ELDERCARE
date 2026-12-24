@@ -32,6 +32,7 @@ import `in`.sunshineeldercare.member.ui.screens.documents.DocumentsScreen
 import `in`.sunshineeldercare.member.ui.screens.login.LoginScreen
 import `in`.sunshineeldercare.member.ui.screens.onboarding.LocationOnboardingScreen
 import `in`.sunshineeldercare.member.ui.screens.onboarding.isOnboardingCompleted
+import `in`.sunshineeldercare.member.ui.screens.outofstation.OutOfStationScreen
 import `in`.sunshineeldercare.member.ui.screens.profile.ProfileScreen
 import `in`.sunshineeldercare.member.ui.screens.renew.RenewScreen
 import `in`.sunshineeldercare.member.ui.screens.review.ReviewScreen
@@ -189,7 +190,16 @@ fun AppNavigation(
                         )
                     }
                     composable(Screen.Care.route) {
-                        CareScreen()
+                        CareScreen(
+                            onNavigateToOutOfStation = {
+                                navController.navigate(Screen.OutOfStation.route)
+                            }
+                        )
+                    }
+                    composable(Screen.OutOfStation.route) {
+                        OutOfStationScreen(
+                            onBack = { navController.popBackStack() }
+                        )
                     }
                     composable(Screen.Documents.route) {
                         DocumentsScreen()

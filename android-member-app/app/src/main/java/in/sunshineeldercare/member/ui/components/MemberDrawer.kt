@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.ExitToApp
+import androidx.compose.material.icons.filled.FlightTakeoff
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MedicalServices
 import androidx.compose.material.icons.filled.Person
@@ -182,6 +183,11 @@ fun MemberDrawerContent(
                 label = "Care & Services",
                 icon = Icons.Default.MedicalServices,
                 onClick = { onNavigate("care"); onClose() }
+            )
+            DrawerItem(
+                label = "Apply for Out of Station",
+                icon = Icons.Default.FlightTakeoff,
+                onClick = { onNavigate("out_of_station"); onClose() }
             )
             DrawerItem(
                 label = "Receipts & Documents",
