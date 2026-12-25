@@ -12,8 +12,32 @@ data class DashboardResponse(
     val systemNotifications: List<NotificationDto> = emptyList(),
     val events: List<CalendarEventDto> = emptyList(),
     val assignedVisits: List<AssignedVisitDto> = emptyList(),
+    val addOnsSummary: AddOnsSummaryDto? = null,
     val activeIncident: EmergencyIncidentSummaryDto? = null,
     val recentComplaints: List<MemberComplaintDto> = emptyList()
+)
+
+@Serializable
+data class AddOnsSummaryDto(
+    val activeCount: Int = 0,
+    val totalHoursRemaining: Double = 0.0,
+    val activeAddOns: List<ActiveAddOnDto> = emptyList(),
+    val availableCatalogCount: Int = 0
+)
+
+@Serializable
+data class ActiveAddOnDto(
+    val id: String = "",
+    val purchaseNumber: String = "",
+    val name: String = "",
+    val billingModel: String = "",
+    val status: String = "",
+    val durationMonths: Int? = null,
+    val serviceStartDate: String? = null,
+    val expiresAt: String? = null,
+    val hoursRemaining: Double? = null,
+    val totalHoursPurchased: Double? = null,
+    val description: String? = null
 )
 
 @Serializable
@@ -26,7 +50,14 @@ data class AssignedVisitDto(
     val displayTime: String = "",
     val category: String = "Scheduled Care Visit",
     val operationalNotes: String? = null,
-    val employee: AssignedEmployeeDto? = null
+    val employee: AssignedEmployeeDto? = null,
+    val memberWorkSummary: String? = null,
+    val cashGivenToStaff: Double? = null,
+    val cashReturnedByStaff: Double? = null,
+    val memberCashNote: String? = null,
+    val staffRating: Int? = null,
+    val staffReviewText: String? = null,
+    val memberReviewedAt: String? = null
 )
 
 @Serializable

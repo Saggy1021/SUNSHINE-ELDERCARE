@@ -27,9 +27,11 @@ import `in`.sunshineeldercare.member.ui.components.MemberDrawerContent
 import `in`.sunshineeldercare.member.ui.components.MobileTopAppBar
 import `in`.sunshineeldercare.member.ui.screens.activation.MemberActivationScreen
 import `in`.sunshineeldercare.member.ui.screens.care.CareScreen
+import `in`.sunshineeldercare.member.ui.screens.complaints.ComplaintsScreen
 import `in`.sunshineeldercare.member.ui.screens.dashboard.DashboardScreen
 import `in`.sunshineeldercare.member.ui.screens.documents.DocumentsScreen
 import `in`.sunshineeldercare.member.ui.screens.login.LoginScreen
+import `in`.sunshineeldercare.member.ui.screens.membership.MembershipScreen
 import `in`.sunshineeldercare.member.ui.screens.onboarding.LocationOnboardingScreen
 import `in`.sunshineeldercare.member.ui.screens.onboarding.isOnboardingCompleted
 import `in`.sunshineeldercare.member.ui.screens.outofstation.OutOfStationScreen
@@ -196,6 +198,9 @@ fun AppNavigation(
                             }
                         )
                     }
+                    composable(Screen.Membership.route) {
+                        MembershipScreen()
+                    }
                     composable(Screen.OutOfStation.route) {
                         OutOfStationScreen(
                             onBack = { navController.popBackStack() }
@@ -203,6 +208,9 @@ fun AppNavigation(
                     }
                     composable(Screen.Documents.route) {
                         DocumentsScreen()
+                    }
+                    composable(Screen.Complaints.route) {
+                        ComplaintsScreen()
                     }
                     composable(Screen.Review.route) {
                         ReviewScreen()

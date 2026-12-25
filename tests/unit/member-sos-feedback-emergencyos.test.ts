@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { submitOutOfStationRequestCore } from "@/lib/services/out-of-station";
+import {
+  fetchMemberDashboardVisitsCore,
+  submitVisitAccountabilityCore,
+} from "@/lib/services/staff-reviews";
 
 function readRepoFile(relPath: string): string {
   return fs.readFileSync(path.join(process.cwd(), relPath), "utf-8");
@@ -75,20 +79,21 @@ async function runTests() {
     console.log("PASS: 2. Privacy placeholder, unclipped buttons & Home SOS/Operator ordering verified");
   }
 
-  // 3. Review bottom nav tab + synced /api/member/feedback endpoint
+  // 3. Streamlined 4-tab BottomNavBar + synced /api/member/feedback endpoint
   {
     const bottomNav = readRepoFile(
       "android-member-app/app/src/main/java/in/sunshineeldercare/member/ui/components/BottomNavBar.kt"
     );
     const feedbackApi = readRepoFile("app/api/member/feedback/route.ts");
 
-    const order = ["BottomTab.Home", "BottomTab.Care", "BottomTab.Docs", "BottomTab.Review", "BottomTab.Profile"];
+    const order = ["BottomTab.Home", "BottomTab.Care", "BottomTab.Docs", "BottomTab.Profile"];
     let lastPos = -1;
     for (const tab of order) {
       const idx = bottomNav.indexOf(tab, bottomNav.indexOf("val BOTTOM_TABS"));
       assert.ok(idx > lastPos, `Expected ${tab} in sequence`);
       lastPos = idx;
     }
+    assert.equal(bottomNav.includes("BottomTab.Review"), false, "Review removed from bottom nav in v1.0.8");
 
     assert.match(feedbackApi, /db\.feedback\.create/);
     assert.match(feedbackApi, /db\.feedback\.findMany/);
@@ -103,7 +108,7 @@ async function runTests() {
     assert.equal(reviewScreen.includes("Review Category"), false);
     assert.equal(reviewScreen.includes("REVIEW_CATEGORIES"), false);
     assert.match(reviewVm, /DEFAULT_REVIEW_CATEGORY\s*=\s*"GENERAL"/);
-    console.log("PASS: 3. Streamlined Review screen & /admin/feedback sync verified");
+    console.log("PASS: 3. Streamlined 4-tab bottom nav, Review screen & /admin/feedback sync verified");
   }
 
   // 4. Out of Station optional note, return >= departure validation & Member App Care link
@@ -181,6 +186,151 @@ async function runTests() {
     assert.match(emergencyAudio, /playAmbulanceCycle/);
     assert.match(emergencyAudio, /onstatechange/);
     console.log(`PASS: 5. EmergencyOS polling (${intervalMs}ms <= 5000ms) & audio buzzer triggers verified`);
+  }
+
+  // 6. v1.0.8 Home declutter, exact 8-item Drawer, Active Add-Ons & Staff Reviews / Visit Cashflow
+  {
+    const dashboardScreen = readRepoFile(
+      "android-member-app/app/src/main/java/in/sunshineeldercare/member/ui/screens/dashboard/DashboardScreen.kt"
+    );
+    assert.equal(dashboardScreen.includes("ActiveMembershipCard"), false, "ActiveMembershipCard moved off Home");
+    assert.equal(dashboardScreen.includes("RaiseIssueSection"), false, "RaiseIssueSection moved off Home");
+
+    const drawerFile = readRepoFile(
+      "android-member-app/app/src/main/java/in/sunshineeldercare/member/ui/components/MemberDrawer.kt"
+    );
+    const expectedDrawerLabels = [
+      'label = "Home & Events"',
+      'label = "Care & Services"',
+      'label = "Membership & Renewal"',
+      'label = "Apply for Out of Station"',
+      'label = "Receipt Download"',
+      'label = "Raise Issue or Complaint"',
+      'label = "Review"',
+      'label = "Member Profile"',
+    ];
+    let drawerPos = -1;
+    for (const label of expectedDrawerLabels) {
+      const idx = drawerFile.indexOf(label);
+      assert.ok(idx > drawerPos, `Expected drawer label ${label} in exact order`);
+      drawerPos = idx;
+    }
+
+    const dashboardRoute = readRepoFile("app/api/member/dashboard/route.ts");
+    assert.match(dashboardRoute, /durationMonths:\s*a\.durationMonths\s*\?\?\s*null/);
+    assert.match(dashboardRoute, /serviceStartDate:\s*a\.serviceStartDate/);
+
+    // Verify fetchMemberDashboardVisitsCore keeps future visits even with 10+ completed visits
+    let findManyCalls = 0;
+    const mockDbForVisits: any = {
+      careVisit: {
+        findMany: async (args: any) => {
+          findManyCalls += 1;
+          if (args.where.status.in.includes("SCHEDULED")) {
+            return [{ id: "visit_future_1", status: "SCHEDULED", scheduledStart: new Date("2027-01-05T10:00:00Z") }];
+          }
+          return Array.from({ length: 10 }, (_, idx) => ({
+            id: `visit_past_${idx}`,
+            status: "COMPLETED",
+            scheduledStart: new Date(`2026-12-${10 + idx}T10:00:00Z`),
+          }));
+        },
+      },
+    };
+    const combinedVisits = await fetchMemberDashboardVisitsCore("user_test_1", mockDbForVisits);
+    assert.equal(findManyCalls, 2);
+    assert.equal(combinedVisits[0].id, "visit_future_1");
+    assert.equal(combinedVisits.length, 11);
+
+    // Verify submitVisitAccountabilityCore rejects negative cash & updates CareVisit WITHOUT touching db.feedback
+    const badCashRes = await submitVisitAccountabilityCore(
+      {
+        visitId: "visit_past_1",
+        memberUserId: "user_test_1",
+        memberWorkSummary: "Delivered medicines",
+        cashGivenToStaff: -10,
+        cashReturnedByStaff: 0,
+        staffRating: 5,
+      },
+      {}
+    );
+    assert.equal(badCashRes.success, false);
+    assert.equal(badCashRes.statusCode, 400);
+
+    let careVisitUpdated = false;
+    let auditCreated = false;
+    let feedbackTouched = false;
+    const mockDbAccountability: any = {
+      careVisit: {
+        findFirst: async () => ({
+          id: "visit_past_1",
+          status: "COMPLETED",
+          scheduledStart: new Date("2026-12-20T05:30:00Z"),
+          scheduledEnd: new Date("2026-12-20T07:30:00Z"),
+          workDescription: "Routine Visit",
+          operationalNotes: null,
+          assignedEmp: {
+            id: "emp_1",
+            employeeId: "SE-101",
+            firstName: "Asha",
+            lastName: "Devi",
+            designation: "Care Aide",
+            contactNumber: "9876543210",
+          },
+          assignments: [],
+          addOnScheduleSlot: null,
+        }),
+        update: async (args: any) => {
+          careVisitUpdated = true;
+          return {
+            id: "visit_past_1",
+            status: "COMPLETED",
+            scheduledStart: new Date("2026-12-20T05:30:00Z"),
+            scheduledEnd: new Date("2026-12-20T07:30:00Z"),
+            workDescription: "Routine Visit",
+            operationalNotes: null,
+            assignedEmp: null,
+            assignments: [],
+            addOnScheduleSlot: null,
+            ...args.data,
+          };
+        },
+      },
+      auditLog: {
+        create: async () => {
+          auditCreated = true;
+          return { id: "audit_1" };
+        },
+      },
+      feedback: {
+        create: async () => {
+          feedbackTouched = true;
+          throw new Error("feedback table must NEVER be touched by staff review submission");
+        },
+      },
+    };
+
+    const acctRes = await submitVisitAccountabilityCore(
+      {
+        visitId: "visit_past_1",
+        memberUserId: "user_test_1",
+        memberWorkSummary: "Purchased medicines & escorted for blood test",
+        cashGivenToStaff: 1200,
+        cashReturnedByStaff: 250,
+        memberCashNote: "Paid ₹950 pharmacy receipt",
+        staffRating: 5,
+        staffReviewText: "Very attentive",
+      },
+      mockDbAccountability
+    );
+    assert.equal(acctRes.success, true);
+    assert.equal(careVisitUpdated, true);
+    assert.equal(auditCreated, true);
+    assert.equal(feedbackTouched, false);
+    assert.equal(acctRes.visit.cashGivenToStaff, 1200);
+    assert.equal(acctRes.visit.cashReturnedByStaff, 250);
+    assert.equal(acctRes.visit.staffRating, 5);
+    console.log("PASS: 6. v1.0.8 UX, 8-item drawer, Active Add-Ons & Staff Reviews separation verified");
   }
 
   console.log("\nALL MEMBER SOS, REVIEW, OUT-OF-STATION & EMERGENCYOS TESTS PASSED!");

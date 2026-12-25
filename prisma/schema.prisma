@@ -1024,6 +1024,15 @@ model CareVisit {
   completedAt      DateTime?
   completedById    String?
 
+  // Member Post-Visit Work Confirmation, Cash Accountability & Staff Review
+  memberWorkSummary   String?   @db.Text
+  cashGivenToStaff    Decimal?  @db.Decimal(12, 2)
+  cashReturnedByStaff Decimal?  @db.Decimal(12, 2)
+  memberCashNote      String?   @db.Text
+  staffRating         Int?
+  staffReviewText     String?   @db.Text
+  memberReviewedAt    DateTime?
+
   createdById String?
 
   // Occurrence & Recurrence Tracking
@@ -1053,6 +1062,7 @@ model CareVisit {
   @@index([scheduledStart])
   @@index([actualStart])
   @@index([completedAt])
+  @@index([memberReviewedAt])
   @@index([addOnPurchaseId, scheduledStart])
   @@index([assignedEmpId])
   @@index([careCaseId])

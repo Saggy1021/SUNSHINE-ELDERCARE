@@ -40,9 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import `in`.sunshineeldercare.member.ui.components.ActiveEmergencyStatusCard
-import `in`.sunshineeldercare.member.ui.components.ActiveMembershipCard
 import `in`.sunshineeldercare.member.ui.components.CircularSosButton
-import `in`.sunshineeldercare.member.ui.components.RaiseIssueSection
 import `in`.sunshineeldercare.member.ui.components.UpcomingEventsSection
 import `in`.sunshineeldercare.member.ui.theme.BorderGold
 import `in`.sunshineeldercare.member.ui.theme.EmeraldActive
@@ -190,19 +188,6 @@ fun DashboardScreen(
 
             // 3. Upcoming Events & Activities Calendar Card
             UpcomingEventsSection(events = state.data?.events ?: emptyList())
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // 4. Authoritative Membership & Care Plan Card
-            ActiveMembershipCard(
-                membership = state.data?.membership,
-                memberId = state.cachedMemberId
-            )
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // 5. Raise an Issue / Complaint Section
-            RaiseIssueSection()
 
             Spacer(modifier = Modifier.height(24.dp))
 

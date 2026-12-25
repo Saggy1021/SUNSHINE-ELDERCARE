@@ -4,6 +4,10 @@ import { db } from "@/lib/db";
 import crypto from "crypto";
 import { getMemberOutOfStationStateCore } from "@/lib/services/out-of-station";
 import { getMemberAddOnsStateCore } from "@/lib/services/add-ons/purchases";
+import {
+  fetchMemberDashboardVisitsCore,
+  serializeMemberCareVisit,
+} from "@/lib/services/staff-reviews";
 
 export const dynamic = "force-dynamic";
 
@@ -63,30 +67,8 @@ export async function GET(req: NextRequest) {
           orderBy: { eventDate: "asc" },
           take: 10,
         }),
-        // CareVisits scoped strictly to this member's subscriptions or care cases
-        db.careVisit.findMany({
-          where: {
-            OR: [
-              { careCase: { subscription: { userId: member.id } } },
-              { careCase: { elder: { userId: member.id } } },
-            ],
-            status: { in: ["SCHEDULED", "IN_PROGRESS", "COMPLETED", "CANCELLED"] },
-          },
-          include: {
-            assignedEmp: {
-              select: {
-                id: true,
-                employeeId: true,
-                firstName: true,
-                lastName: true,
-                designation: true,
-                contactNumber: true,
-              },
-            },
-          },
-          orderBy: { scheduledStart: "asc" },
-          take: 10,
-        }),
+        // CareVisits: fetch upcoming visits independently of historical completed visits so future assignments are never crowded out
+        fetchMemberDashboardVisitsCore(member.id, db),
         // Active emergency incident, if any
         db.emergencyIncident.findFirst({
           where: {
@@ -213,58 +195,8 @@ export async function GET(req: NextRequest) {
       };
     });
 
-    // Format Assigned Care Staff & CareVisits
-    const assignedVisits = memberVisits.map((v) => {
-      const isActionable = v.status === "SCHEDULED" || v.status === "IN_PROGRESS";
-
-      // If the visit is completed or cancelled, do not misleadingly show that employee as current assigned professional
-      let employee = null;
-      if (isActionable && v.assignedEmp) {
-        employee = {
-          id: v.assignedEmp.id,
-          employeeId: v.assignedEmp.employeeId,
-          name: `${v.assignedEmp.firstName} ${v.assignedEmp.lastName}`.trim(),
-          designation: v.assignedEmp.designation || "Care Professional",
-          contactNumber: v.assignedEmp.contactNumber || null,
-        };
-      }
-
-      const startDate = new Date(v.scheduledStart);
-      const endDate = new Date(v.scheduledEnd);
-
-      const displayDate = new Intl.DateTimeFormat("en-IN", {
-        timeZone: "Asia/Kolkata",
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-      }).format(startDate);
-
-      const startTimeStr = new Intl.DateTimeFormat("en-IN", {
-        timeZone: "Asia/Kolkata",
-        hour: "2-digit",
-        minute: "2-digit",
-        hour12: true,
-      }).format(startDate);
-
-      const endTimeStr = new Intl.DateTimeFormat("en-IN", {
-        timeZone: "Asia/Kolkata",
-        hour: "2-digit",
-        minute: "2-digit",
-        hour12: true,
-      }).format(endDate);
-
-      return {
-        id: v.id,
-        status: v.status,
-        scheduledStart: v.scheduledStart.toISOString(),
-        scheduledEnd: v.scheduledEnd.toISOString(),
-        displayDate,
-        displayTime: `${startTimeStr} - ${endTimeStr}`,
-        category: v.workDescription || "Scheduled Care Visit",
-        operationalNotes: v.operationalNotes || null,
-        employee,
-      };
-    });
+    // Format Assigned Care Staff & CareVisits (with member work/cash accountability & staff review fields)
+    const assignedVisits = (memberVisits || []).map((v) => serializeMemberCareVisit(v));
 
     // Format Complaints
     const complaints = recentComplaints.map((c) => ({
@@ -355,9 +287,14 @@ export async function GET(req: NextRequest) {
           name: a.addOnNameSnapshot,
           billingModel: a.billingModel,
           status: a.status,
+          durationMonths: a.durationMonths ?? null,
+          serviceStartDate: a.serviceStartDate
+            ? new Date(a.serviceStartDate).toISOString()
+            : null,
           expiresAt: a.expiresAt ? new Date(a.expiresAt).toISOString() : null,
           hoursRemaining: a.hoursRemaining ?? null,
           totalHoursPurchased: a.totalHoursPurchased ?? null,
+          description: a.addOn?.description || null,
         })),
         availableCatalogCount: addOnsState.catalog.length,
       },

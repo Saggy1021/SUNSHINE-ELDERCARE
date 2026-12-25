@@ -29,6 +29,8 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MedicalServices
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.ReportProblem
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -173,9 +175,9 @@ fun MemberDrawerContent(
             HorizontalDivider(color = Color(0xFFE2E8F0))
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Navigation Links
+            // Navigation Links (exact 8-item sequence)
             DrawerItem(
-                label = "Home Overview",
+                label = "Home & Events",
                 icon = Icons.Default.Home,
                 onClick = { onNavigate("dashboard"); onClose() }
             )
@@ -185,17 +187,27 @@ fun MemberDrawerContent(
                 onClick = { onNavigate("care"); onClose() }
             )
             DrawerItem(
+                label = "Membership & Renewal",
+                icon = Icons.Default.Shield,
+                onClick = { onNavigate("membership"); onClose() }
+            )
+            DrawerItem(
                 label = "Apply for Out of Station",
                 icon = Icons.Default.FlightTakeoff,
                 onClick = { onNavigate("out_of_station"); onClose() }
             )
             DrawerItem(
-                label = "Receipts & Documents",
+                label = "Receipt Download",
                 icon = Icons.Default.Description,
                 onClick = { onNavigate("documents"); onClose() }
             )
             DrawerItem(
-                label = "Share Review",
+                label = "Raise Issue or Complaint",
+                icon = Icons.Default.ReportProblem,
+                onClick = { onNavigate("complaints"); onClose() }
+            )
+            DrawerItem(
+                label = "Review",
                 icon = Icons.Default.Star,
                 onClick = { onNavigate("review"); onClose() }
             )

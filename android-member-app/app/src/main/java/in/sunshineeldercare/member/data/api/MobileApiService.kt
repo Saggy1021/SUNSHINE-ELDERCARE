@@ -23,6 +23,8 @@ import `in`.sunshineeldercare.member.data.model.SubmitOutOfStationRequest
 import `in`.sunshineeldercare.member.data.model.SubmitOutOfStationResponse
 import `in`.sunshineeldercare.member.data.model.SubmitReviewRequest
 import `in`.sunshineeldercare.member.data.model.SubmitReviewResponse
+import `in`.sunshineeldercare.member.data.model.SubmitVisitAccountabilityRequest
+import `in`.sunshineeldercare.member.data.model.SubmitVisitAccountabilityResponse
 import `in`.sunshineeldercare.member.data.model.TelemetryRequest
 import `in`.sunshineeldercare.member.data.model.TelemetryResponse
 import `in`.sunshineeldercare.member.data.model.VerifyActivationRequest
@@ -95,4 +97,10 @@ interface MobileApiService {
 
     @POST("api/member/out-of-station")
     suspend fun submitOutOfStation(@Body request: SubmitOutOfStationRequest): Response<SubmitOutOfStationResponse>
+
+    @POST("api/member/visits/{visitId}/accountability")
+    suspend fun submitVisitAccountability(
+        @Path("visitId") visitId: String,
+        @Body request: SubmitVisitAccountabilityRequest
+    ): Response<SubmitVisitAccountabilityResponse>
 }

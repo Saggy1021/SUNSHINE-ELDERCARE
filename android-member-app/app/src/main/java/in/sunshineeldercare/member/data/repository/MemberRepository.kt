@@ -2,6 +2,7 @@ package `in`.sunshineeldercare.member.data.repository
 
 import `in`.sunshineeldercare.member.data.api.ApiClient
 import `in`.sunshineeldercare.member.data.api.ApiErrorParser
+import `in`.sunshineeldercare.member.data.model.AssignedVisitDto
 import `in`.sunshineeldercare.member.data.model.DashboardResponse
 import `in`.sunshineeldercare.member.data.model.DocumentsResponse
 import `in`.sunshineeldercare.member.data.model.MemberComplaintDto
@@ -12,6 +13,7 @@ import `in`.sunshineeldercare.member.data.model.ProfileUpdateRequest
 import `in`.sunshineeldercare.member.data.model.SubmitComplaintRequest
 import `in`.sunshineeldercare.member.data.model.SubmitOutOfStationRequest
 import `in`.sunshineeldercare.member.data.model.SubmitReviewRequest
+import `in`.sunshineeldercare.member.data.model.SubmitVisitAccountabilityRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -217,6 +219,43 @@ class MemberRepository {
             }
         } catch (e: Exception) {
             val msg = ApiErrorParser.mapThrowable(e, "Failed to submit Out of Station request.")
+            Result.failure(Exception(msg))
+        }
+    }
+
+    suspend fun submitVisitAccountability(
+        visitId: String,
+        memberWorkSummary: String,
+        cashGivenToStaff: Double,
+        cashReturnedByStaff: Double,
+        memberCashNote: String?,
+        staffRating: Int,
+        staffReviewText: String?
+    ): Result<AssignedVisitDto> = withContext(Dispatchers.IO) {
+        try {
+            val res = api.submitVisitAccountability(
+                visitId = visitId,
+                request = SubmitVisitAccountabilityRequest(
+                    memberWorkSummary = memberWorkSummary.trim(),
+                    cashGivenToStaff = cashGivenToStaff,
+                    cashReturnedByStaff = cashReturnedByStaff,
+                    memberCashNote = memberCashNote?.trim()?.takeIf { it.isNotEmpty() },
+                    staffRating = staffRating,
+                    staffReviewText = staffReviewText?.trim()?.takeIf { it.isNotEmpty() }
+                )
+            )
+            if (res.isSuccessful && res.body()?.success == true && res.body()?.visit != null) {
+                Result.success(res.body()!!.visit!!)
+            } else {
+                val errorMsg = if (res.isSuccessful) {
+                    res.body()?.error ?: "Failed to save visit review"
+                } else {
+                    ApiErrorParser.parse(res, "Failed to save visit review")
+                }
+                Result.failure(Exception(errorMsg))
+            }
+        } catch (e: Exception) {
+            val msg = ApiErrorParser.mapThrowable(e, "Failed to save visit review.")
             Result.failure(Exception(msg))
         }
     }

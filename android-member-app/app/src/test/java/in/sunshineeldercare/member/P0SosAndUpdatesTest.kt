@@ -703,9 +703,9 @@ class P0SosAndUpdatesTest {
     }
 
     @Test
-    fun testBottomNavigationIncludesReviewBeforeProfile() {
+    fun testBottomNavigationShowsFourCleanTabsWithoutReview() {
         val titles = `in`.sunshineeldercare.member.ui.components.BOTTOM_TABS.map { it.title }
-        assertEquals(listOf("Home", "Care", "Docs", "Review", "Profile"), titles)
+        assertEquals(listOf("Home", "Care", "Docs", "Profile"), titles)
     }
 
     @Test
@@ -783,5 +783,84 @@ class P0SosAndUpdatesTest {
         assertEquals("OOS-1010", parsed.request?.requestNumber)
         assertEquals("PENDING_APPROVAL", parsed.request?.status)
         assertNull(parsed.request?.memberRemarks)
+    }
+
+    @Test
+    fun testDashboardAddOnsSummaryAndVisitAccountabilityParsing() {
+        val rawDashboard = """
+            {
+                "success": true,
+                "addOnsSummary": {
+                    "activeCount": 1,
+                    "totalHoursRemaining": 10.0,
+                    "availableCatalogCount": 2,
+                    "activeAddOns": [
+                        {
+                            "id": "addon_1",
+                            "purchaseNumber": "AON-1001",
+                            "name": "OHA",
+                            "billingModel": "RECURRING_DURATION",
+                            "status": "ACTIVE",
+                            "durationMonths": 6,
+                            "serviceStartDate": "2026-12-17T00:00:00.000Z",
+                            "expiresAt": "2027-06-16T00:00:00.000Z",
+                            "hoursRemaining": 10.0,
+                            "totalHoursPurchased": 60.0,
+                            "description": "10 dedicated care hours per month"
+                        }
+                    ]
+                },
+                "assignedVisits": [
+                    {
+                        "id": "visit_1",
+                        "status": "COMPLETED",
+                        "scheduledStart": "2026-12-20T05:30:00.000Z",
+                        "scheduledEnd": "2026-12-20T07:30:00.000Z",
+                        "displayDate": "20 Dec 2026",
+                        "displayTime": "11:00 AM - 1:00 PM",
+                        "category": "Routine Visit",
+                        "memberWorkSummary": "Bought monthly medicines and verified BP.",
+                        "cashGivenToStaff": 1000.0,
+                        "cashReturnedByStaff": 250.0,
+                        "memberCashNote": "Pharmacy receipt collected",
+                        "staffRating": 5,
+                        "staffReviewText": "Polite and punctual",
+                        "memberReviewedAt": "2026-12-20T08:00:00.000Z"
+                    }
+                ]
+            }
+        """.trimIndent()
+        val parsed = json.decodeFromString(
+            `in`.sunshineeldercare.member.data.model.DashboardResponse.serializer(),
+            rawDashboard
+        )
+        assertTrue(parsed.success)
+        assertEquals(1, parsed.addOnsSummary?.activeCount)
+        assertEquals("AON-1001", parsed.addOnsSummary?.activeAddOns?.firstOrNull()?.purchaseNumber)
+        assertEquals(6, parsed.addOnsSummary?.activeAddOns?.firstOrNull()?.durationMonths)
+        assertEquals(1000.0, parsed.assignedVisits.firstOrNull()?.cashGivenToStaff ?: 0.0, 0.01)
+        assertEquals(250.0, parsed.assignedVisits.firstOrNull()?.cashReturnedByStaff ?: 0.0, 0.01)
+        assertEquals(5, parsed.assignedVisits.firstOrNull()?.staffRating)
+    }
+
+    @Test
+    fun testVisitAccountabilitySubmissionSerialization() {
+        val req = `in`.sunshineeldercare.member.data.model.SubmitVisitAccountabilityRequest(
+            memberWorkSummary = "Hospital escort & prescription pickup",
+            cashGivenToStaff = 500.0,
+            cashReturnedByStaff = 120.0,
+            memberCashNote = "Paid pharmacy bill",
+            staffRating = 5,
+            staffReviewText = "Very supportive"
+        )
+        val encoded = json.encodeToString(
+            `in`.sunshineeldercare.member.data.model.SubmitVisitAccountabilityRequest.serializer(),
+            req
+        )
+        assertTrue(encoded.contains("Hospital escort"))
+        assertTrue(encoded.contains("500.0"))
+        assertTrue(encoded.contains("120.0"))
+        assertEquals("membership", `in`.sunshineeldercare.member.ui.navigation.Screen.Membership.route)
+        assertEquals("complaints", `in`.sunshineeldercare.member.ui.navigation.Screen.Complaints.route)
     }
 }

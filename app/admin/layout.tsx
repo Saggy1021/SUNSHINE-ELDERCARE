@@ -1,7 +1,7 @@
 import { ReactNode } from "react"
 import { auth } from "@/auth"
 import { redirect } from "next/navigation"
-import { Shield, Users, Wallet, RefreshCw, MessageSquare, ClipboardList, Package, Activity, Receipt, CalendarDays, Siren, Smartphone, Clock, FileText, Plane, History } from "lucide-react"
+import { Shield, Users, Wallet, RefreshCw, MessageSquare, ClipboardList, Package, Activity, Receipt, CalendarDays, Siren, Smartphone, Clock, FileText, Plane, History, Star } from "lucide-react"
 import { AuthorizationService } from "@/lib/services/authorization"
 import { WorkspaceShell } from "@/components/workspace/workspace-shell"
 import { WorkspaceNavLink } from "@/components/workspace/workspace-nav-link"
@@ -75,6 +75,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
     { name: "Payments", href: "/admin/payments", icon: <Receipt className="h-4 w-4" /> },
     { name: "Inquiries", href: "/admin/inquiries", icon: <ClipboardList className="h-4 w-4" /> },
     { name: "Feedback", href: "/admin/feedback", icon: <MessageSquare className="h-4 w-4" /> },
+    { name: "Staff Reviews & Cashflow", href: "/admin/staff-reviews", icon: <Star className="h-4 w-4" /> },
     { name: "Add-ons", href: "/admin/add-ons", icon: <Package className="h-4 w-4" /> },
     { name: "Care Operations", href: "/admin/care", icon: <Activity className="h-4 w-4" /> },
     { name: "Attendance", href: "/admin/attendance", icon: <Clock className="h-4 w-4" /> },
