@@ -2,6 +2,7 @@ import { db as defaultDb } from "@/lib/db";
 import { formatFullMembershipName } from "@/lib/utils/format-membership";
 import { getMigrationReasonLabel } from "@/lib/constants/plan-migration";
 import { isSerialExcludedMember } from "@/lib/constants/members";
+import { formatCustodianSummary, type CustodianSummary } from "@/lib/services/member-custodian";
 
 export interface MemberHistorySearchHit {
   userId: string;
@@ -14,6 +15,7 @@ export interface MemberHistorySearchHit {
   doe: string | null;
   activeServicesCount: number;
   totalServicesCount: number;
+  custodian?: CustodianSummary | null;
 }
 
 export type MemberHistoryServiceType =
@@ -64,6 +66,8 @@ export interface MemberHistoryLedgerResponse {
     userStatus: string;
     isInactive: boolean;
     memberSince: string | null;
+    custodian: CustodianSummary | null;
+    custodianName: string | null;
   };
   summary: {
     lifetimeAmountPaid: number;
@@ -223,6 +227,15 @@ export async function searchMemberHistoryDirectoryCore(
           lastName: true,
           enrollmentDate: true,
           dateOfEnrollment: true,
+          custodian: {
+            select: {
+              id: true,
+              employeeId: true,
+              firstName: true,
+              lastName: true,
+              designation: true,
+            },
+          },
         },
       },
       subscriptions: {
@@ -276,6 +289,7 @@ export async function searchMemberHistoryDirectoryCore(
       doe: doe ? new Date(doe).toISOString() : null,
       activeServicesCount: activeCount,
       totalServicesCount: totalCount,
+      custodian: formatCustodianSummary(u.memberProfile?.custodian),
     });
 
     if (mapped.length >= limit) break;
@@ -321,6 +335,16 @@ export async function getMemberHistoryLedgerCore(
           preferredVisitDay: true,
           preferredVisitTime: true,
           preferredVisitFrequency: true,
+          custodianId: true,
+          custodian: {
+            select: {
+              id: true,
+              employeeId: true,
+              firstName: true,
+              lastName: true,
+              designation: true,
+            },
+          },
         },
       },
     },
@@ -350,6 +374,16 @@ export async function getMemberHistoryLedgerCore(
                 preferredVisitDay: true,
                 preferredVisitTime: true,
                 preferredVisitFrequency: true,
+                custodianId: true,
+                custodian: {
+                  select: {
+                    id: true,
+                    employeeId: true,
+                    firstName: true,
+                    lastName: true,
+                    designation: true,
+                  },
+                },
               },
             },
           },
@@ -811,6 +845,8 @@ export async function getMemberHistoryLedgerCore(
       String(targetUser.status || "").toUpperCase()
     ) || (totalServicesCount > 0 && activeServicesCount === 0);
 
+  const resolvedCustodian = formatCustodianSummary(profile?.custodian);
+
   return {
     member: {
       userId,
@@ -822,6 +858,8 @@ export async function getMemberHistoryLedgerCore(
       userStatus: targetUser.status,
       isInactive: isUserInactive,
       memberSince: doe ? new Date(doe).toISOString() : null,
+      custodian: resolvedCustodian,
+      custodianName: resolvedCustodian?.name || null,
     },
     summary: {
       lifetimeAmountPaid: Math.round(lifetimeAmountPaid * 100) / 100,

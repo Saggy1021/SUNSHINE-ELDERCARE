@@ -16,6 +16,7 @@ import { RecurringSchedulerService, getSchedulerDb } from "@/lib/services/recurr
 import { parseCalendarDateToUTC } from "@/lib/utils/calendar-date"
 import { selectAuthoritativeSubscription } from "@/lib/services/renewal-management"
 import { MemberIdentityService } from "@/lib/services/member-identity"
+import { formatCustodianSummary } from "@/lib/services/member-custodian"
 import {
   EXCLUDED_MEMBER_EMAILS,
   ADMIN_DISPLAY_EMAILS,
@@ -632,13 +633,23 @@ export async function getMembersCore(
   hasSensitiveView: boolean = true,
   sortField?: string,
   sortDirection?: "asc" | "desc",
-  onlyArchived: boolean = false
+  onlyArchived: boolean = false,
+  custodianFilter?: string
 ) {
+  const normalizedCustodianFilter = custodianFilter?.trim() || undefined;
+  const custodianWhereClause =
+    normalizedCustodianFilter === "UNASSIGNED"
+      ? [{ memberProfile: { custodianId: null } }]
+      : normalizedCustodianFilter && normalizedCustodianFilter !== "ALL"
+      ? [{ memberProfile: { custodianId: normalizedCustodianFilter } }]
+      : [];
+
   const baseWhere = {
     email: {
       notIn: EXCLUDED_MEMBER_EMAILS,
     },
     status: onlyArchived ? "ARCHIVED" : { notIn: ["ARCHIVED", "DELETED"] },
+    ...(custodianWhereClause.length > 0 ? { AND: custodianWhereClause } : {}),
   };
 
   let where: any = baseWhere;
@@ -678,6 +689,9 @@ export async function getMembersCore(
             { email: { contains: rawQuery, mode: 'insensitive' as const } },
             { memberProfile: { mobileNumber: { contains: rawQuery, mode: 'insensitive' as const } } },
             { memberProfile: { spouseMobileNumber: { contains: rawQuery, mode: 'insensitive' as const } } },
+            { memberProfile: { custodian: { firstName: { contains: rawQuery, mode: 'insensitive' as const } } } },
+            { memberProfile: { custodian: { lastName: { contains: rawQuery, mode: 'insensitive' as const } } } },
+            { memberProfile: { custodian: { employeeId: { contains: rawQuery, mode: 'insensitive' as const } } } },
             ...memberIdConditions,
           ]
         }
@@ -692,6 +706,13 @@ export async function getMembersCore(
       const statusCondition = onlyArchived
         ? Prisma.sql`AND u.status = 'ARCHIVED'`
         : Prisma.sql`AND u.status NOT IN ('ARCHIVED', 'DELETED')`;
+
+      const custodianCondition =
+        normalizedCustodianFilter === "UNASSIGNED"
+          ? Prisma.sql`AND mp."custodianId" IS NULL`
+          : normalizedCustodianFilter && normalizedCustodianFilter !== "ALL"
+          ? Prisma.sql`AND mp."custodianId" = ${normalizedCustodianFilter}`
+          : Prisma.empty;
 
       const pinnedRankSql = Prisma.sql`
         CASE
@@ -747,7 +768,11 @@ export async function getMembersCore(
             mp."memberId" ILIKE ${pattern} OR
             mp."memberId" ILIKE ${unslashedPattern} OR
             mp."mobileNumber" ILIKE ${pattern} OR
-            mp."spouseMobileNumber" ILIKE ${pattern}
+            mp."spouseMobileNumber" ILIKE ${pattern} OR
+            custEmp."firstName" ILIKE ${pattern} OR
+            custEmp."lastName" ILIKE ${pattern} OR
+            (COALESCE(custEmp."firstName", '') || ' ' || COALESCE(custEmp."lastName", '')) ILIKE ${pattern} OR
+            custEmp."employeeId" ILIKE ${pattern}
           )
         `;
       }
@@ -767,6 +792,7 @@ export async function getMembersCore(
             END AS "serialNumber",
             mp.id AS "profileId",
             mp."memberId",
+            mp."custodianId" AS "custodianId",
             mp.salutation,
             mp."firstName",
             mp."lastName",
@@ -782,6 +808,11 @@ export async function getMembersCore(
             mp."medicalConditions",
             mp."preferredVisitDay",
             mp."preferredVisitTime",
+            custEmp.id AS "custodianEmpId",
+            custEmp."employeeId" AS "custodianEmployeeId",
+            custEmp."firstName" AS "custodianFirstName",
+            custEmp."lastName" AS "custodianLastName",
+            custEmp.designation AS "custodianDesignation",
             sub.id AS "subId",
             sub.status AS "subStatus",
             sub."startDate" AS "subStartDate",
@@ -795,6 +826,7 @@ export async function getMembersCore(
             v."scheduledStart" AS "scheduledVisitDate"
           FROM "User" u
           LEFT JOIN "MemberProfile" mp ON mp."userId" = u.id
+          LEFT JOIN "Employee" custEmp ON mp."custodianId" = custEmp.id
           LEFT JOIN LATERAL (
             SELECT s.id, s.status, s."startDate", s."endDate", s."durationMonths", s."variantType", s."carePlanId", s."planId", s."customPlanId"
             FROM "Subscription" s
@@ -829,6 +861,7 @@ export async function getMembersCore(
           ) v ON true
           WHERE u.email NOT IN (${Prisma.join(EXCLUDED_MEMBER_EMAILS)})
             ${statusCondition}
+            ${custodianCondition}
             ${searchCondition}
           ORDER BY ${orderByClause}
           LIMIT ${limit} OFFSET ${offset};
@@ -861,6 +894,15 @@ export async function getMembersCore(
 
         const scheduledDate = r.scheduledVisitDate ? new Date(r.scheduledVisitDate) : null;
         const medical = hasSensitiveView ? (r.medicalConditions || null) : null;
+        const custodian = r.custodianEmpId
+          ? formatCustodianSummary({
+              id: r.custodianEmpId,
+              employeeId: r.custodianEmployeeId,
+              firstName: r.custodianFirstName,
+              lastName: r.custodianLastName,
+              designation: r.custodianDesignation,
+            })
+          : null;
 
         return {
           id: r.id,
@@ -870,6 +912,7 @@ export async function getMembersCore(
           status: r.status,
           createdAt: r.createdAt,
           serialNumber: r.serialNumber ?? null,
+          custodian,
           service,
           secondaryName: secondaryName || null,
           primaryMobile: r.mobileNumber || null,
@@ -886,6 +929,8 @@ export async function getMembersCore(
           memberProfile: r.profileId
             ? {
                 memberId: r.memberId,
+                custodianId: r.custodianId ?? null,
+                custodian,
                 serialNumber: r.serialNumber ?? null,
                 salutation: r.salutation,
                 firstName: r.firstName,
@@ -958,6 +1003,16 @@ export async function getMembersCore(
             medicalConditions: true,
             preferredVisitDay: true,
             preferredVisitTime: true,
+            custodianId: true,
+            custodian: {
+              select: {
+                id: true,
+                employeeId: true,
+                firstName: true,
+                lastName: true,
+                designation: true,
+              },
+            },
             insuranceDetails: {
               select: {
                 providerName: true,
@@ -1071,10 +1126,13 @@ export async function getMembersCore(
         ? m.memberProfile.serialNumber
         : MemberIdentityService.extractSerialFromMemberId(m.memberProfile?.memberId);
 
+    const custodian = formatCustodianSummary(m.memberProfile?.custodian);
+
     return {
       ...m,
       name: m.name,
       serialNumber: resolvedSerial,
+      custodian,
       service,
       secondaryName: secondaryName || null,
       primaryMobile: m.memberProfile?.mobileNumber || null,
@@ -1109,11 +1167,12 @@ export async function getMembers(
   limit: number = 50,
   sortField?: string,
   sortDirection?: "asc" | "desc",
-  onlyArchived: boolean = false
+  onlyArchived: boolean = false,
+  custodianFilter?: string
 ) {
   const { userId, email } = await requireReadPermission("MEMBER_VIEW");
   const hasSensitiveView = await AuthorizationService.can(userId, "MEMBER_SENSITIVE_VIEW", email);
-  return getMembersCore(query, page, limit, db, hasSensitiveView, sortField, sortDirection, onlyArchived);
+  return getMembersCore(query, page, limit, db, hasSensitiveView, sortField, sortDirection, onlyArchived, custodianFilter);
 }
 
 // --- Membership Date Modification Core Logic ---
@@ -2095,6 +2154,16 @@ export async function getMemberDetails(userId: string) {
           medicalAuth: true,
           idProofDocument: true,
           spouseIdProofDocument: true,
+          custodian: {
+            select: {
+              id: true,
+              employeeId: true,
+              firstName: true,
+              lastName: true,
+              designation: true,
+              status: true,
+            },
+          },
         }
       },
       subscriptions: {

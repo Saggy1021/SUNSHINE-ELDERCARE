@@ -700,8 +700,14 @@ model MemberProfile {
   escortRequests       EscortRequest[]
   addOnPurchases       AddOnPurchase[]
 
+  // Centralized Primary Custodian (Assigned Primary Staff Member)
+  custodianId String?
+  custodian   Employee? @relation("MemberCustodian", fields: [custodianId], references: [id], onDelete: SetNull)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([custodianId])
 
   @@index([mobileNumber])
   @@index([enrollmentDate])
@@ -785,6 +791,7 @@ model Employee {
   escortAssignments  EscortRequest[]     @relation("EscortAssignedEmployee")
   addOnUsageLogs     AddOnHourUsageLog[]
   addOnVisitSchedules AddOnVisitSchedule[] @relation("AddOnScheduleEmployee")
+  custodianMembers   MemberProfile[]      @relation("MemberCustodian")
 
   // Payroll & Compensation Relations
   salaryStructure EmployeeSalaryStructure?

@@ -11,6 +11,7 @@ import { auth } from "@/auth"
 import { AuthorizationService } from "@/lib/services/authorization"
 import { MemberLifecycleActions } from "@/components/admin/member-lifecycle-actions"
 import { MemberIdentityEditor } from "@/components/admin/member-identity-editor"
+import { MemberCustodianEditor } from "@/components/admin/member-custodian-editor"
 import { isSerialExcludedMember } from "@/lib/constants/members"
 import { MemberIdentityService } from "@/lib/services/member-identity"
 import { carePricingService } from "@/lib/services/care-plans"
@@ -29,7 +30,7 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
   const currentUserId = session?.user?.id;
   const isOwner = session?.user?.email === 'info.sunshineeldercare@gmail.com';
 
-  const [memberResult, oosHistory, escortHistory, addOnPurchases, rawCatalog] = await Promise.all([
+  const [memberResult, oosHistory, escortHistory, addOnPurchases, rawCatalog, activeEmployees] = await Promise.all([
     getMemberDetails(id),
     db.outOfStationRequest.findMany({
       where: { userId: id },
@@ -60,6 +61,18 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
       },
     }),
     carePricingService.getCatalog().catch(() => []),
+    db.employee.findMany({
+      where: { status: "ACTIVE" },
+      select: {
+        id: true,
+        employeeId: true,
+        firstName: true,
+        lastName: true,
+        designation: true,
+        status: true,
+      },
+      orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
+    }),
   ])
   
   if (!memberResult) notFound()
@@ -153,8 +166,15 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
 
       <div className="grid lg:grid-cols-3 gap-6">
         
-        {/* Left Column: Identity, Contact, Sponsor, Emergency, Medical, Insurance */}
+        {/* Left Column: Custodian, Identity, Contact, Sponsor, Emergency, Medical, Insurance */}
         <div className="space-y-6 lg:col-span-1">
+          <MemberCustodianEditor
+            memberUserId={member.id}
+            currentCustodian={profile?.custodian || null}
+            employees={activeEmployees}
+            canManage={hasMemberManage}
+          />
+
           {/* Identity & Profile */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
             <h2 className="text-lg font-semibold text-slate-900 mb-4 border-b border-slate-100 pb-2">Identity & Profile</h2>

@@ -83,6 +83,10 @@ function getVisitSpouseName(visit: ScheduleVisitDTO): string | null {
   return visit.spouseDisplayName || visit.member?.spouseName || null;
 }
 
+function getVisitCustodianName(visit: ScheduleVisitDTO): string | null {
+  return visit.member?.custodian?.name || null;
+}
+
 interface VisitScheduleCalendarProps {
   initialVisits: ScheduleVisitDTO[];
   initialFormData: CareScheduleFormData;
@@ -1147,6 +1151,12 @@ export function VisitScheduleCalendar({
                                     </span>
                                   )}
                                 </div>
+                                <div className="flex items-center gap-1 pt-0.5 text-[10px] text-slate-600">
+                                  <ShieldCheck className="h-3 w-3 text-[#B08A4A] shrink-0" />
+                                  <span className="font-semibold text-slate-700 truncate">
+                                    Custodian: {getVisitCustodianName(visit) || "Unassigned"}
+                                  </span>
+                                </div>
                               </div>
 
                               {/* Time & Duration */}
@@ -1328,8 +1338,15 @@ export function VisitScheduleCalendar({
                           </span>
                           <span>·</span>
                           <span className="flex items-center gap-1">
+                            <ShieldCheck className="h-3.5 w-3.5 text-[#B08A4A]" />
+                            <span className="font-semibold text-slate-700">
+                              Custodian: {getVisitCustodianName(visit) || "Unassigned"}
+                            </span>
+                          </span>
+                          <span>·</span>
+                          <span className="flex items-center gap-1">
                             <User className="h-3.5 w-3.5 text-slate-400" />
-                            Employee: {assignedPerson ? `${assignedPerson.firstName} ${assignedPerson.lastName}` : "Unassigned"}
+                            Visit Staff: {assignedPerson ? `${assignedPerson.firstName} ${assignedPerson.lastName}` : "Unassigned"}
                             {assignedPerson?.contactNumber && (
                               <a
                                 href={`tel:${assignedPerson.contactNumber}`}
@@ -1465,9 +1482,11 @@ export function VisitScheduleCalendar({
                         const primaryName = getVisitPrimaryName(v);
                         const spouseName = getVisitSpouseName(v);
                         const displayNames = v.isCoupleVisit && spouseName ? `${primaryName} & ${spouseName}` : primaryName;
+                        const custodianName = getVisitCustodianName(v);
                         return (
                           <div
                             key={v.id}
+                            title={`${formatTimeIST(v.scheduledStart)} · ${displayNames} · Custodian: ${custodianName || "Unassigned"}`}
                             className={`text-[10px] px-1.5 py-1 rounded flex items-start justify-between gap-1 ${getMonthPillClasses(
                               v
                             )}`}
@@ -1481,6 +1500,11 @@ export function VisitScheduleCalendar({
                               )}
                               {v.isCoupleVisit && <span className="font-bold text-amber-800 mr-1">[COUPLE]</span>}
                               {formatTimeIST(v.scheduledStart)} · {displayNames}
+                              {custodianName && (
+                                <span className="block text-[9px] text-slate-600 font-medium">
+                                  Custodian: {custodianName}
+                                </span>
+                              )}
                             </span>
                             <VisitStatusIndicator status={v.status} size="xs" />
                           </div>
@@ -1632,6 +1656,20 @@ export function VisitScheduleCalendar({
                       </a>
                     </p>
                   )}
+                  <div className="mt-1.5 flex items-center gap-1.5 text-xs">
+                    <ShieldCheck className="h-3.5 w-3.5 text-[#B08A4A] shrink-0" />
+                    <span className="text-slate-600">
+                      Custodian:{" "}
+                      <strong className="text-[#091329]">
+                        {getVisitCustodianName(selectedVisit) || "Unassigned"}
+                      </strong>
+                      {selectedVisit.member.custodian?.employeeId ? (
+                        <span className="ml-1 font-mono text-[10px] text-slate-500">
+                          ({selectedVisit.member.custodian.employeeId})
+                        </span>
+                      ) : null}
+                    </span>
+                  </div>
                 </div>
               </div>
 
@@ -1753,7 +1791,7 @@ export function VisitScheduleCalendar({
                 return (
                   <div className="p-4 bg-white border border-slate-200 rounded-xl space-y-3">
                     <div className="flex items-center justify-between">
-                      <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Assigned Employee</p>
+                      <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Assigned Staff (This Visit)</p>
                       {renderAssignmentBadge(selectedVisit)}
                     </div>
 

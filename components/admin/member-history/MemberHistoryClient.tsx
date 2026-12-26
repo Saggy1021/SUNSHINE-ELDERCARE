@@ -14,6 +14,7 @@ import {
   IndianRupee,
   CalendarDays,
   Layers,
+  ShieldCheck,
 } from "lucide-react";
 import type {
   MemberHistoryLedgerResponse,
@@ -317,6 +318,7 @@ export function MemberHistoryClient({
                       <p className="text-[11px] font-mono text-slate-500">
                         {hit.memberId || "NO MID"} · {hit.totalServicesCount} service
                         {hit.totalServicesCount === 1 ? "" : "s"}
+                        {hit.custodian ? ` · Custodian: ${hit.custodian.name}` : ""}
                       </p>
                     </div>
                     <span
@@ -406,6 +408,16 @@ export function MemberHistoryClient({
                     }`}
                   >
                     {ledger.member.isInactive ? "Inactive / Past Member" : "Active Member"}
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
+                      ledger.member.custodian
+                        ? "bg-amber-50 text-amber-900 border-amber-200"
+                        : "bg-slate-100 text-slate-600 border-slate-200"
+                    }`}
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5 text-[#B08A4A]" />
+                    Custodian: {ledger.member.custodian ? ledger.member.custodian.name : "Unassigned"}
                   </span>
                 </div>
                 <p className="text-xs text-slate-500 flex flex-wrap items-center gap-3">

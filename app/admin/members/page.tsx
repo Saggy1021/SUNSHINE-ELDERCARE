@@ -3,6 +3,7 @@ import Link from "next/link"
 import { Users, ChevronRight, ArrowUpDown } from "lucide-react"
 import { MembersSearch } from "./members-search"
 import { auth } from "@/auth"
+import { db } from "@/lib/db"
 import { AuthorizationService } from "@/lib/services/authorization"
 import { isSerialExcludedMember } from "@/lib/constants/members"
 import { MemberIdentityEditor } from "@/components/admin/member-identity-editor"
@@ -25,25 +26,37 @@ export function formatMembershipDate(date: Date | string | null | undefined): st
 export default async function AdminMembersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; p?: string; sort?: string; dir?: string }>
+  searchParams: Promise<{ q?: string; p?: string; sort?: string; dir?: string; custodian?: string }>
 }) {
-  const { q, p, sort: rawSort, dir } = await searchParams;
+  const { q, p, sort: rawSort, dir, custodian } = await searchParams;
   const sort = rawSort || "serNo";
   const page = p ? parseInt(p, 10) : 1;
   const limit = 50;
   const sortDirection = dir === "desc" ? "desc" : "asc";
-  const [{ members, total, pages, archivedCount }, hasMemberManage] = await Promise.all([
-    getMembers(q, page, limit, sort, sortDirection),
+  const [{ members, total, pages, archivedCount }, hasMemberManage, activeEmployees] = await Promise.all([
+    getMembers(q, page, limit, sort, sortDirection, false, custodian),
     auth().then(async (session) => {
       const isOwner = session?.user?.email === "info.sunshineeldercare@gmail.com";
       if (isOwner) return true;
       if (!session?.user?.id) return false;
       return AuthorizationService.can(session.user.id, "MEMBER_MANAGE", session.user.email);
     }),
+    db.employee.findMany({
+      where: { status: "ACTIVE" },
+      select: {
+        id: true,
+        employeeId: true,
+        firstName: true,
+        lastName: true,
+        designation: true,
+      },
+      orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
+    }),
   ]);
 
   const baseParams = new URLSearchParams();
   if (q) baseParams.set("q", q);
+  if (custodian) baseParams.set("custodian", custodian);
   if (p) baseParams.set("p", p);
 
   const getSortUrl = (columnKey: string) => {
@@ -57,6 +70,7 @@ export default async function AdminMembersPage({
   const getPageUrl = (targetPage: number) => {
     const params = new URLSearchParams();
     if (q) params.set("q", q);
+    if (custodian) params.set("custodian", custodian);
     if (sort) {
       params.set("sort", sort);
       params.set("dir", sortDirection);
@@ -112,12 +126,12 @@ export default async function AdminMembersPage({
 
       <div className="bg-card rounded-sm border-2 border-primary/20 shadow-[4px_4px_0_#162850] overflow-hidden">
         <div className="p-4 border-b-2 border-primary/10 flex items-center gap-4 bg-muted/40">
-          <MembersSearch />
+          <MembersSearch custodians={activeEmployees} />
         </div>
 
         {/* Compact, horizontally scrollable table with sticky headers */}
         <div className="overflow-x-auto max-h-[calc(100vh-240px)] overflow-y-auto">
-          <table className="min-w-[1750px] w-full text-left text-xs border-collapse">
+          <table className="min-w-[1900px] w-full text-left text-xs border-collapse">
             <thead className="sticky top-0 bg-card/95 backdrop-blur-xs z-10 border-b-2 border-primary/15 text-primary text-[11px] font-bold uppercase tracking-wider shadow-2xs">
               <tr>
                 {/* 1. Ser No */}
@@ -147,6 +161,11 @@ export default async function AdminMembersPage({
                 {/* 4. Name of Secondary Member */}
                 <th className="px-3.5 py-3 whitespace-nowrap">
                   <span>Name of Secondary Member</span>
+                </th>
+
+                {/* 5. Custodian */}
+                <th className="px-3.5 py-3 whitespace-nowrap">
+                  <span>Custodian</span>
                 </th>
 
                 {/* 5. DOE */}
@@ -219,12 +238,13 @@ export default async function AdminMembersPage({
             <tbody className="divide-y divide-slate-100 bg-white">
               {members.length === 0 ? (
                 <tr>
-                  <td colSpan={16} className="px-6 py-12 text-center text-slate-500">
+                  <td colSpan={17} className="px-6 py-12 text-center text-slate-500">
                     No members found.
                   </td>
                 </tr>
               ) : members.map((member: any) => {
                 const sub = member.subscriptions?.[0];
+                const custodian = member.custodian || member.memberProfile?.custodian || null;
                 return (
                   <tr key={member.id} className="hover:bg-slate-50/70 transition-colors">
                     {/* 1. Ser No */}
@@ -278,6 +298,22 @@ export default async function AdminMembersPage({
                     {/* 4. Name of Secondary Member */}
                     <td className="px-3.5 py-3 text-slate-700 whitespace-nowrap">
                       {member.secondaryName || "—"}
+                    </td>
+
+                    {/* 5. Custodian */}
+                    <td className="px-3.5 py-3 whitespace-nowrap">
+                      {custodian ? (
+                        <span
+                          className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200/80"
+                          title={`${custodian.name} (${custodian.employeeId})`}
+                        >
+                          <span>{custodian.name}</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500 border border-slate-200">
+                          Unassigned
+                        </span>
+                      )}
                     </td>
 
                     {/* 5. DOE: Permanent original date of enrollment. Never substitute account creation or renewal dates. */}

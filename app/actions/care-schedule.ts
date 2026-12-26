@@ -27,6 +27,7 @@ import {
 import { formatFullNameWithSalutation } from "@/lib/utils/salutation";
 import { findSuspendingOutOfStationRequest } from "@/lib/services/out-of-station/date-utils";
 import { deductAddOnHoursOnVisitCompletionInTx } from "@/lib/services/add-ons/purchases";
+import { formatCustodianSummary, type CustodianSummary } from "@/lib/services/member-custodian";
 
 export interface ScheduleVisitDTO {
   id: string;
@@ -68,10 +69,11 @@ export interface ScheduleVisitDTO {
     userId: string;
     name: string;
     spouseName?: string | null;
-    email: string; 
+    email: string;
     memberId: string | null;
     serviceAddress: string | null;
     mobileNumber: string | null;
+    custodian?: CustodianSummary | null;
     preferredVisitDay?: string | null;
     preferredVisitTime?: string | null;
     preferredVisitFrequency?: string | null;
@@ -231,7 +233,8 @@ async function appendEmergencyResponderVisits(
     location?: string;
   },
   rangeStart: Date,
-  rangeEnd: Date
+  rangeEnd: Date,
+  database: any = db
 ): Promise<ScheduleVisitDTO[]> {
   try {
     // If category is explicitly filtered to "Scheduled", skip ad-hoc emergency assignments
@@ -266,13 +269,25 @@ async function appendEmergencyResponderVisits(
       }
     }
 
-    const emergencies = await db.emergencyIncident.findMany({
+    const emergencies = await database.emergencyIncident.findMany({
       where: emergencyWhere,
       include: {
         assignedEmployee: true,
         user: {
           include: {
-            memberProfile: true,
+            memberProfile: {
+              include: {
+                custodian: {
+                  select: {
+                    id: true,
+                    employeeId: true,
+                    firstName: true,
+                    lastName: true,
+                    designation: true,
+                  },
+                },
+              },
+            },
             emergencyContact: true,
           },
         },
@@ -365,6 +380,7 @@ async function appendEmergencyResponderVisits(
           memberId: inc.memberId || inc.user?.memberProfile?.memberId || null,
           serviceAddress: inc.fallbackAddress || inc.user?.memberProfile?.serviceAddress || "Address on record",
           mobileNumber: inc.callerPhone || inc.user?.memberProfile?.mobileNumber || inc.user?.emergencyContact?.phone || null,
+          custodian: formatCustodianSummary(memberProfile?.custodian),
           preferredVisitDay: null,
           preferredVisitTime: null,
           preferredScheduleDisplay: "Immediate Emergency Dispatch",
@@ -435,6 +451,21 @@ export async function getScheduleVisits(filters: {
     });
   }
 
+  return getScheduleVisitsCore(filters, db);
+}
+
+export async function getScheduleVisitsCore(
+  filters: {
+    startDate: string;
+    endDate: string;
+    memberSearch?: string;
+    caregiverId?: string;
+    status?: string;
+    category?: string;
+    location?: string;
+  },
+  database: any = db
+): Promise<ScheduleVisitDTO[]> {
   const startUtc = new Date(filters.startDate);
   const endUtc = new Date(filters.endDate);
 
@@ -442,7 +473,7 @@ export async function getScheduleVisits(filters: {
   const rangeStart = new Date(startUtc.getTime() - 14 * 3600 * 1000);
   const rangeEnd = new Date(endUtc.getTime() + 14 * 3600 * 1000);
 
-  if (typeof db.$queryRaw === "function") {
+  if (typeof database.$queryRaw === "function") {
     try {
       const statusCondition =
         filters.status && filters.status !== "ALL"
@@ -454,7 +485,7 @@ export async function getScheduleVisits(filters: {
           ? Prisma.sql`AND (cv."assignedEmpId" = ${filters.caregiverId} OR EXISTS (SELECT 1 FROM "VisitAssignment" va2 WHERE va2."visitId" = cv.id AND va2."employeeId" = ${filters.caregiverId}))`
           : Prisma.empty;
 
-      const rawVisits: any[] = await db.$queryRaw(Prisma.sql`
+      const rawVisits: any[] = await database.$queryRaw(Prisma.sql`
         SELECT 
           cv.id,
           cv.status,
@@ -501,6 +532,11 @@ export async function getScheduleVisits(filters: {
           mp."preferredVisitTime" AS "preferredVisitTime",
           mp."preferredVisitFrequency" AS "preferredVisitFrequency",
           mp."preferredVisitFortnightlyPattern" AS "preferredVisitFortnightlyPattern",
+          custEmp.id AS "custodianId",
+          custEmp."employeeId" AS "custodianEmployeeId",
+          custEmp."firstName" AS "custodianFirstName",
+          custEmp."lastName" AS "custodianLastName",
+          custEmp.designation AS "custodianDesignation",
           sub.id AS "subscriptionId",
           sub."variantType" AS "subVariantType",
           cp.name AS "carePlanName",
@@ -515,6 +551,7 @@ export async function getScheduleVisits(filters: {
         LEFT JOIN "Elder" e ON cc."elderId" = e.id
         LEFT JOIN "User" u ON e."userId" = u.id
         LEFT JOIN "MemberProfile" mp ON mp."userId" = u.id
+        LEFT JOIN "Employee" custEmp ON mp."custodianId" = custEmp.id
         LEFT JOIN "Subscription" sub ON cc."subscriptionId" = sub.id
         LEFT JOIN "CarePlan" cp ON sub."carePlanId" = cp.id
         LEFT JOIN "Employee" emp ON cv."assignedEmpId" = emp.id
@@ -529,7 +566,7 @@ export async function getScheduleVisits(filters: {
       const visitIds = rawVisits.map((v) => v.id);
       const relieversByVisit: Record<string, any[]> = {};
       if (visitIds.length > 0) {
-        const assignments: any[] = await db.$queryRaw(Prisma.sql`
+        const assignments: any[] = await database.$queryRaw(Prisma.sql`
           SELECT 
             va."visitId",
             emp.id,
@@ -607,15 +644,15 @@ export async function getScheduleVisits(filters: {
 
         const assignedEmpData = v.empId
           ? {
-              id: v.empId,
-              employeeId: v.empEmployeeId,
-              firstName: v.empFirstName,
-              lastName: v.empLastName,
-              designation: v.empDesignation,
-              contactNumber: v.empContactNumber || null,
-            }
+            id: v.empId,
+            employeeId: v.empEmployeeId,
+            firstName: v.empFirstName,
+            lastName: v.empLastName,
+            designation: v.empDesignation,
+            contactNumber: v.empContactNumber || null,
+          }
           : primaryReliever
-          ? {
+            ? {
               id: primaryReliever.id,
               employeeId: primaryReliever.employeeId,
               firstName: primaryReliever.firstName,
@@ -623,21 +660,21 @@ export async function getScheduleVisits(filters: {
               designation: primaryReliever.designation,
               contactNumber: null,
             }
-          : null;
+            : null;
 
         const additionalCaregivers = v.empId
           ? assignedRelievers.map((a) => ({
-              id: a.id,
-              employeeId: a.employeeId,
-              firstName: a.firstName,
-              lastName: a.lastName,
-            }))
+            id: a.id,
+            employeeId: a.employeeId,
+            firstName: a.firstName,
+            lastName: a.lastName,
+          }))
           : assignedRelievers.slice(1).map((a) => ({
-              id: a.id,
-              employeeId: a.employeeId,
-              firstName: a.firstName,
-              lastName: a.lastName,
-            }));
+            id: a.id,
+            employeeId: a.employeeId,
+            firstName: a.firstName,
+            lastName: a.lastName,
+          }));
 
         let durationDisplay: string | null = null;
         if (v.actualStart && v.actualEnd) {
@@ -718,6 +755,15 @@ export async function getScheduleVisits(filters: {
             memberId: v.profileMemberId || null,
             serviceAddress: v.profileServiceAddress || v.elderAddress || null,
             mobileNumber: v.profileMobileNumber || v.elderContactNumber || null,
+            custodian: v.custodianId
+              ? formatCustodianSummary({
+                id: v.custodianId,
+                employeeId: v.custodianEmployeeId,
+                firstName: v.custodianFirstName,
+                lastName: v.custodianLastName,
+                designation: v.custodianDesignation,
+              })
+              : null,
             preferredVisitDay: v.preferredVisitDay || null,
             preferredVisitTime: v.preferredVisitTime || null,
             preferredVisitFrequency: v.preferredVisitFrequency || null,
@@ -746,7 +792,7 @@ export async function getScheduleVisits(filters: {
       }
 
       const unifiedDtoList = unifyCoupleScheduleVisits(dtoList);
-      return appendEmergencyResponderVisits(unifiedDtoList, filters, rangeStart, rangeEnd);
+      return appendEmergencyResponderVisits(unifiedDtoList, filters, rangeStart, rangeEnd, database);
     } catch (err) {
       console.warn("[getScheduleVisits] $queryRaw failed, falling back to Prisma findMany:", err);
     }
@@ -770,7 +816,7 @@ export async function getScheduleVisits(filters: {
     ];
   }
 
-  const visits = await db.careVisit.findMany({
+  const visits = await database.careVisit.findMany({
     where: whereClause,
     orderBy: { scheduledStart: "asc" },
     include: {
@@ -779,7 +825,21 @@ export async function getScheduleVisits(filters: {
           elder: {
             include: {
               user: {
-                include: { memberProfile: true },
+                include: {
+                  memberProfile: {
+                    include: {
+                      custodian: {
+                        select: {
+                          id: true,
+                          employeeId: true,
+                          firstName: true,
+                          lastName: true,
+                          designation: true,
+                        },
+                      },
+                    },
+                  },
+                },
               },
             },
           },
@@ -856,15 +916,15 @@ export async function getScheduleVisits(filters: {
 
     const assignedEmpData = v.assignedEmp
       ? {
-          id: v.assignedEmp.id,
-          employeeId: v.assignedEmp.employeeId,
-          firstName: v.assignedEmp.firstName,
-          lastName: v.assignedEmp.lastName,
-          designation: v.assignedEmp.designation,
-          contactNumber: v.assignedEmp.contactNumber,
-        }
+        id: v.assignedEmp.id,
+        employeeId: v.assignedEmp.employeeId,
+        firstName: v.assignedEmp.firstName,
+        lastName: v.assignedEmp.lastName,
+        designation: v.assignedEmp.designation,
+        contactNumber: v.assignedEmp.contactNumber,
+      }
       : v.assignments[0]?.employee
-      ? {
+        ? {
           id: v.assignments[0].employee.id,
           employeeId: v.assignments[0].employee.employeeId,
           firstName: v.assignments[0].employee.firstName,
@@ -872,7 +932,7 @@ export async function getScheduleVisits(filters: {
           designation: v.assignments[0].employee.designation,
           contactNumber: v.assignments[0].employee.contactNumber,
         }
-      : null;
+        : null;
 
     let durationDisplay: string | null = null;
     if (v.actualStart && v.actualEnd) {
@@ -937,6 +997,7 @@ export async function getScheduleVisits(filters: {
         memberId: profile?.memberId || null,
         serviceAddress: profile?.serviceAddress || elder?.address || null,
         mobileNumber: profile?.mobileNumber || elder?.contactNumber || null,
+        custodian: formatCustodianSummary(profile?.custodian),
         preferredVisitDay: profile?.preferredVisitDay || null,
         preferredVisitTime: profile?.preferredVisitTime || null,
         preferredVisitFrequency: profile?.preferredVisitFrequency || null,
@@ -960,7 +1021,9 @@ export async function getScheduleVisits(filters: {
       carePlanName: v.careCase?.subscription?.carePlan?.name || "Care Plan",
       assignedEmployee: assignedEmpData,
       assignedCaregiver: assignedEmpData,
-      additionalCaregivers: v.assignments.slice(1).map((a) => ({
+      additionalCaregivers: v.assignments.slice(1).map((a: {
+        employee: { id: string; employeeId: string; firstName: string; lastName: string };
+      }) => ({
         id: a.employee.id,
         employeeId: a.employee.employeeId,
         firstName: a.employee.firstName,
@@ -970,7 +1033,7 @@ export async function getScheduleVisits(filters: {
   }
 
   const unifiedDtoList = unifyCoupleScheduleVisits(dtoList);
-  return appendEmergencyResponderVisits(unifiedDtoList, filters, rangeStart, rangeEnd);
+  return appendEmergencyResponderVisits(unifiedDtoList, filters, rangeStart, rangeEnd, database);
 }
 
 /**
@@ -1612,10 +1675,10 @@ export async function createScheduleVisit(input: {
           createdById: admin.userId,
           ...(input.assignedEmpId
             ? {
-                assignments: {
-                  create: [{ employeeId: input.assignedEmpId }],
-                },
-              }
+              assignments: {
+                create: [{ employeeId: input.assignedEmpId }],
+              },
+            }
             : {}),
         },
       });
@@ -1955,10 +2018,10 @@ export async function rescheduleCareVisit(
           : existing.operationalNotes,
         ...(existing.addOnPurchaseId
           ? {
-              isIndividuallyRescheduled: true,
-              approvedServiceHours:
-                Math.round(((end.getTime() - start.getTime()) / 3_600_000) * 100) / 100,
-            }
+            isIndividuallyRescheduled: true,
+            approvedServiceHours:
+              Math.round(((end.getTime() - start.getTime()) / 3_600_000) * 100) / 100,
+          }
           : {}),
       };
 
