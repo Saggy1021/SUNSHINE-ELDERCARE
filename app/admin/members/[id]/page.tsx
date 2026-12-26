@@ -167,7 +167,7 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
       <div className="grid lg:grid-cols-3 gap-6">
         
         {/* Left Column: Custodian, Identity, Contact, Sponsor, Emergency, Medical, Insurance */}
-        <div className="space-y-6 lg:col-span-1">
+        <div className="space-y-6 lg:col-span-1 min-w-0">
           <MemberCustodianEditor
             memberUserId={member.id}
             currentCustodian={profile?.custodian || null}

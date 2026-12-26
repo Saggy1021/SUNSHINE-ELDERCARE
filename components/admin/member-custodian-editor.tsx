@@ -95,11 +95,11 @@ export function MemberCustodianEditor({
   };
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-3">
-      <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-        <div className="flex items-center gap-2">
-          <ShieldCheck className="h-5 w-5 text-[#B08A4A]" />
-          <div>
+    <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-3 overflow-hidden min-w-0">
+      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-2.5 min-w-0">
+        <div className="flex items-start gap-2 min-w-0 flex-1">
+          <ShieldCheck className="h-5 w-5 text-[#B08A4A] shrink-0 mt-0.5" />
+          <div className="min-w-0">
             <h2 className="text-base font-semibold text-[#091329]">
               Assigned Custodian
             </h2>
@@ -109,9 +109,9 @@ export function MemberCustodianEditor({
           </div>
         </div>
         {savedCustodian ? (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-0.5 text-xs font-semibold shrink-0">
-            {savedCustodian.firstName} {savedCustodian.lastName}
-            <span className="font-mono text-[10px] text-emerald-700">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-0.5 text-xs font-semibold max-w-full shrink-0">
+            <span className="truncate">{savedCustodian.firstName} {savedCustodian.lastName}</span>
+            <span className="font-mono text-[10px] text-emerald-700 shrink-0">
               ({savedCustodian.employeeId})
             </span>
           </span>
@@ -123,8 +123,8 @@ export function MemberCustodianEditor({
       </div>
 
       {canManage ? (
-        <form onSubmit={handleSave} className="space-y-3">
-          <div className="flex flex-col sm:flex-row gap-2.5">
+        <form onSubmit={handleSave} className="space-y-3 min-w-0">
+          <div className="flex flex-col gap-2.5 min-w-0">
             <select
               aria-label="Assigned Custodian"
               value={selectedId}
@@ -132,7 +132,7 @@ export function MemberCustodianEditor({
                 setSelectedId(e.target.value);
                 setFeedback(null);
               }}
-              className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#091329] focus:ring-1 focus:ring-[#091329] focus:outline-none"
+              className="w-full min-w-0 max-w-full truncate rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#091329] focus:ring-1 focus:ring-[#091329] focus:outline-none"
             >
               <option value="">-- Unassigned (No Custodian) --</option>
               {options.map((emp) => (
@@ -146,7 +146,7 @@ export function MemberCustodianEditor({
             <button
               type="submit"
               disabled={isSaving || !isDirty}
-              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#091329] hover:bg-[#162850] disabled:opacity-50 px-4 py-2 text-sm font-semibold text-white transition-colors cursor-pointer shrink-0"
+              className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#091329] hover:bg-[#162850] disabled:opacity-50 px-4 py-2 text-sm font-semibold text-white transition-colors cursor-pointer"
             >
               {isSaving ? (
                 <>
